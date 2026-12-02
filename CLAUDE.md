@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Kodifin: an Android remote control (Jetpack Compose, Material 3) for media centers and network players — Kodi, Jellyfin/Emby, Plex, UPnP/DLNA, Chromecast, AirPlay 1, Roku, Fire TV/Android TV (ADB). **Zero trackers** is a hard product requirement. minSdk 26, targetSdk 36, compileSdk 37, JDK 17+.
+Kodifin: an Android remote control (Jetpack Compose, Material 3) for media centers and network players — Kodi, Jellyfin/Emby, Plex, UPnP/DLNA, Chromecast, AirPlay 1, Roku, Fire TV/Android TV (ADB). **Zero trackers** is a hard product requirement. minSdk 26, targetSdk 36, compileSdk 37.1, JDK 17+.
 
 Code comments, KDoc, UI strings, README and commit messages are written in **French** — keep that convention. Package root: `io.github.ttbox.kodifin`.
 

@@ -29,8 +29,12 @@ val hasReleaseSigning =
 
 android {
     namespace = "io.github.ttbox.kodifin"
-    // Compilation contre le SDK 37 (exigé par okhttp-android et mediarouter) ; la cible reste Android 16.
-    compileSdk = 37
+    // Compilation contre le SDK 37.1 (exigé par okhttp-android, mediarouter et Compose 1.13) ; la cible reste Android 16.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "io.github.ttbox.kodifin"
