@@ -59,6 +59,9 @@ class MediaServerMediaTest {
     fun `playback state exposes series season and episode`() = runTest {
         val c = controller()
         json(session(episodePlaying))
+        // Fiches de l'épisode et de la série, lues pour le fanart (absent ici).
+        json("""{"Id":"e5"}""")
+        json("""{"Id":"dark"}""")
         val state = c.playbackState().first()
         assertEquals("Le Retour", state.title)
         assertEquals("Dark", state.seriesTitle)
@@ -66,6 +69,7 @@ class MediaServerMediaTest {
         assertEquals(5, state.episode)
 
         json(session("""{"Id":"m1","Name":"Alien","Type":"Movie","SeriesName":"","IndexNumber":3}"""))
+        json("""{"Id":"m1"}""")
         val movie = c.playbackState().first()
         assertEquals("Alien", movie.title)
         assertNull(movie.seriesTitle)

@@ -72,8 +72,21 @@ private val NavBackStackEntry.isResumed: Boolean
     get() = lifecycle.currentState == Lifecycle.State.RESUMED
 
 @Composable
-fun KodifinNavHost(sharedUrl: String?, onSharedUrlConsumed: () -> Unit) {
+fun KodifinNavHost(
+    sharedUrl: String?,
+    onSharedUrlConsumed: () -> Unit,
+    openDeviceId: String? = null,
+    onOpenDeviceConsumed: () -> Unit = {},
+) {
     val nav = rememberNavController()
+
+    // Appui sur un widget : télécommande de son appareil, au-dessus de la liste.
+    LaunchedEffect(openDeviceId) {
+        if (openDeviceId != null) {
+            nav.navigate(RemoteRoute(openDeviceId)) { popUpTo(DevicesRoute) }
+            onOpenDeviceConsumed()
+        }
+    }
 
     // Un nouveau lien partagé (onNewIntent) alors qu'un autre écran est ouvert : on revient à
     // la liste pour choisir l'appareil. Mémorisé pour ne pas refaire ce retour à la rotation.

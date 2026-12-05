@@ -496,21 +496,27 @@ private fun NowPlayingArtwork(content: RemoteContent, modifier: Modifier) {
 }
 
 /**
- * Fond de la télécommande : fanart de la série ou du film (à défaut la pochette, floutée), très
- * atténué et voilé par un dégradé pour que les commandes restent lisibles.
+ * Fond de la télécommande : fanart de la série ou du film, très atténué et voilé par un dégradé
+ * pour que les commandes restent lisibles. Sans fanart (absent de la lecture, ou introuvable sur
+ * le serveur), la pochette floutée le remplace.
  */
 @Composable
 internal fun RemoteBackdrop(playback: PlaybackState?, connected: Boolean = true) {
     val backdrop = playback?.backdropKey
-    val key = backdrop ?: playback?.artworkKey ?: return
+    val artwork = playback?.artworkKey
+    if (backdrop == null && artwork == null) return
     val background = MaterialTheme.colorScheme.background
     Box(Modifier.fillMaxSize()) {
-        KeyedImage(
-            key,
-            Modifier.fillMaxSize().then(if (backdrop == null) Modifier.blur(24.dp) else Modifier),
-            alpha = BACKDROP_ALPHA,
-            retryKey = connected,
-        )
+        val blurredArtwork: @Composable () -> Unit = {
+            if (artwork != null) {
+                KeyedImage(artwork, Modifier.fillMaxSize().blur(BACKDROP_BLUR), alpha = BACKDROP_ALPHA, retryKey = connected)
+            }
+        }
+        if (backdrop != null) {
+            KeyedImage(backdrop, Modifier.fillMaxSize(), alpha = BACKDROP_ALPHA, retryKey = connected, fallback = blurredArtwork)
+        } else {
+            blurredArtwork()
+        }
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(listOf(background.copy(alpha = 0.25f), background.copy(alpha = 0.7f))),
@@ -518,6 +524,9 @@ internal fun RemoteBackdrop(playback: PlaybackState?, connected: Boolean = true)
         )
     }
 }
+
+/** Flou léger de la pochette utilisée comme fond (sans fanart) : reconnaissable, sans gêner les commandes. */
+private val BACKDROP_BLUR = 3.dp
 
 /** Opacité de l'image de fond : présente sans gêner la lecture des commandes. */
 private const val BACKDROP_ALPHA = 0.35f

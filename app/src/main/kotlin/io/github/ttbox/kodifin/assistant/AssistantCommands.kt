@@ -2,8 +2,6 @@ package io.github.ttbox.kodifin.assistant
 
 import io.github.ttbox.kodifin.model.Capability
 import io.github.ttbox.kodifin.model.Device
-import io.github.ttbox.kodifin.model.DeviceKind
-import io.github.ttbox.kodifin.model.PersistsCredentials
 import io.github.ttbox.kodifin.model.PlaybackState
 import io.github.ttbox.kodifin.model.RemoteController
 import io.github.ttbox.kodifin.model.RemoteKey
@@ -12,6 +10,9 @@ import io.github.ttbox.kodifin.model.SupportsSearch
 import io.github.ttbox.kodifin.model.SupportsSeekStep
 import io.github.ttbox.kodifin.model.SupportsTransferOut
 import io.github.ttbox.kodifin.model.UnsupportedActionException
+import io.github.ttbox.kodifin.remote.ConnectionFailedException
+import io.github.ttbox.kodifin.remote.NetworkBlockedException
+import io.github.ttbox.kodifin.remote.OneShotRemote
 import io.github.ttbox.kodifin.ui.remote.RemoteDependencies
 import io.github.ttbox.kodifin.ui.remote.TRANSFER_TARGET_KINDS
 import io.github.ttbox.kodifin.ui.remote.transferPlayback
@@ -20,9 +21,6 @@ import io.github.ttbox.kodifin.voice.pickPlayable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
 /** Échec d'une commande de l'assistant ; [kind] est traduit en exception AppFunctions par le service. */
@@ -54,9 +52,11 @@ data class AssistantNowPlaying(
 class AssistantCommands(
     private val enabled: suspend () -> Boolean,
     private val deps: RemoteDependencies,
-    private val io: CoroutineDispatcher = Dispatchers.IO,
-    private val stateTimeoutMs: Long = STATE_TIMEOUT_MS,
+    io: CoroutineDispatcher = Dispatchers.IO,
+    stateTimeoutMs: Long = OneShotRemote.STATE_TIMEOUT_MS,
 ) {
+    private val remote = OneShotRemote(deps, io, stateTimeoutMs)
+
     suspend fun devices(): List<AssistantDevice> {
         ensureEnabled()
         return deps.allDevices().map { AssistantDevice(it.name, it.kind.label) }
@@ -217,13 +217,7 @@ class AssistantCommands(
             if (c !is SupportsTransferOut) unsupported(source, "le transfert de lecture")
             val media = c.currentMedia()
                 ?: throw AssistantException(AssistantException.Kind.NOT_FOUND, "Rien de transférable en lecture sur ${source.name}.")
-            val stored = deps.loadDevice(target.id) ?: target
-            val t = deps.createController(stored)
-            try {
-                transferPlayback(media, t, transcode = false)
-            } finally {
-                release(stored, t)
-            }
+            remote.useUnconnected(target) { _, t -> transferPlayback(media, t, transcode = false) }
             if (RemoteKey.STOP in c.supportedKeys) runCatching { c.send(RemoteKey.STOP) }
             val what = media.title?.let { " de « $it »" }.orEmpty()
             "Lecture$what transférée de ${source.name} vers ${target.name}."
@@ -244,49 +238,27 @@ class AssistantCommands(
     private suspend fun <T> withDevice(deviceName: String?, block: suspend (Device, RemoteController) -> T): T {
         ensureEnabled()
         val device = resolve(deps.allDevices(), deviceName)
-        val stored = deps.loadDevice(device.id) ?: device
-        return withContext(io) {
-            val c = try {
-                deps.createController(stored).also { it.connect() }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                throw AssistantException(AssistantException.Kind.DEVICE_ERROR, "Connexion à ${device.name} impossible (${e.reason()}).")
-            }
-            try {
-                persistCredentials(stored, c)
-                block(stored, c)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: AssistantException) {
-                throw e
-            } catch (_: UnsupportedActionException) {
-                throw AssistantException(AssistantException.Kind.NOT_SUPPORTED, "${device.name} ne prend pas en charge cette commande.")
-            } catch (e: Exception) {
-                throw AssistantException(AssistantException.Kind.DEVICE_ERROR, "${device.name} a refusé la commande (${e.reason()}).")
-            } finally {
-                release(stored, c)
-            }
+        return try {
+            remote.use(device, block)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AssistantException) {
+            throw e
+        } catch (e: NetworkBlockedException) {
+            throw AssistantException(
+                AssistantException.Kind.DEVICE_ERROR,
+                "${e.device.name} n'est pilotable que depuis les réseaux Wi-Fi autorisés dans ses réglages ; le réseau actuel n'en fait pas partie.",
+            )
+        } catch (e: ConnectionFailedException) {
+            throw AssistantException(AssistantException.Kind.DEVICE_ERROR, "Connexion à ${device.name} impossible (${(e.cause as? Exception ?: e).reason()}).")
+        } catch (_: UnsupportedActionException) {
+            throw AssistantException(AssistantException.Kind.NOT_SUPPORTED, "${device.name} ne prend pas en charge cette commande.")
+        } catch (e: Exception) {
+            throw AssistantException(AssistantException.Kind.DEVICE_ERROR, "${device.name} a refusé la commande (${e.reason()}).")
         }
     }
 
-    /** Fermer une session Chromecast pourrait interrompre la lecture : elle reste ouverte. */
-    private suspend fun release(device: Device, c: RemoteController) {
-        if (device.kind == DeviceKind.CHROMECAST) return
-        withTimeoutOrNull(DISCONNECT_TIMEOUT_MS) { runCatching { c.disconnect() } }
-    }
-
-    /** Jeton obtenu à la connexion (Jellyfin/Emby) : enregistré comme le fait la télécommande. */
-    private suspend fun persistCredentials(device: Device, c: RemoteController) {
-        if (c !is PersistsCredentials) return
-        val extras = c.persistableExtras()
-        if (extras == device.extras) return
-        val changed = extras.filter { (key, value) -> device.extras[key] != value }
-        runCatching { deps.mergeExtras(device, changed, device.extras.keys - extras.keys) }
-    }
-
-    private suspend fun playbackState(c: RemoteController): PlaybackState? =
-        runCatching { withTimeoutOrNull(stateTimeoutMs) { c.playbackState().first() } }.getOrNull()
+    private suspend fun playbackState(c: RemoteController): PlaybackState? = remote.playbackState(c)
 
     private suspend fun keyThen(device: Device, c: RemoteController, key: RemoteKey, done: String): String {
         requireKey(device, c, key, "la touche $key")
@@ -315,8 +287,6 @@ class AssistantCommands(
         const val VOLUME_STEP = 5
         const val SEARCH_LIMIT = 10
         const val CANDIDATES = 5
-        const val STATE_TIMEOUT_MS = 3_000L
-        const val DISCONNECT_TIMEOUT_MS = 5_000L
 
         /**
          * Appareil désigné par [name] : nom exact (sans casse ni accents), puis nom qui contient

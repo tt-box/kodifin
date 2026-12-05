@@ -1,6 +1,8 @@
 package io.github.ttbox.kodifin.assistant
 
 import io.github.ttbox.kodifin.assistant.AssistantException.Kind
+import io.github.ttbox.kodifin.connection.DeviceOptions
+import io.github.ttbox.kodifin.connection.NetworkInfo
 import io.github.ttbox.kodifin.model.Capability
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
@@ -77,7 +79,11 @@ class AssistantCommandsTest {
         override fun persistableExtras() = mapOf("token" to "t1")
     }
 
-    private inner class Deps(val devices: List<Device>, val make: (Device) -> Ctrl) : RemoteDependencies {
+    private inner class Deps(
+        val devices: List<Device>,
+        override val network: NetworkInfo? = null,
+        val make: (Device) -> Ctrl,
+    ) : RemoteDependencies {
         val created = mutableMapOf<String, Ctrl>()
         val merged = mutableListOf<Map<String, String>>()
         override suspend fun loadDevice(id: String) = devices.firstOrNull { it.id == id }
@@ -112,6 +118,27 @@ class AssistantCommandsTest {
         assertFails(Kind.DISABLED) { c.playback("PAUSE", null) }
         assertFails(Kind.DISABLED) { c.transferPlayback("TV", null) }
         assertTrue(deps.created.isEmpty())
+    }
+
+    private class Wifi(val wifi: Boolean, val ssid: String?) : NetworkInfo {
+        override fun isWifiConnected() = wifi
+        override fun currentSsid() = ssid
+        override fun canReadSsid() = true
+    }
+
+    @Test
+    fun `restriction reseau de l'appareil respectee, aucune connexion hors reseau autorise`() {
+        val maison = salon.copy(extras = mapOf(DeviceOptions.WIFI_SSIDS to "Maison"))
+        val ailleurs = Deps(listOf(maison, serveur), network = Wifi(true, "Bureau")) { if (it.id == serveur.id) Library(it, emptyList()) else Ctrl(it) }
+        val c = commands(ailleurs)
+        assertTrue(assertFails(Kind.DEVICE_ERROR) { c.playback("STOP", "salon") }.contains("réseaux Wi-Fi autorisés"))
+        assertFails(Kind.DEVICE_ERROR) { c.transferPlayback("salon", "serveur") }
+        assertTrue(ailleurs.created.keys.none { it == maison.id })
+        val mobile = Deps(listOf(maison), network = Wifi(false, null)) { Ctrl(it) }
+        assertFails(Kind.DEVICE_ERROR) { commands(mobile).playback("STOP", null) }
+        assertTrue(mobile.created.isEmpty())
+        val chezMoi = Deps(listOf(maison), network = Wifi(true, "Maison")) { Ctrl(it) }
+        runBlocking { assertEquals("Lecture arrêtée sur TV du salon.", commands(chezMoi).playback("STOP", null)) }
     }
 
     @Test

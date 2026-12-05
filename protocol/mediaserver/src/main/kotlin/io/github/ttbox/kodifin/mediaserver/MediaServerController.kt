@@ -1,5 +1,6 @@
 package io.github.ttbox.kodifin.mediaserver
 
+import kotlin.coroutines.cancellation.CancellationException
 import io.github.ttbox.kodifin.model.SupportsItemInfo
 import io.github.ttbox.kodifin.model.MediaItemInfo
 import io.github.ttbox.kodifin.model.DeclaresAvailability
@@ -502,7 +503,7 @@ class MediaServerController(
                         ?.let { it.artists?.firstOrNull() ?: it.albumArtist }?.takeIf { it.isNotBlank() },
                     album = s?.nowPlaying?.takeIf { it.isAudio }?.album?.takeIf { it.isNotBlank() },
                     artworkKey = s?.nowPlaying?.artworkKey,
-                    backdropKey = s?.nowPlaying?.backdropKey,
+                    backdropKey = s?.nowPlaying?.let { resolveBackdrop(it) },
                     isPlaying = s?.nowPlaying != null && s.playState?.isPaused == false,
                     positionMs = (s?.playState?.positionTicks ?: 0) / TICKS_PER_MS,
                     durationMs = (s?.nowPlaying?.runTimeTicks ?: 0) / TICKS_PER_MS,
@@ -512,6 +513,41 @@ class MediaServerController(
             )
             delay(pollIntervalMs)
         }
+    }
+
+    /** Fanart résolu pour l'élément en cours (identifiant → clé), interrogé une fois par élément. */
+    private var backdropCache: Pair<String, String?>? = null
+
+    /**
+     * Fanart de l'élément en cours. La session ne publie pas toujours les étiquettes de fanart
+     * (lecture lancée par un autre client, transfert…) : la fiche de l'élément, puis celle de la
+     * série, sont alors consultées, une seule fois par élément. `null` : aucun fanart connu.
+     */
+    private suspend fun resolveBackdrop(playing: NowPlayingDto): String? {
+        val id = playing.id?.takeIf { it.isNotBlank() } ?: return playing.backdropKey
+        if (!playing.backdropImageTags.isNullOrEmpty()) return playing.backdropKey
+        backdropCache?.takeIf { it.first == id }?.let { return it.second }
+        val key = try {
+            lookupBackdrop(id, playing.seriesId?.takeIf { playing.isEpisode && it.isNotBlank() })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Fiche illisible : estimation d'après la session, sans mémoriser (nouvel essai au tour suivant).
+            return playing.backdropKey
+        }
+        backdropCache = id to key
+        return key
+    }
+
+    private suspend fun lookupBackdrop(itemId: String, seriesId: String?): String? {
+        val uid = requireUserId()
+        val item = withAuth { client.item(uid, itemId) }
+        item.backdropImageTags?.firstOrNull()?.let { return "$itemId/Backdrop/$it" }
+        val parent = item.parentBackdropItemId?.takeIf { it.isNotBlank() }
+        val parentTag = item.parentBackdropImageTags?.firstOrNull()
+        if (parent != null && parentTag != null) return "$parent/Backdrop/$parentTag"
+        val series = seriesId ?: item.seriesId?.takeIf { it.isNotBlank() } ?: return null
+        return withAuth { client.item(uid, series) }.backdropImageTags?.firstOrNull()?.let { "$series/Backdrop/$it" }
     }
 
     /** Mémorise l'état de [session] s'il s'agit toujours de la session cible. */

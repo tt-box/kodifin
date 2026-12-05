@@ -103,6 +103,18 @@ kover {
                     // AppFunctions : service (traduction vers l'API du système), son code généré
                     // par KSP et l'adaptateur AppFunctionManager. La logique (AssistantCommands,
                     // AssistantGate) reste mesurée.
+                    // Widgets : rendu Glance, récepteur, actions et activité de choix (câblage Android).
+                    // La logique (WidgetCommands, WidgetUiModel, DataStoreWidgetStore) reste mesurée.
+                    "io.github.ttbox.kodifin.widget.NowPlayingWidget*",
+                    "io.github.ttbox.kodifin.widget.DeviceShortcutWidget*",
+                    "io.github.ttbox.kodifin.widget.DpadWidget*",
+                    "io.github.ttbox.kodifin.widget.KodifinWidgetReceiver*",
+                    "io.github.ttbox.kodifin.widget.WidgetUiKt*",
+                    "io.github.ttbox.kodifin.widget.GlanceWidgetUpdater",
+                    "io.github.ttbox.kodifin.widget.*Action",
+                    "io.github.ttbox.kodifin.widget.*Action\$*",
+                    "io.github.ttbox.kodifin.widget.*ActionCallback*",
+                    "io.github.ttbox.kodifin.widget.WidgetConfigActivity*",
                     "io.github.ttbox.kodifin.assistant.BaseKodifinAppFunctionService*",
                     "io.github.ttbox.kodifin.assistant.KodifinAppFunctionService*",
                     "io.github.ttbox.kodifin.assistant.\$*",

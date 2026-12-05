@@ -5,6 +5,7 @@ import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.TransferableMedia
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -100,6 +101,27 @@ class MediaServerTransferTest {
         server.enqueue(MockResponse.Builder().body("""[{"Id":"tv","SupportsRemoteControl":false}]""").build())
         val e = runCatching { controller().resume(TransferableMedia("u", itemId = "i1"), "tv") }.exceptionOrNull()
         assertEquals(RemoteError.NoControllableClient, (e as RemoteException).reason)
+    }
+
+    @Test
+    fun `backdrop missing from the session is read from the item then the series, once per item`() = runTest {
+        // Lecture lancée par un autre client : la session ne publie aucun fanart.
+        val episode = """{"Id":"e1","Name":"Épisode","Type":"Episode","SeriesId":"ser"}"""
+        sessions(episode)
+        server.enqueue(MockResponse.Builder().body("""{"Id":"e1","Type":"Episode","SeriesId":"ser"}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"Id":"ser","Type":"Series","BackdropImageTags":["bt"]}""").build())
+        val c = controller()
+        assertEquals("ser/Backdrop/bt", c.playbackState().first().backdropKey)
+        sessions(episode)
+        assertEquals("ser/Backdrop/bt", c.playbackState().first().backdropKey)
+        assertEquals(4, server.requestCount)
+    }
+
+    @Test
+    fun `backdrop of the parent given by the item`() = runTest {
+        sessions("""{"Id":"e1","Name":"Épisode","Type":"Episode","SeriesId":"ser"}""")
+        server.enqueue(MockResponse.Builder().body("""{"Id":"e1","ParentBackdropItemId":"p","ParentBackdropImageTags":["pt"]}""").build())
+        assertEquals("p/Backdrop/pt", controller().playbackState().first().backdropKey)
     }
 
     @Test

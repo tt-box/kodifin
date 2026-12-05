@@ -176,6 +176,8 @@ dependencies {
         // (désérialisation : allocation mémoire non bornée, corrigée en 33.7.2) : version corrigée imposée.
         implementation(libs.guava) { because("correctif de sécurité (guava ≤ 33.7.1)") }
     }
+    // Widgets d'écran d'accueil (Glance, Apache 2.0) : rendu en RemoteViews, aucun envoi de données.
+    implementation(libs.androidx.glance.appwidget)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)

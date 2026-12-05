@@ -5,6 +5,7 @@ import io.github.ttbox.kodifin.data.AndroidLocalShare
 import android.app.Application
 import android.content.Context
 import androidx.datastore.preferences.preferencesDataStoreFile
+import io.github.ttbox.kodifin.connection.AndroidNetworkInfo
 import io.github.ttbox.kodifin.controller.AndroidPlatformControllers
 import io.github.ttbox.kodifin.controller.ControllerFactory
 import io.github.ttbox.kodifin.data.DeviceRepository
@@ -19,6 +20,11 @@ import io.github.ttbox.kodifin.assistant.AssistantCommands
 import io.github.ttbox.kodifin.assistant.AssistantGate
 import io.github.ttbox.kodifin.ui.remote.remoteDependencies
 import io.github.ttbox.kodifin.voice.AndroidSpeechRecognizer
+import io.github.ttbox.kodifin.remote.OneShotRemote
+import io.github.ttbox.kodifin.widget.DataStoreWidgetStore
+import io.github.ttbox.kodifin.widget.GlanceWidgetUpdater
+import io.github.ttbox.kodifin.widget.WidgetCommands
+import io.github.ttbox.kodifin.widget.WidgetStore
 import kotlinx.coroutines.flow.first
 import io.github.ttbox.kodifin.voice.SpeechRecognizerPort
 import kotlinx.coroutines.CoroutineScope
@@ -64,9 +70,20 @@ class AppContainer(context: Context) {
     /** Reconnaissance vocale : locale, ou service système si l'utilisateur l'a autorisé. */
     val speech: SpeechRecognizerPort by lazy { AndroidSpeechRecognizer(appContext) }
 
+    /** Contenu des widgets d'écran d'accueil (appareil associé, dernier état affiché). */
+    val widgetStore: WidgetStore = DataStoreWidgetStore(
+        DataStoreWidgetStore.createStore { appContext.preferencesDataStoreFile(DataStoreWidgetStore.FILE_NAME) },
+    )
+
+    /** Commandes des widgets : connexion gardée quelques secondes entre deux appuis, restriction réseau appliquée. */
+    val widgets: WidgetCommands by lazy {
+        val deps = remoteDependencies(AndroidNetworkInfo(appContext))
+        WidgetCommands(widgetStore, deps, OneShotRemote(deps, keepAliveScope = appScope), GlanceWidgetUpdater(appContext))
+    }
+
     /** Commandes appelables par l'assistant du système (AppFunctions), si l'utilisateur l'autorise. */
     val assistant: AssistantCommands by lazy {
-        AssistantCommands(enabled = { settings.settings.first().assistant }, deps = remoteDependencies())
+        AssistantCommands(enabled = { settings.settings.first().assistant }, deps = remoteDependencies(AndroidNetworkInfo(appContext)))
     }
 }
 
