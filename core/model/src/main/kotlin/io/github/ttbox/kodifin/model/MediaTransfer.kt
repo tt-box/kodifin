@@ -15,10 +15,25 @@ data class TransferableMedia(
      * elle démarre déjà à [positionMs] (une conversion à la volée ne se parcourt pas toujours).
      */
     val transcodedUrl: String? = null,
+    /**
+     * Identifiant de l'élément sur le serveur source (Jellyfin/Emby) : un autre client du même
+     * serveur le reprend directement, sans passer par [url] ([SupportsTransferIn]).
+     */
+    val itemId: String? = null,
 )
 
 /** L'appareil sait décrire le média en cours pour qu'un autre le reprenne. */
 interface SupportsTransferOut {
     /** `null` : rien en lecture, ou média non transférable (flux protégé, entrée TV…). */
     suspend fun currentMedia(): TransferableMedia?
+}
+
+/**
+ * Reprise d'un média du même serveur sur une autre de ses cibles (sessions Jellyfin/Emby, voir
+ * [SupportsTargets]) : l'élément est relancé par son identifiant ([TransferableMedia.itemId]), à
+ * la même position, là où un client du serveur ne sait pas lire une adresse quelconque.
+ */
+interface SupportsTransferIn {
+    /** Lance [media] sur la cible [targetId] ; [TransferableMedia.itemId] est obligatoire. */
+    suspend fun resume(media: TransferableMedia, targetId: String)
 }

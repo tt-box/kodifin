@@ -286,13 +286,20 @@ class MediaServerClient(
     /**
      * Lance ou met en file des éléments sur la session (`POST /Sessions/{id}/Playing`) ;
      * [playCommand] : `PlayNow`, `PlayNext` ou `PlayLast`. Les identifiants sont séparés par
-     * des virgules (forme acceptée par Jellyfin et Emby).
+     * des virgules (forme acceptée par Jellyfin et Emby). [startPositionTicks] : reprise à cette position.
      */
-    suspend fun play(sessionId: String, playCommand: String, itemIds: List<String>, startIndex: Int? = null) {
+    suspend fun play(
+        sessionId: String,
+        playCommand: String,
+        itemIds: List<String>,
+        startIndex: Int? = null,
+        startPositionTicks: Long? = null,
+    ) {
         val query = buildMap {
             put("playCommand", playCommand)
             put("itemIds", itemIds.joinToString(","))
             startIndex?.let { put("startIndex", it.toString()) }
+            startPositionTicks?.takeIf { it > 0 }?.let { put("startPositionTicks", it.toString()) }
         }
         http.fetchString(request(url("Sessions", sessionId, "Playing", query = query)).post(EMPTY_BODY).build())
     }

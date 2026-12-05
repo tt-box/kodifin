@@ -69,6 +69,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -156,6 +157,9 @@ interface RemoteDependencies {
     /** Appareils enregistrés (destinations d'un transfert de lecture). */
     suspend fun allDevices(): List<Device> = emptyList()
 
+    /** Découverte réseau (celle de l'accueil) : lecteurs non enregistrés vers lesquels transférer. */
+    fun discover(): Flow<List<Device>> = emptyFlow()
+
     /** Partage des fichiers du téléphone ; `null` : indisponible. */
     val localShare: LocalShare? get() = null
 
@@ -175,6 +179,7 @@ fun AppContainer.remoteDependencies(networkInfo: NetworkInfo? = null): RemoteDep
     }
     override val backgroundScope: CoroutineScope get() = appScope
     override suspend fun allDevices(): List<Device> = devices.saved.first()
+    override fun discover(): Flow<List<Device>> = discovery.scan()
     override val localShare: LocalShare get() = this@remoteDependencies.localShare
     override val speech: SpeechRecognizerPort get() = this@remoteDependencies.speech
 }

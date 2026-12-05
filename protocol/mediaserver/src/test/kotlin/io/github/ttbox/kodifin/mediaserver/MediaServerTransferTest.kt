@@ -2,6 +2,9 @@ package io.github.ttbox.kodifin.mediaserver
 
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
+import io.github.ttbox.kodifin.model.RemoteError
+import io.github.ttbox.kodifin.model.RemoteException
+import io.github.ttbox.kodifin.model.TransferableMedia
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -68,6 +71,35 @@ class MediaServerTransferTest {
         assertEquals("/Audio/a1/stream.mp3", converted.encodedPath)
         assertNull(converted.queryParameter("StartTimeTicks"))
         assertNull(media.url.toHttpUrl().queryParameter("MediaSourceId"))
+    }
+
+    @Test
+    fun `media carries its item id, resumed on another session at the same position`() = runTest {
+        sessions("""{"Id":"i1","Name":"Film","Type":"Movie"}""")
+        val c = controller()
+        val media = c.currentMedia()!!
+        assertEquals("i1", media.itemId)
+        server.enqueue(
+            MockResponse.Builder().body(
+                """[{"Id":"s1","Client":"Web","SupportsRemoteControl":true},{"Id":"tv","Client":"Tizen","SupportsRemoteControl":true}]""",
+            ).build(),
+        )
+        server.enqueue(MockResponse.Builder().code(204).build())
+        c.resume(media, "tv")
+        server.takeRequest()
+        server.takeRequest()
+        val play = server.takeRequest().url
+        assertEquals("/Sessions/tv/Playing", play.encodedPath)
+        assertEquals("PlayNow", play.queryParameter("playCommand"))
+        assertEquals("i1", play.queryParameter("itemIds"))
+        assertEquals("6000000000", play.queryParameter("startPositionTicks"))
+    }
+
+    @Test
+    fun `resume refuses a session that cannot be controlled`() = runTest {
+        server.enqueue(MockResponse.Builder().body("""[{"Id":"tv","SupportsRemoteControl":false}]""").build())
+        val e = runCatching { controller().resume(TransferableMedia("u", itemId = "i1"), "tv") }.exceptionOrNull()
+        assertEquals(RemoteError.NoControllableClient, (e as RemoteException).reason)
     }
 
     @Test

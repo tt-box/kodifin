@@ -97,7 +97,10 @@ fun RemoteScreen(
     val stateHolder = vm.state.collectAsStateWithLifecycle()
     val state by stateHolder
     val saved by context.container.devices.saved.collectAsStateWithLifecycle(emptyList())
-    val switchable = remember(saved, deviceId) { RemoteSwitcher.entries(saved, deviceId) }
+    val players = state.targets.takeIf { state.features.targets && state.connected }
+    val switchMenu = remember(saved, deviceId, state.device, players) {
+        RemoteSwitcher.menu(saved, state.device, deviceId, players?.items.orEmpty(), players?.currentId)
+    }
     val snackbar = remember { SnackbarHostState() }
     // Survivent à la rotation (énumérations sérialisables dans le Bundle).
     var dialog by rememberSaveable { mutableStateOf<RemoteDialog?>(null) }
@@ -196,7 +199,7 @@ fun RemoteScreen(
                 onOpenTargets = vm::refreshTargets,
                 onSelectTarget = vm::selectTarget,
                 onMore = { sheet = true },
-                switchable = switchable,
+                switchMenu = switchMenu,
                 onSwitch = onSwitch,
                 voiceEnabled = voice.enabled,
                 onVoice = onVoice,
@@ -282,6 +285,8 @@ fun RemoteScreen(
             sourceName = state.device?.name ?: stringResource(R.string.remote_this_device),
             onDismiss = vm.transfer::close,
             onTransfer = vm.transfer::transferTo,
+            playback = state.playback,
+            onScan = vm.transfer::scan,
         )
     }
 

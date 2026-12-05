@@ -3,14 +3,34 @@ package io.github.ttbox.kodifin.ui.remote
 import io.github.ttbox.kodifin.model.Capability
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
+import io.github.ttbox.kodifin.model.PlaybackTarget
 import io.github.ttbox.kodifin.model.RemoteController
 import io.github.ttbox.kodifin.model.TransferableMedia
+import io.github.ttbox.kodifin.mediaserver.MediaServerController
 import io.github.ttbox.kodifin.upnp.UpnpRendererController
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Appareil vers lequel reprendre la lecture ; [bubble] : renderer BubbleUPnP Server (conversion à la volée). */
-data class TransferTarget(val device: Device, val bubble: Boolean = false)
+/**
+ * Destination d'un transfert : appareil enregistré qui lit une adresse ([bubble] : renderer
+ * BubbleUPnP Server, conversion à la volée), ou autre client du serveur source ([session], ex.
+ * Jellyfin sur la TV), [device] étant alors ce serveur ; [label] : nom de la télécommande
+ * enregistrée qui pilote déjà cette session.
+ */
+data class TransferTarget(
+    val device: Device,
+    val bubble: Boolean = false,
+    val session: PlaybackTarget? = null,
+    val label: String? = null,
+) {
+    /** Clé unique dans la liste (une session et un appareil ne se confondent pas). */
+    val key: String get() = session?.let { SESSION_KEY_PREFIX + it.id } ?: device.id
+    val name: String get() = label ?: session?.name ?: device.name
+
+    companion object {
+        const val SESSION_KEY_PREFIX = "session:"
+    }
+}
 
 /** Boîte « Transférer la lecture vers… ». */
 data class TransferState(
@@ -19,7 +39,15 @@ data class TransferState(
     val media: TransferableMedia? = null,
     val targets: List<TransferTarget> = emptyList(),
     val busy: Boolean = false,
-)
+    /** Lecteurs trouvés par « Rechercher sur le réseau » (non enregistrés). */
+    val discovered: List<TransferTarget> = emptyList(),
+    val scanning: Boolean = false,
+    /** Une recherche a déjà eu lieu (« aucun lecteur trouvé » plutôt que le bouton seul). */
+    val scanned: Boolean = false,
+) {
+    /** Toutes les destinations proposées : sessions du serveur, appareils enregistrés, puis trouvés. */
+    val all: List<TransferTarget> get() = targets + discovered
+}
 
 /** Natures d'appareils qui savent lire une adresse (`playUrl`). */
 val TRANSFER_TARGET_KINDS = setOf(
@@ -32,6 +60,43 @@ fun transferTargets(devices: List<Device>, currentId: String): List<TransferTarg
     .filter { it.id != currentId && it.kind in TRANSFER_TARGET_KINDS }
     .map { TransferTarget(it, UpnpRendererController.isBubbleUpnpServer(it)) }
     .sortedWith(compareByDescending<TransferTarget> { it.bubble }.thenBy { it.device.name.lowercase() })
+
+/**
+ * Autres clients du serveur source (sessions Jellyfin/Emby pilotables, hors [currentTargetId]
+ * qui lit le média) : ils reprennent l'élément par son identifiant. Une session déjà imposée à
+ * une télécommande enregistrée du même serveur prend le nom de cette télécommande.
+ */
+fun sessionTargets(source: Device, sessions: List<PlaybackTarget>, currentTargetId: String?, saved: List<Device>): List<TransferTarget> {
+    val names = saved
+        .filter { it.id != source.id && it.kind == source.kind && sameServer(it, source) }
+        .mapNotNull { d -> d.extras[MediaServerController.EXTRA_SESSION_ID]?.let { it to d.name } }
+        .toMap()
+    return sessions
+        .filter { it.id != currentTargetId }
+        .distinctBy { it.id }
+        .map { TransferTarget(source, session = it, label = names[it.id]) }
+        .sortedBy { it.name.lowercase() }
+}
+
+/**
+ * Lecteurs trouvés sur le réseau, en plus des destinations déjà listées ([listed]) : ceux qui
+ * lisent une adresse, hors source ([source], [currentId]) et hors appareils déjà proposés (même
+ * identifiant, ou même nature et même hôte).
+ */
+fun discoveredTargets(found: List<Device>, listed: List<TransferTarget>, currentId: String, source: Device?): List<TransferTarget> {
+    val known = listed.map { it.device } + listOfNotNull(source)
+    return found
+        .filter { d ->
+            d.kind in TRANSFER_TARGET_KINDS && d.id != currentId &&
+                known.none { it.id == d.id || (it.kind == d.kind && d.host.isNotBlank() && it.host.equals(d.host, ignoreCase = true)) }
+        }
+        .distinctBy { it.id }
+        .map { TransferTarget(it, UpnpRendererController.isBubbleUpnpServer(it)) }
+        .sortedWith(compareByDescending<TransferTarget> { it.bubble }.thenBy { it.device.name.lowercase() })
+}
+
+/** Même serveur : même hôte (sans tenir compte de la casse) et même port. */
+fun sameServer(a: Device, b: Device): Boolean = a.host.equals(b.host, ignoreCase = true) && a.port == b.port
 
 /**
  * L'adresse transmise au lecteur cible contient des identifiants en clair (`utilisateur:motdepasse@`,

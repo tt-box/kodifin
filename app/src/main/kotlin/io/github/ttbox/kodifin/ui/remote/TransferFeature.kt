@@ -1,11 +1,19 @@
 package io.github.ttbox.kodifin.ui.remote
 
 import io.github.ttbox.kodifin.R
+import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
+import io.github.ttbox.kodifin.model.SupportsTargets
+import io.github.ttbox.kodifin.model.SupportsTransferIn
+import io.github.ttbox.kodifin.model.TransferableMedia
 import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.model.SupportsTransferOut
+import io.github.ttbox.kodifin.text.AppException
 import io.github.ttbox.kodifin.text.UiText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -57,13 +65,67 @@ class TransferFeature internal constructor(
             }
             val devices = if (media == null) emptyList() else session.load { deps.allDevices() }.orEmpty()
             if (media == null && !failed) session.message(UiText.Res(R.string.remote_transfer_no_media))
+            val sessions = if (media != null) otherSessions(c, media, devices) else emptyList()
             session.update {
-                it.copy(transfer = TransferState(open = media != null, media = media, targets = transferTargets(devices, deviceId)))
+                it.copy(
+                    transfer = TransferState(open = media != null, media = media, targets = sessions + transferTargets(devices, deviceId)),
+                )
             }
         }
     }
 
-    fun close() = session.update { it.copy(transfer = TransferState()) }
+    /**
+     * Autres clients du même serveur (Jellyfin/Emby) capables de reprendre [media] par son
+     * identifiant. Liste facultative : un échec de lecture des sessions la laisse vide, sans message.
+     */
+    private suspend fun otherSessions(c: SupportsTransferOut, media: TransferableMedia, saved: List<Device>): List<TransferTarget> {
+        val source = session.value.device ?: return emptyList()
+        if (media.itemId == null || c !is SupportsTransferIn || c !is SupportsTargets) return emptyList()
+        val sessions = try {
+            withContext(session.io) { c.targets() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        return sessionTargets(source, sessions, c.currentTargetId, saved)
+    }
+
+    private var scanJob: Job? = null
+
+    /**
+     * « Rechercher sur le réseau » : découverte (comme l'accueil) pendant [SCAN_DURATION_MS] au
+     * plus, les lecteurs trouvés s'ajoutant aux destinations tant que la boîte est ouverte.
+     */
+    fun scan() {
+        val t = session.value.transfer
+        if (!t.open || t.scanning) return
+        session.update { it.copy(transfer = it.transfer.copy(scanning = true)) }
+        scanJob = session.scope.launch {
+            try {
+                withTimeoutOrNull(SCAN_DURATION_MS) {
+                    deps.discover().flowOn(session.io).collect { found ->
+                        session.update { s ->
+                            val current = s.transfer
+                            if (!current.open) s
+                            else s.copy(transfer = current.copy(discovered = discoveredTargets(found, current.targets, deviceId, s.device)))
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Découverte en échec : les lecteurs déjà trouvés restent proposés.
+            } finally {
+                session.update { s -> if (s.transfer.open) s.copy(transfer = s.transfer.copy(scanning = false, scanned = true)) else s }
+            }
+        }
+    }
+
+    fun close() {
+        scanJob?.cancel()
+        session.update { it.copy(transfer = TransferState()) }
+    }
 
     /**
      * Reprend le média sur [targetId] (à la même position), puis l'arrête ici si [stopHere].
@@ -72,28 +134,40 @@ class TransferFeature internal constructor(
      */
     fun transferTo(targetId: String, transcode: Boolean, stopHere: Boolean) {
         val media = session.value.transfer.media ?: return
+        val listed = session.value.transfer.all.firstOrNull { it.key == targetId }
+        val sessionTarget = listed?.takeIf { it.session != null }
         session.update { it.copy(transfer = it.transfer.copy(busy = true)) }
         session.scope.launch {
             try {
                 val name = withContext(session.io) {
-                    val device = deps.loadDevice(targetId) ?: return@withContext null
-                    val target = deps.createController(device)
-                    try {
-                        transferPlayback(media, target, transcode)
-                    } finally {
-                        if (device.kind != DeviceKind.CHROMECAST) runCatching { target.disconnect() }
-                    }
                     val source = session.controller
+                    val targetName = if (sessionTarget?.session != null) {
+                        // Autre client du même serveur : relancé par le serveur source lui-même.
+                        val server = source as? SupportsTransferIn ?: throw AppException(RemoteSession.NOT_SUPPORTED)
+                        server.resume(media, sessionTarget.session.id)
+                        sessionTarget.name
+                    } else {
+                        // Appareil enregistré (relu : secrets à jour), sinon lecteur trouvé sur le réseau.
+                        val device = deps.loadDevice(targetId) ?: listed?.device ?: return@withContext null
+                        val target = deps.createController(device)
+                        try {
+                            transferPlayback(media, target, transcode)
+                        } finally {
+                            if (device.kind != DeviceKind.CHROMECAST) runCatching { target.disconnect() }
+                        }
+                        device.name
+                    }
                     if (stopHere && source != null && RemoteKey.STOP in source.supportedKeys) {
                         runCatching { source.send(RemoteKey.STOP) }
                     }
-                    device.name
+                    targetName
                 }
                 if (name == null) {
                     session.update { it.copy(transfer = it.transfer.copy(busy = false)) }
                     session.message(UiText.Res(R.string.remote_device_not_found))
                     return@launch
                 }
+                scanJob?.cancel()
                 session.update { it.copy(transfer = TransferState()) }
                 session.message(UiText.Res(R.string.remote_transfer_done, name))
             } catch (e: CancellationException) {
@@ -103,5 +177,10 @@ class TransferFeature internal constructor(
                 session.message(session.errorMessage(e))
             }
         }
+    }
+
+    companion object {
+        /** Durée d'une recherche de lecteurs sur le réseau. */
+        const val SCAN_DURATION_MS = 15_000L
     }
 }
