@@ -171,6 +171,11 @@ dependencies {
     // bibliothèque ; désactivées tant que l'utilisateur ne l'a pas autorisé dans les réglages.
     implementation(libs.androidx.appfunctions)
     ksp(libs.androidx.appfunctions.compiler)
+    constraints {
+        // AppFunctions tire guava 32.0.1-android, livré dans l'APK et vulnérable
+        // (désérialisation : allocation mémoire non bornée, corrigée en 33.7.2) : version corrigée imposée.
+        implementation(libs.guava) { because("correctif de sécurité (guava ≤ 33.7.1)") }
+    }
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)
