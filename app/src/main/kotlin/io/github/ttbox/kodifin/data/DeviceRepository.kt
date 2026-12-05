@@ -56,11 +56,23 @@ class DeviceRepository(
         if (e is IOException) emit(emptyPreferences()) else throw e
     }
 
-    val saved: Flow<List<Device>> = data.map { prefs ->
+    val saved: Flow<List<Device>> = data.map(::devicesOf).distinctUntilChanged()
+
+    /**
+     * Appareils enregistrés, ou `null` si le fichier est illisible (erreur d'entrée/sortie) : à
+     * la différence de [saved], une lecture en échec n'y passe pas pour une liste vide. Pour qui
+     * tirerait d'une liste vide la conclusion « appareils supprimés » (widgets).
+     */
+    val savedOrUnreadable: Flow<List<Device>?> = store.data
+        .map<Preferences, List<Device>?>(::devicesOf)
+        .catch { e -> if (e is IOException) emit(null) else throw e }
+        .distinctUntilChanged()
+
+    private suspend fun devicesOf(prefs: Preferences): List<Device> {
         val raw = prefs[DEVICES]
         if (prefs[PLEX_TOKEN] != null) migratePlexToken()
-        if (DeviceCodec.anyValid(raw, DeviceSecrets::hasPlainSecrets)) migratePlainSecrets(raw) else DeviceCodec.decode(raw)
-    }.distinctUntilChanged()
+        return if (DeviceCodec.anyValid(raw, DeviceSecrets::hasPlainSecrets)) migratePlainSecrets(raw) else DeviceCodec.decode(raw)
+    }
 
     /**
      * Appareil enregistré ; pour Jellyfin/Emby, le mot de passe saisi (en mémoire) y est rattaché
@@ -352,14 +364,21 @@ internal object DeviceSecrets {
     fun hasPlainToken(device: Device): Boolean = TOKENS.keys.any { it in device.extras }
 
     /**
-     * Même cible réseau (hôte, port, schéma HTTP/HTTPS) : un secret obtenu pour l'une ne doit
-     * jamais être rattaché à l'autre.
+     * Même cible réseau (hôte, port, schéma HTTP/HTTPS) ET même mode TLS (certificat non vérifié,
+     * empreinte de confiance) : un secret obtenu pour l'une ne doit jamais être rattaché à l'autre.
+     * Un changement de mode TLS ou d'empreinte suffit à séparer les cibles : sinon un mot de passe
+     * enregistré pourrait partir vers un certificat qui n'est plus celui auquel il était destiné.
      */
     fun sameTarget(a: Device, b: Device): Boolean =
-        a.host.equals(b.host, ignoreCase = true) && a.port == b.port && a.extras[SCHEME] == b.extras[SCHEME]
+        a.host.equals(b.host, ignoreCase = true) && a.port == b.port &&
+            TARGET_KEYS.all { a.extras[it] == b.extras[it] }
 
-    /** Clé du schéma (`DeviceOptions.SCHEME`, absente = HTTP), lue ici sans dépendre du formulaire. */
-    private const val SCHEME = "scheme"
+    /**
+     * Clés qui définissent la cible, lues ici sans dépendre du formulaire : schéma
+     * (`DeviceOptions.SCHEME`, absent = HTTP), mode non vérifié (`DeviceOptions.TLS_INSECURE`) et
+     * empreinte de confiance (`DeviceOptions.TLS_PIN`).
+     */
+    private val TARGET_KEYS = listOf("scheme", "tls_insecure", "tls_pin")
 
     /** Secret en clair à ne pas laisser dans le stockage (migration d'une version antérieure). */
     fun hasPlainSecrets(device: Device): Boolean = PASSWORD in device.extras || hasPlainToken(device)

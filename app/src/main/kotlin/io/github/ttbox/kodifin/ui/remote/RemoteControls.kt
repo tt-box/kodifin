@@ -336,7 +336,8 @@ private fun DPadArrow(
         enabled = key in keys,
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        // Flèche indisponible pour cet appareil : grisée (opacité Material des contenus désactivés).
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant.let { if (key in keys) it else it.copy(alpha = DISABLED_CONTENT_ALPHA) },
         modifier = modifier.size(size),
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -562,3 +563,6 @@ internal fun PendingExpiry(slider: RemoteSliderState) {
 
 internal const val SEEK_TOLERANCE_MS = 3_000f
 private const val PENDING_TIMEOUT_MS = 4_000L
+
+/** Opacité Material 3 d'un contenu désactivé (icône d'une touche indisponible). */
+private const val DISABLED_CONTENT_ALPHA = 0.38f

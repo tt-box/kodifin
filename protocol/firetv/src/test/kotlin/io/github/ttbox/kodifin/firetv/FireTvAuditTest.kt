@@ -9,6 +9,7 @@ import io.github.ttbox.kodifin.model.UnsupportedAction
 import io.github.ttbox.kodifin.model.UnsupportedActionException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -152,17 +153,81 @@ class AdbIdentityLockTest {
 
 class DadbShellTest {
     @Test
-    fun `a stale kept connection is replaced and the command retried once`() = runTest {
+    fun `an idle kept connection is probed and replaced before the command is sent`() = runTest {
+        var now = 0L
         val links = mutableListOf<FakeLink>()
-        var calls = 0
-        val shell = DadbShell("tv") {
-            FakeLink { calls++; if (calls == 2) throw IOException("socket mort") else ShellResult("ok", 0) }.also { links += it }
+        val sent = mutableListOf<Pair<Int, String>>()
+        val shell = DadbShell("tv", clock = { now }) {
+            val index = links.size
+            FakeLink { command ->
+                sent += index to command
+                // Première connexion morte après la première commande (téléviseur en veille).
+                if (index == 0 && sent.size > 1) throw IOException("socket mort") else ShellResult("ok", 0)
+            }.also { links += it }
         }
         assertEquals("ok", shell.shell("echo 1"))
-        assertEquals("ok", shell.shell("echo 2"))
+        now += DadbShell.IDLE_PROBE_MS
+        assertEquals("ok", shell.shell("input text a"))
         assertEquals(2, links.size)
         assertTrue(links[0].closed)
         assertFalse(links[1].closed)
+        // La commande n'a été écrite qu'une fois, sur la nouvelle connexion ; seule la sonde a échoué.
+        assertEquals(listOf(0 to "echo 1", 0 to DadbShell.PROBE_COMMAND, 1 to "input text a"), sent)
+    }
+
+    @Test
+    fun `a recently used connection is not probed`() = runTest {
+        var now = 0L
+        val commands = mutableListOf<String>()
+        val shell = DadbShell("tv", clock = { now }) { FakeLink { commands += it; ShellResult("", 0) } }
+        shell.shell("echo 1")
+        now += DadbShell.IDLE_PROBE_MS - 1
+        shell.shell("echo 2")
+        assertEquals(listOf("echo 1", "echo 2"), commands)
+    }
+
+    @Test
+    fun `a command broken on a kept connection is never replayed`() = runTest {
+        val links = mutableListOf<FakeLink>()
+        val commands = mutableListOf<String>()
+        val shell = DadbShell("tv", clock = { 0L }) {
+            FakeLink { command ->
+                commands += command
+                if (command == "input text a") throw SocketException("Connection reset") else ShellResult("", 0)
+            }.also { links += it }
+        }
+        shell.shell("echo")
+        assertEquals(RemoteError.Interrupted("tv"), failure { shell.shell("input text a") }.reason)
+        // La commande a pu être exécutée avant la coupure : pas de second envoi.
+        assertEquals(listOf("echo", "input text a"), commands)
+        assertTrue(links.single().closed)
+        // La commande suivante ouvre une connexion neuve.
+        shell.shell("echo")
+        assertEquals(2, links.size)
+    }
+
+    @Test
+    fun `key approval is awaited only until a connection succeeds, and again after an opening timeout`() = runTest {
+        val approvals = mutableListOf<Boolean>()
+        var failNext = false
+        val shell = DadbShell("tv", clock = { 0L }) { awaitKeyApproval ->
+            approvals += awaitKeyApproval
+            if (failNext) {
+                failNext = false
+                throw SocketTimeoutException("Read timed out")
+            }
+            FakeLink { if (it == "boom") throw IOException("coupé") else ShellResult("", 0) }
+        }
+        shell.shell("echo")
+        failure { shell.shell("boom") }
+        // Clé déjà acceptée : la reconnexion n'attend plus l'utilisateur.
+        shell.shell("echo")
+        failure { shell.shell("boom") }
+        failNext = true
+        assertEquals(RemoteError.Timeout, failure { shell.shell("echo") }.reason)
+        // Délai dépassé à l'ouverture : la clé a pu être révoquée, on attend de nouveau.
+        shell.shell("echo")
+        assertEquals(listOf(true, false, false, true), approvals)
     }
 
     @Test
@@ -247,6 +312,25 @@ class DadbShellTest {
     }
 
     @Test
+    fun `a cancelled caller is released at once and its blocked command interrupted`() = runBlocking {
+        val started = CountDownLatch(1)
+        val links = mutableListOf<BlockingLink>()
+        var calls = 0
+        val shell = DadbShell("tv") {
+            BlockingLink { calls++; if (calls == 2) { started.countDown(); null } else ShellResult("", 0) }.also { links += it }
+        }
+        shell.shell("echo")
+        val pending = async(Dispatchers.IO) { shell.shell("input keyevent 23") }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        // Délai du widget écoulé : l'appelant est rendu sans attendre les délais de lecture d'ADB.
+        withTimeout(2_000) { pending.cancelAndJoin() }
+        assertTrue("lien de la commande abandonnée fermé", links.first().closed)
+        // La commande suivante rouvre une connexion.
+        shell.shell("echo")
+        assertEquals(2, links.size)
+    }
+
+    @Test
     fun `a connection opened while closing is closed at once`() = runBlocking {
         val connecting = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -286,6 +370,8 @@ private class BlockingLink(private val behaviour: () -> ShellResult?) : AdbLink 
     }
 
     override fun close() = closedLatch.countDown()
+
+    val closed: Boolean get() = closedLatch.count == 0L
 }
 
 class AdbKeysTest {

@@ -157,6 +157,22 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/dpad_widget_info" />
         </receiver>
+        <!-- Rendu programmé (état périmé) et première lecture de l'état d'un widget : interne. -->
+        <receiver
+            android:name=".widget.WidgetRefreshReceiver"
+            android:exported="false" />
+        <!--
+          Relais des widgets vers la télécommande : non exporté (seuls les PendingIntent de
+          l'application le lancent), il transmet l'appareil à MainActivity par un jeton interne ;
+          MainActivity, exportée, n'accepte aucun identifiant d'appareil venu d'un intent externe.
+        -->
+        <activity
+            android:name=".widget.WidgetLaunchActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
         <activity
             android:name=".widget.WidgetConfigActivity"
             android:exported="true"

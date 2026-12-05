@@ -110,6 +110,30 @@ class AirPlayAuthTest {
     }
 
     @Test
+    fun `nonce count restarts at one with each new nonce`() = runTest {
+        server.enqueue(challenge("n1", ", qop=\"auth\""))
+        server.enqueue(MockResponse.Builder().build())
+        server.enqueue(MockResponse.Builder().build())
+        server.enqueue(challenge("n2", ", qop=\"auth\", stale=true"))
+        server.enqueue(MockResponse.Builder().build())
+        val c = controller("pw")
+        c.send(RemoteKey.STOP)
+        c.send(RemoteKey.STOP)
+        c.send(RemoteKey.STOP)
+        assertNull(server.awaitRequest().headers["Authorization"])
+        val first = server.awaitRequest().headers["Authorization"]!!
+        assertTrue("nonce=\"n1\"" in first && "nc=00000001" in first, first)
+        val second = server.awaitRequest().headers["Authorization"]!!
+        assertTrue("nonce=\"n1\"" in second && "nc=00000002" in second, second)
+        // Signée avec n1 (nc=3), refusée : le nouveau nonce n2 repart à 1.
+        val stale = server.awaitRequest().headers["Authorization"]!!
+        assertTrue("nc=00000003" in stale, stale)
+        val renewed = server.awaitRequest().headers["Authorization"]!!
+        assertTrue("nonce=\"n2\"" in renewed && "nc=00000001" in renewed, renewed)
+        assertEquals(5, server.requestCount)
+    }
+
+    @Test
     fun `challenge parsing`() {
         val qop = assertNotNull(AirPlayDigestAuth.parseChallenge("Digest realm=\"AirPlay\", nonce=\"abc\", qop=\"auth\", opaque=\"o\""))
         assertEquals("abc", qop.nonce)

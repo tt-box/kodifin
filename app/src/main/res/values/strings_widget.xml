@@ -31,4 +31,5 @@
     <string name="widget_ok">Valider</string>
     <string name="widget_back">Retour</string>
     <string name="widget_home">Accueil</string>
+    <string name="widget_open_remote">Ouvrir la télécommande</string>
 </resources>

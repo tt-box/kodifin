@@ -196,6 +196,7 @@ object DeviceOptions {
         o.wolMac.isBlank() -> null
         WakeOnLan.parseMac(o.wolMac) == null -> UiText.Res(R.string.sys_options_invalid_mac)
         !IPV4.matches(o.wolBroadcast.trim()) -> UiText.Res(R.string.sys_options_invalid_broadcast)
+        !isLocalBroadcast(o.wolBroadcast.trim()) -> UiText.Res(R.string.sys_options_broadcast_not_local)
         o.wolPort.toIntOrNull() !in 1..65535 -> UiText.Res(R.string.sys_options_invalid_wol_port)
         else -> null
     }
@@ -255,7 +256,9 @@ object DeviceOptions {
 
     /**
      * Empreinte imposée aux connexions de l'appareil (mode non vérifié uniquement), ou `null` :
-     * appareil configuré avant l'épinglage, qui accepte encore tout certificat (avec avertissement).
+     * appareil configuré avant l'épinglage ou importé, dont les connexions sont refusées
+     * ([io.github.ttbox.kodifin.model.CertificatePinMissingException]) tant que l'utilisateur n'a
+     * pas refait confiance au certificat.
      */
     fun tlsPin(device: Device): String? =
         device.extras[TLS_PIN]?.takeIf { it.isNotBlank() && insecureTls(device) }
@@ -307,9 +310,23 @@ object DeviceOptions {
     fun wakeTarget(device: Device?): WakeTarget? {
         if (device == null || !supportsWakeOnLan(device.kind)) return null
         val mac = WakeOnLan.parseMac(device.extras[WOL_MAC].orEmpty()) ?: return null
-        val broadcast = device.extras[WOL_BROADCAST]?.trim()?.takeIf(IPV4::matches) ?: DEFAULT_BROADCAST
+        // Adresse hors réseau local (enregistrée par une ancienne version ou un import) : ignorée.
+        val broadcast = device.extras[WOL_BROADCAST]?.trim()?.takeIf(::isLocalBroadcast) ?: DEFAULT_BROADCAST
         val port = device.extras[WOL_PORT]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: DEFAULT_WOL_PORT
         return WakeTarget(mac, broadcast, port)
+    }
+
+    /**
+     * Adresse IPv4 utilisable pour le paquet magique sans quitter le réseau local : diffusion
+     * générale (`255.255.255.255`) ou adresse privée (RFC 1918 : 10/8, 172.16/12, 192.168/16) ou
+     * lien local (169.254/16), unicast ou diffusion dirigée. Une adresse publique enverrait de
+     * l'UDP hors du réseau local (interdit : Kodifin ne parle qu'aux appareils pilotés).
+     */
+    fun isLocalBroadcast(address: String): Boolean {
+        if (!IPV4.matches(address)) return false
+        if (address == DEFAULT_BROADCAST) return true
+        val (a, b) = address.split('.').map { it.toInt() }
+        return a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168) || (a == 169 && b == 254)
     }
 
     /** Réveil automatique demandé (et possible) avant la connexion. */

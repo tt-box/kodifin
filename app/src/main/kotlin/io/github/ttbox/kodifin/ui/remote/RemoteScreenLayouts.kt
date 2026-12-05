@@ -5,7 +5,6 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.CloseFullscreen
 import io.github.ttbox.kodifin.model.DeviceKind
-import io.github.ttbox.kodifin.model.PlaybackState
 import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.ui.layout.ContentScale
@@ -501,9 +500,7 @@ private fun NowPlayingArtwork(content: RemoteContent, modifier: Modifier) {
  * le serveur), la pochette floutée le remplace.
  */
 @Composable
-internal fun RemoteBackdrop(playback: PlaybackState?, connected: Boolean = true) {
-    val backdrop = playback?.backdropKey
-    val artwork = playback?.artworkKey
+internal fun RemoteBackdrop(backdrop: String?, artwork: String?, connected: Boolean = true) {
     if (backdrop == null && artwork == null) return
     val background = MaterialTheme.colorScheme.background
     Box(Modifier.fillMaxSize()) {

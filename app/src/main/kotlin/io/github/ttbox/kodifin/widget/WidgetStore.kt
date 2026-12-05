@@ -18,6 +18,12 @@ import java.io.File
 /** Association widget → appareil et dernier contenu affiché, par identifiant de widget Android. */
 interface WidgetStore {
     suspend fun deviceFor(widgetId: Int): String?
+
+    /** Toutes les associations widget → appareil. */
+    suspend fun bindings(): Map<Int, String>
+
+    /** Widgets associés à l'appareil [deviceId] (recherche inverse). */
+    suspend fun widgetsOf(deviceId: String): List<Int> = bindings().filterValues { it == deviceId }.keys.sorted()
     suspend fun bind(widgetId: Int, deviceId: String)
     suspend fun forget(widgetIds: Collection<Int>)
     suspend fun model(widgetId: Int): WidgetUiModel?
@@ -30,6 +36,12 @@ class DataStoreWidgetStore(private val store: DataStore<Preferences>) : WidgetSt
     private val json = Json { ignoreUnknownKeys = true }
 
     override suspend fun deviceFor(widgetId: Int): String? = store.data.first()[deviceKey(widgetId)]
+
+    override suspend fun bindings(): Map<Int, String> =
+        store.data.first().asMap().mapNotNull { (key, value) ->
+            val id = key.name.removePrefix(DEVICE_PREFIX).takeIf { key.name.startsWith(DEVICE_PREFIX) }?.toIntOrNull()
+            if (id != null && value is String) id to value else null
+        }.toMap()
 
     override suspend fun bind(widgetId: Int, deviceId: String) {
         store.edit {
@@ -61,7 +73,9 @@ class DataStoreWidgetStore(private val store: DataStore<Preferences>) : WidgetSt
     companion object {
         const val FILE_NAME = "kodifin_widgets"
 
-        private fun deviceKey(id: Int) = stringPreferencesKey("device_$id")
+        private const val DEVICE_PREFIX = "device_"
+
+        private fun deviceKey(id: Int) = stringPreferencesKey("$DEVICE_PREFIX$id")
         private fun modelKey(id: Int) = stringPreferencesKey("model_$id")
 
         fun createStore(

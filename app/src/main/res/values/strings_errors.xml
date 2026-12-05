@@ -72,4 +72,15 @@
     <string name="unsupported_no_chapters">Aucun chapitre pour ce média</string>
 
     <string name="error_unknown">Erreur inattendue (%1$s)</string>
+
+    <!-- Mode « HTTPS – certificat non vérifié » sans empreinte de confiance (connexion refusée) -->
+    <string name="diag_certificate_untrusted_title">Aucun certificat de confiance enregistré pour cet appareil</string>
+    <string name="diag_certificate_untrusted_advice">En mode «&#160;HTTPS – certificat non vérifié&#160;», Kodifin n\'accepte que le certificat auquel vous avez fait confiance. Ouvrez les réglages de l\'appareil, testez la connexion, comparez l\'empreinte affichée avec celle du serveur puis faites confiance à ce certificat.</string>
+
+    <!-- Restriction de réseau invérifiable sans interface (assistant, widgets) : connexion bloquée -->
+    <string name="sys_network_unverified_blocked">Réseau Wi-Fi non identifié&#160;: connexion bloquée, la restriction de réseau de cet appareil ne peut pas être vérifiée</string>
+    <string name="sys_network_unverified_needs_location_blocked">Réseau Wi-Fi non vérifié&#160;: connexion bloquée. Autorisez la localisation (et activez-la) pour appliquer la restriction de réseau de cet appareil</string>
+
+    <!-- Wake-on-LAN : adresse de diffusion limitée au réseau local -->
+    <string name="sys_options_broadcast_not_local">Adresse de diffusion hors du réseau local (255.255.255.255 ou adresse privée, ex. 192.168.1.255)</string>
 </resources>

@@ -302,7 +302,7 @@ class KodiController(
     }
 
     override suspend fun seekTo(positionMs: Long) {
-        withPlayer { client.seekTo(it, positionMs, legacy = legacySeek) }
+        requirePlayer { client.seekTo(it, positionMs, legacy = legacySeek) }
     }
 
     override suspend fun sendText(text: String) {
@@ -428,15 +428,15 @@ class KodiController(
         return MediaTrack(index, label, language)
     }
 
-    override suspend fun setAudioTrack(id: Int) = withPlayer { client.setAudioStream(it, JsonPrimitive(id)) }
+    override suspend fun setAudioTrack(id: Int) = requirePlayer { client.setAudioStream(it, JsonPrimitive(id)) }
 
-    override suspend fun setSubtitle(id: Int?) = withPlayer {
+    override suspend fun setSubtitle(id: Int?) = requirePlayer {
         if (id == null) client.setSubtitle(it, JsonPrimitive("off")) else client.setSubtitle(it, JsonPrimitive(id), enable = true)
     }
 
-    override suspend fun nextSubtitle() = withPlayer { client.setSubtitle(it, JsonPrimitive("next"), enable = true) }
+    override suspend fun nextSubtitle() = requirePlayer { client.setSubtitle(it, JsonPrimitive("next"), enable = true) }
 
-    override suspend fun nextAudioTrack() = withPlayer { client.setAudioStream(it, JsonPrimitive("next")) }
+    override suspend fun nextAudioTrack() = requirePlayer { client.setAudioStream(it, JsonPrimitive("next")) }
 
     // --- Saut, vitesse, synchronisation, modes, chapitres ----------------
 
@@ -446,10 +446,10 @@ class KodiController(
         // Repli sur les sauts prédéfinis (petit ≈ 30 s, grand ≈ 10 min par défaut dans Kodi).
         val step = (if (abs(seconds) >= BIG_STEP_SECONDS) "big" else "small") +
             (if (seconds > 0) "forward" else "backward")
-        withPlayer { player ->
+        requirePlayer { player ->
             if (legacySeek) {
                 client.seekStepLegacy(player, step)
-                return@withPlayer
+                return@requirePlayer
             }
             try {
                 client.seekSeconds(player, seconds)
@@ -461,9 +461,9 @@ class KodiController(
         }
     }
 
-    override suspend fun faster() = withPlayer { client.setSpeed(it, "increment") }
+    override suspend fun faster() = requirePlayer { client.setSpeed(it, "increment") }
 
-    override suspend fun slower() = withPlayer { client.setSpeed(it, "decrement") }
+    override suspend fun slower() = requirePlayer { client.setSpeed(it, "decrement") }
 
     override suspend fun subtitleDelay(later: Boolean) =
         client.executeAction(if (later) "subtitledelayplus" else "subtitledelayminus")
@@ -471,7 +471,7 @@ class KodiController(
     override suspend fun audioDelay(later: Boolean) =
         client.executeAction(if (later) "audiodelayplus" else "audiodelayminus")
 
-    override suspend fun setRepeat(mode: RepeatMode) = withPlayer {
+    override suspend fun setRepeat(mode: RepeatMode) = requirePlayer {
         client.setRepeat(
             it,
             when (mode) {
@@ -482,7 +482,7 @@ class KodiController(
         )
     }
 
-    override suspend fun setShuffle(enabled: Boolean) = withPlayer { client.setShuffle(it, enabled) }
+    override suspend fun setShuffle(enabled: Boolean) = requirePlayer { client.setShuffle(it, enabled) }
 
     override suspend fun nextChapter() = client.executeAction("chapterorbigstepforward")
 
@@ -666,8 +666,21 @@ class KodiController(
         return images?.invoke(imageKey)
     }
 
+    /**
+     * Touche de lecture (lecture/pause, arrêt, suivant…) sur le lecteur actif ; sans lecteur, la
+     * touche est sans effet, comme sur une télécommande physique.
+     */
     private suspend fun withPlayer(action: suspend (Int) -> Unit) {
         val player = client.activePlayers().firstOrNull() ?: return
+        action(player.id)
+    }
+
+    /**
+     * Action explicite (position, pistes, vitesse, modes) sur le lecteur actif : sans lecteur,
+     * l'échec est signalé ([RemoteError.NothingPlaying]) au lieu de ne rien faire en silence.
+     */
+    private suspend fun requirePlayer(action: suspend (Int) -> Unit) {
+        val player = client.activePlayers().firstOrNull() ?: throw RemoteException(RemoteError.NothingPlaying)
         action(player.id)
     }
 

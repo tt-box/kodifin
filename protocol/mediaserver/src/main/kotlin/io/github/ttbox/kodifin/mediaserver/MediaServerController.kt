@@ -156,7 +156,8 @@ class MediaServerController(
      * client cible lit lui-même depuis le serveur, sans adresse ni jeton à lui transmettre.
      */
     override suspend fun resume(media: TransferableMedia, targetId: String) {
-        val itemId = requireNotNull(media.itemId?.takeIf { it.isNotBlank() }) { "élément du serveur inconnu" }
+        // Média sans élément du serveur (flux externe) : erreur typée, traduisible par l'application.
+        val itemId = media.itemId?.takeIf { it.isNotBlank() } ?: throw RemoteException(RemoteError.ItemNotFound)
         withAuth { client.sessions(userId) }.firstOrNull { it.id == targetId && it.isControllable() }
             ?: throw RemoteException(RemoteError.NoControllableClient)
         withAuth { client.play(targetId, "PlayNow", listOf(itemId), startPositionTicks = media.positionMs * TICKS_PER_MS) }
@@ -174,12 +175,16 @@ class MediaServerController(
     /** Chemin de base trouvé automatiquement à la connexion (ex. `/jellyfin`), à enregistrer. */
     @Volatile private var detectedBasePath: String? = null
 
-    /** Navigation et saisie seulement si le client les accepte (lecteur sans interface : ni l'une ni l'autre). */
+    /**
+     * Navigation, saisie et volume absolu seulement si le client les accepte (lecteur sans
+     * interface : ni navigation ni saisie ; client sans `SetVolume` : pas de curseur de volume).
+     */
     override val capabilities: Set<Capability>
         get() {
             val commands = knownCommands()
             return buildSet {
-                add(Capability.PLAYBACK); add(Capability.VOLUME); add(Capability.SEEK); add(Capability.NOW_PLAYING)
+                add(Capability.PLAYBACK); add(Capability.SEEK); add(Capability.NOW_PLAYING)
+                if (accepts(commands, "SetVolume")) add(Capability.VOLUME)
                 if (accepts(commands, "MoveUp") || accepts(commands, "Select")) add(Capability.NAVIGATION)
                 if (accepts(commands, "SendString")) add(Capability.TEXT_INPUT)
             }
@@ -257,7 +262,14 @@ class MediaServerController(
             mutex.withLock { if (client.accessToken == null) authenticateLocked() }
         }
         // Jeton enregistré révoqué : 401 traduit (renouvellement ou session expirée).
-        withAuth { session() }
+        val id = withAuth { session() }
+        // Session imposée : session() la renvoie sans interroger le serveur. Ses commandes
+        // acceptées (touches, saisie, volume) sont lues dès maintenant plutôt qu'au premier
+        // sondage, pour ne pas tout annoncer en attendant. Absente : la première commande la
+        // resélectionnera (404).
+        if (lastSession?.id != id) {
+            withAuth { client.sessions(userId) }.firstOrNull { it.id == id }?.let(::remember)
+        }
     }
 
     private fun looksLikeWrongPath(e: Exception): Boolean =
@@ -384,6 +396,10 @@ class MediaServerController(
      * Exécute [action] sur la session courante. Au plus une nouvelle authentification (401) et
      * une nouvelle sélection de session (404) : un second 401 ou un second 404 est remonté tel quel,
      * sans boucle.
+     *
+     * Un 404 n'est pris pour une session disparue que parce que [action] n'appelle que des routes
+     * `/Sessions/{id}/…` (ou [withCurrent]). Tout autre appel fait dans [action] (bibliothèque,
+     * fiche d'élément) doit intercepter lui-même son 404, qui concerne l'élément et non la session.
      */
     private suspend fun <T> withSession(action: suspend (String) -> T): T {
         var renewed = false
@@ -473,6 +489,7 @@ class MediaServerController(
     }
 
     override suspend fun setVolume(percent: Int) {
+        requireCommand("SetVolume", UnsupportedAction.Volume)
         withSession { client.generalCommand(it, "SetVolume", mapOf("Volume" to percent.coerceIn(0, 100).toString())) }
     }
 
@@ -951,7 +968,14 @@ class MediaServerController(
             emptyMap()
         } else {
             val ids = queue.map { it.id }.distinct().joinToString(",")
-            learn(client.items(uid, mapOf("Ids" to ids) + ITEM_FIELDS).items).associateBy { it.id }
+            try {
+                learn(client.items(uid, mapOf("Ids" to ids) + ITEM_FIELDS).items).associateBy { it.id }
+            } catch (e: HttpStatusException) {
+                // 404 de la route de bibliothèque : il concerne les éléments, pas la session (qui
+                // ne doit pas être oubliée) ; la file est alors présentée sans titres.
+                if (e.code != 404) throw e
+                emptyMap()
+            }
         }
         queue.map { q -> titles[q.id]?.toEntry() ?: MediaEntry(q.id, q.id) }
     }

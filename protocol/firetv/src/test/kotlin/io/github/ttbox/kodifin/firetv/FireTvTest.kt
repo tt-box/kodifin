@@ -2,9 +2,13 @@ package io.github.ttbox.kodifin.firetv
 
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
+import io.github.ttbox.kodifin.model.RemoteError
+import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.RemoteKey
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 private class RecordingShell : AdbShell {
@@ -44,9 +48,18 @@ class FireTvTest {
         assertEquals("input text 'le%sfilm'", shell.commands.single())
     }
 
-    @Test(expected = IllegalArgumentException::class)
-    fun `launchApp rejects suspicious package names`() = runTest {
-        FireTvController(device, RecordingShell()).launchApp("com.app; reboot")
+    @Test
+    fun `launchApp rejects suspicious package names with a typed error and sends nothing`() = runTest {
+        val shell = RecordingShell()
+        try {
+            FireTvController(device, shell).launchApp("com.app; reboot")
+            fail("une erreur était attendue")
+        } catch (e: RemoteException) {
+            assertEquals(RemoteError.InvalidAddress("com.app; reboot"), e.reason)
+        }
+        assertTrue(shell.commands.isEmpty())
+        FireTvController(device, shell).launchApp("com.example.app")
+        assertEquals("monkey -p com.example.app -c android.intent.category.LAUNCHER 1", shell.commands.single())
     }
 }
 

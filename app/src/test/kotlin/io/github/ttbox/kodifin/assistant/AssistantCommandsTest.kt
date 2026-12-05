@@ -287,10 +287,15 @@ class AssistantCommandsTest {
 
     @Test
     fun `erreurs de connexion et de commande traduites`() {
-        val down = Deps(listOf(salon)) { Ctrl(it).apply { failConnect = java.io.IOException("injoignable") } }
-        assertTrue(assertFails(Kind.DEVICE_ERROR) { commands(down).playback("STOP", null) }.contains("injoignable"))
-        val refused = Deps(listOf(salon)) { Ctrl(it).apply { failSend = IllegalStateException() } }
-        assertTrue(assertFails(Kind.DEVICE_ERROR) { commands(refused).playback("STOP", null) }.contains("IllegalStateException"))
+        // Raisons génériques uniquement : le message de l'exception (adresse, hôte…) n'est jamais repris.
+        val down = Deps(listOf(salon)) { Ctrl(it).apply { failConnect = java.io.IOException("10.9.8.7 injoignable") } }
+        val downMessage = assertFails(Kind.DEVICE_ERROR) { commands(down).playback("STOP", null) }
+        assertTrue(downMessage.startsWith("Connexion à "))
+        assertTrue("10.9.8.7" !in downMessage)
+        val refused = Deps(listOf(salon)) { Ctrl(it).apply { failSend = IllegalStateException("secret 10.9.8.7") } }
+        val refusedMessage = assertFails(Kind.DEVICE_ERROR) { commands(refused).playback("STOP", null) }
+        assertTrue(refusedMessage.contains("a refusé la commande"))
+        assertTrue("10.9.8.7" !in refusedMessage)
         val unsupported = Deps(listOf(salon)) {
             Ctrl(it).apply { failSend = UnsupportedActionException(UnsupportedAction.Key(RemoteKey.STOP), DeviceKind.KODI) }
         }

@@ -58,7 +58,9 @@ internal class RemoteSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                message(errorMessage(e))
+                // Contrôleur remplacé entre-temps (reconnexion) : l'échec de la commande lancée sur
+                // l'ancienne connexion, fermée, ne concerne plus l'appareil piloté.
+                if (current() === c) message(errorMessage(e))
             }
         }
     }

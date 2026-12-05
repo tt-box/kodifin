@@ -29,6 +29,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -292,17 +294,27 @@ class KodiWebSocketLifecycleTest {
     fun `nothing is opened before the first call and nothing after close`() = runBlocking {
         val server = MockWebServer()
         server.start()
-        val http = OkHttpClient()
+        // Toute ouverture de WebSocket passe par RealCall.enqueue, qui signale callStart de façon
+        // synchrone : compter ces événements suffit, sans attendre qu'une connexion arrive (ou non).
+        val started = AtomicInteger()
+        val http = OkHttpClient.Builder()
+            .eventListener(
+                object : EventListener() {
+                    override fun callStart(call: Call) {
+                        started.incrementAndGet()
+                    }
+                },
+            )
+            .build()
         val url = server.url("/jsonrpc").toString().replaceFirst("http", "ws")
         val transport = KodiWebSocketTransport(http, url, 1_000, reconnectDelaysMs = listOf(10))
         try {
-            Thread.sleep(200)
-            assertEquals(0, server.requestCount, "aucune connexion à la construction")
+            assertEquals(0, started.get(), "aucune connexion à la construction")
             transport.close()
             transport.open()
             assertIs<RemoteError.Interrupted>(assertFailsWith<RemoteException> { transport.call(KodiMethod.PING) }.reason)
-            Thread.sleep(200)
-            assertEquals(0, server.requestCount, "ni connexion ni reconnexion après close")
+            assertEquals(0, started.get(), "ni connexion ni reconnexion après close")
+            assertEquals(0, server.requestCount)
         } finally {
             transport.close()
             http.release()

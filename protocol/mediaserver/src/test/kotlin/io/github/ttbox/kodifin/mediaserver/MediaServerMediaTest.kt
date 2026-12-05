@@ -25,6 +25,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
 /** Séries, recherche, images et enrichissement des entrées de bibliothèque. */
 class MediaServerMediaTest {
@@ -306,5 +307,18 @@ class MediaServerMediaTest {
             val e = expectFailure<RemoteException> { c.image("i1/Primary", 100) }
             assertEquals(RemoteError.RedirectRefused, e.reason)
         }
+    }
+
+    @Test
+    fun `image timeout is reported as a timeout rather than an unreachable server`() = runTest {
+        val impatient = OkHttpClient.Builder().readTimeout(100, TimeUnit.MILLISECONDS).build()
+        val c = MediaServerController.create(
+            Device("srv", "Serveur", DeviceKind.JELLYFIN, server.hostName, server.port, mapOf("token" to "tok", "userId" to "u1")),
+            impatient,
+            "dev-1",
+        )
+        server.enqueue(MockResponse.Builder().headersDelay(2, TimeUnit.SECONDS).body("x").build())
+        val e = expectFailure<RemoteException> { c.image("i1/Primary", 100) }
+        assertEquals(RemoteError.Timeout, e.reason)
     }
 }

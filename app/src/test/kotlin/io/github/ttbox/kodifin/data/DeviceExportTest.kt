@@ -71,7 +71,8 @@ class DeviceExportTest {
         assertEquals(DeviceKind.KODI, k.kind)
         assertEquals("192.168.1.10", k.host)
         assertEquals(8080, k.port)
-        assertEquals(kodi.extras - "password" - "password_enc", k.extras)
+        // Ni secret, ni nom d'utilisateur, ni décision de confiance TLS.
+        assertEquals(kodi.extras - "password" - "password_enc" - "username" - "tls_insecure", k.extras)
         assertEquals(upnp.copy(), decoded.devices.last())
         assertEquals("/jellyfin", decoded.devices[2].extras["base_path"])
     }
@@ -79,7 +80,7 @@ class DeviceExportTest {
     @Test
     fun `aucun secret dans l'export`() {
         val text = DeviceExport.encode(all)
-        listOf("clair", "enc:xyz", "PLEXTOKEN", "cid", "password", "token", "userId", "sessionId", "clientId").forEach {
+        listOf("clair", "enc:xyz", "PLEXTOKEN", "cid", "password", "token", "userId", "sessionId", "clientId", "username", "tls_").forEach {
             assertFalse("« $it » exporté", it in text)
         }
         val root = Json.parseToJsonElement(text).jsonObject
@@ -90,37 +91,71 @@ class DeviceExportTest {
 
     @Test
     fun `liste blanche des options`() {
-        listOf("scheme", "tls_insecure", "tls_pin", "timeout_s", "base_path", "kodi_ws", "kodi_ws_port", "kodi_eventserver_port",
-            "wol_mac", "wol_auto", "wifi_ssid", "upnp_alt_didl", "location", "username").forEach {
+        listOf("scheme", "timeout_s", "base_path", "kodi_ws", "kodi_ws_port", "kodi_eventserver_port",
+            "wol_mac", "wol_auto", "wol_broadcast", "wifi_ssid", "upnp_alt_didl", "location").forEach {
             assertTrue(it, DeviceExport.isExportableOption(it))
         }
         listOf("password", "password_enc", "token", "token_enc", "userId", "sessionId", "clientId", "clientIdentifier",
-            "wifi_password", "wol_secret", "kodi_ws_token", "type", "inconnu").forEach {
+            "wifi_password", "wol_secret", "kodi_ws_token", "type", "inconnu", "tls_insecure", "tls_pin", "username").forEach {
             assertFalse(it, DeviceExport.isExportableOption(it))
         }
     }
 
+    private val attackerPin = List(32) { "EE" }.joinToString(":")
+
+    private fun hostileTls(name: String = "K") = doc(
+        """{"id":"k","name":"$name","type":"KODI","host":"10.0.0.2","port":8080,
+        "options":{"scheme":"https","tls_insecure":"true","tls_pin":"$attackerPin"}}""",
+    )
+
     @Test
-    fun `l'empreinte du certificat de confiance est exportée et validée à l'import`() {
+    fun `le mode TLS non vérifié et l'empreinte restent locaux`() {
         val pin = List(32) { "AB" }.joinToString(":")
         val kodi = Device("k", "K", DeviceKind.KODI, "10.0.0.2", 8080,
             mapOf("scheme" to "https", "tls_insecure" to "true", "tls_pin" to pin, "token_enc" to "enc:x"))
+        // Export : seul le schéma sort.
         val decoded = DeviceExport.decode(DeviceExport.encode(listOf(kodi))).devices.single()
-        assertEquals(kodi.extras - "token_enc", decoded.extras)
-        val bad = doc("""{"id":"k","name":"K","type":"KODI","host":"10.0.0.2","port":8080,"options":{"tls_pin":"pas une empreinte"}}""")
-        assertEquals(emptyMap<String, String>(), DeviceExport.decode(bad).devices.single().extras)
-        // Remplacement par un fichier sans empreinte : l'empreinte locale est conservée (même cible).
-        val incoming = DecodedExport(listOf(kodi.copy(name = "Salon", extras = mapOf("scheme" to "https", "tls_insecure" to "true"))), 0)
-        val merged = DeviceExport.merge(listOf(kodi), incoming, ImportPolicy.REPLACE_EXISTING).toSave.single()
-        assertEquals(pin, merged.extras["tls_pin"])
-        assertEquals("enc:x", merged.extras["token_enc"])
+        assertEquals(mapOf("scheme" to "https"), decoded.extras)
+        // Import : un fichier (ou QR code) ne peut pas imposer le mode non vérifié ni une empreinte.
+        assertEquals(mapOf("scheme" to "https"), DeviceExport.decode(hostileTls()).devices.single().extras)
+        // Remplacement, même cible : mode TLS, empreinte et secrets locaux conservés tels quels.
+        val merged = DeviceExport.merge(listOf(kodi), DeviceExport.decode(hostileTls()), ImportPolicy.REPLACE_EXISTING)
+        assertEquals(ImportReport(skipped = 1), merged.report)
+        val renamed = DecodedExport(listOf(decoded.copy(name = "Salon")), 0)
+        val saved = DeviceExport.merge(listOf(kodi), renamed, ImportPolicy.REPLACE_EXISTING).toSave.single()
+        assertEquals(kodi.extras, saved.extras)
+        assertTrue(DeviceSecrets.sameTarget(kodi, saved))
+    }
+
+    @Test
+    fun `un fichier ne peut pas faire passer un appareil vérifié en mode non vérifié`() {
+        val verified = Device("k", "K", DeviceKind.KODI, "10.0.0.2", 8080, mapOf("scheme" to "https", "password_enc" to "enc:pw"))
+        val saved = DeviceExport.merge(listOf(verified), DeviceExport.decode(hostileTls("K2")), ImportPolicy.REPLACE_EXISTING)
+            .toSave.single()
+        assertFalse("tls_insecure" in saved.extras)
+        assertFalse("tls_pin" in saved.extras)
+        // Le mot de passe reste rattaché à la même cible, toujours vérifiée.
+        assertEquals("enc:pw", saved.extras["password_enc"])
+    }
+
+    @Test
+    fun `adresse de réveil limitée au réseau local`() {
+        fun broadcast(value: String) = DeviceExport.decode(
+            doc("""{"id":"k","name":"K","type":"KODI","host":"10.0.0.2","port":8080,"options":{"wol_mac":"AA:BB:CC:DD:EE:FF","wol_broadcast":"$value"}}"""),
+        ).devices.single().extras["wol_broadcast"]
+        assertEquals("192.168.1.255", broadcast("192.168.1.255"))
+        assertEquals("10.0.0.255", broadcast("10.0.0.255"))
+        assertEquals("255.255.255.255", broadcast("255.255.255.255"))
+        assertEquals(null, broadcast("8.8.8.8"))
+        assertEquals(null, broadcast("172.32.0.1"))
+        assertEquals(null, broadcast("pas une ip"))
     }
 
     @Test
     fun `un fichier ne peut pas injecter de secret`() {
         val text = doc("""{"id":"k","name":"K","type":"KODI","host":"10.0.0.2","port":8080,
-            "options":{"password_enc":"x","password":"y","token":"z","username":"u","clientIdentifier":"c"}}""")
-        assertEquals(mapOf("username" to "u"), DeviceExport.decode(text).devices.single().extras)
+            "options":{"password_enc":"x","password":"y","token":"z","username":"u","clientIdentifier":"c","timeout_s":"7"}}""")
+        assertEquals(mapOf("timeout_s" to "7"), DeviceExport.decode(text).devices.single().extras)
     }
 
     @Test

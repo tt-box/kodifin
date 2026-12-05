@@ -277,6 +277,12 @@ class RemoteViewModel(
      */
     fun wake() {
         val device = _state.value.device ?: return
+        // Restriction réseau : le signal de réveil n'est pas envoyé hors des réseaux autorisés.
+        val check = NetworkGuard.check(DeviceOptions.networkPolicy(device), deps.network)
+        if (check is NetworkCheck.Blocked) {
+            _messages.trySend(check.message)
+            return
+        }
         viewModelScope.launch {
             if (!sendWake(device)) return@launch
             _messages.trySend(UiText.Res(R.string.remote_wake_sent, device.name))
@@ -372,6 +378,7 @@ class RemoteViewModel(
             library.cancel()
             series.cancel()
             search.cancel()
+            transfer.close()
             images.clear()
             titleSeen = false
             _state.update {

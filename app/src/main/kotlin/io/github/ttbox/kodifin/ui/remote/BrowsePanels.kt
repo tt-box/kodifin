@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -200,8 +198,11 @@ fun LibraryPanel(
         }
         if (library.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         HorizontalDivider()
-        // Une liste par niveau : chaque dossier ouvert repart en haut de liste.
-        val listState = remember(library.path.size, level?.id) { LazyListState() }
+        // Une liste par niveau : un dossier ouvert part du haut, le retour au parent retrouve
+        // la position qu'il avait.
+        val listMemory = remember { LevelScrollMemory() }
+        val gridMemory = remember { LevelScrollMemory() }
+        val listState = rememberLevelListState(listMemory, library.path.size, level?.id)
         if (level == null) {
             if (library.sectionsLoaded && library.sections.isEmpty()) EmptyText(stringResource(R.string.remote_library_no_sections))
             LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
@@ -216,6 +217,9 @@ fun LibraryPanel(
         } else {
             if (level.endReached && level.entries.isEmpty()) EmptyText(stringResource(R.string.remote_folder_empty))
             val grid = images && level.entries.any { it.imageKey != null }
+            // Hors du `if (grid)` : un dossier qui s'ouvre (encore vide, donc en liste) ne doit pas
+            // faire oublier la position de la grille du parent.
+            val gridState = rememberLevelGridState(gridMemory, library.path.size, level.id)
             val nearEnd by remember(listState) {
                 derivedStateOf {
                     val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
@@ -226,7 +230,6 @@ fun LibraryPanel(
                 if (!grid && nearEnd && !level.endReached) onLoadMore()
             }
             if (grid) {
-                val gridState = remember(library.path.size, level.id) { LazyGridState() }
                 MediaGrid(
                     entries = level.entries,
                     onEntry = { if (it.browsable) onOpenEntry(it) else sheetEntry = it },

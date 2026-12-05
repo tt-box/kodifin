@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -125,9 +125,13 @@ private fun SearchContent(search: SearchState, searchKinds: Set<MediaKind>, canE
         if (level == null && searchKinds.size > 1) KindFilters(searchKinds, search.kinds, actions)
         val loading = if (level != null) search.pathLoading else search.loading
         Box(Modifier.fillMaxWidth()) { if (loading) LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        // Grille des résultats gardée pendant la visite d'un dossier : le retour aux résultats
+        // retrouve la position ; chaque dossier garde aussi la sienne au retour depuis un sous-dossier.
+        val resultsGridState = rememberLazyGridState()
+        val levelMemory = remember { LevelScrollMemory() }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (level != null) {
-                val gridState = remember(search.path.size, level.id) { LazyGridState() }
+                val gridState = rememberLevelGridState(levelMemory, search.path.size, level.id)
                 when {
                     search.pathError != null && level.entries.isEmpty() ->
                         SearchMessage(Icons.Filled.SearchOff, search.pathError.asString())
@@ -142,7 +146,6 @@ private fun SearchContent(search: SearchState, searchKinds: Set<MediaKind>, canE
                     )
                 }
             } else {
-                val gridState = remember { LazyGridState() }
                 val query = search.query.trim()
                 when {
                     search.error != null ->
@@ -162,7 +165,7 @@ private fun SearchContent(search: SearchState, searchKinds: Set<MediaKind>, canE
                         onEntry = onEntry,
                         onEntryLongPress = onLongPress,
                         grouped = true,
-                        state = gridState,
+                        state = resultsGridState,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

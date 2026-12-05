@@ -94,9 +94,32 @@ class KodiControllerTest {
         val transport = FakeTransport(mapOf(KodiMethod.PLAYER_GET_ACTIVE to "[]"))
         val controller = KodiController(device, KodiClient(transport))
         listOf(RemoteKey.PLAY_PAUSE, RemoteKey.STOP, RemoteKey.NEXT, RemoteKey.FAST_FORWARD).forEach { controller.send(it) }
-        controller.seekTo(1_000)
         assertTrue(transport.calls.all { it.first == KodiMethod.PLAYER_GET_ACTIVE }, transport.calls.toString())
-        assertEquals(5, transport.calls.size)
+        assertEquals(4, transport.calls.size)
+    }
+
+    @Test
+    fun `explicit player actions without active player report nothing playing`() = runTest {
+        val transport = FakeTransport(mapOf(KodiMethod.PLAYER_GET_ACTIVE to "[]"))
+        val controller = KodiController(device, KodiClient(transport))
+        val actions: List<suspend () -> Unit> = listOf(
+            { controller.seekTo(1_000) },
+            { controller.seekBy(30_000) },
+            { controller.setAudioTrack(1) },
+            { controller.setSubtitle(null) },
+            { controller.nextSubtitle() },
+            { controller.nextAudioTrack() },
+            { controller.faster() },
+            { controller.slower() },
+            { controller.setRepeat(io.github.ttbox.kodifin.model.RepeatMode.ALL) },
+            { controller.setShuffle(true) },
+        )
+        actions.forEach { action ->
+            val error = assertFailsWith<io.github.ttbox.kodifin.model.RemoteException> { action() }
+            assertEquals(RemoteError.NothingPlaying, error.reason)
+        }
+        // Rien d'autre que la recherche du lecteur actif n'a été envoyé.
+        assertTrue(transport.calls.all { it.first == KodiMethod.PLAYER_GET_ACTIVE }, transport.calls.toString())
     }
 
     @Test

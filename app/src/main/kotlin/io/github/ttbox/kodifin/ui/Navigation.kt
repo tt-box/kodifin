@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -71,6 +72,10 @@ data class TransferRoute(val deviceId: String? = null)
 private val NavBackStackEntry.isResumed: Boolean
     get() = lifecycle.currentState == Lifecycle.State.RESUMED
 
+/** Vrai si cette entrée est la télécommande de l'appareil [deviceId]. */
+private fun NavBackStackEntry?.isRemoteOf(deviceId: String): Boolean =
+    this != null && destination.hasRoute<RemoteRoute>() && toRoute<RemoteRoute>().deviceId == deviceId
+
 @Composable
 fun KodifinNavHost(
     sharedUrl: String?,
@@ -80,10 +85,13 @@ fun KodifinNavHost(
 ) {
     val nav = rememberNavController()
 
-    // Appui sur un widget : télécommande de son appareil, au-dessus de la liste.
+    // Appui sur un widget : télécommande de son appareil, au-dessus de la liste. Déjà ouverte
+    // pour cet appareil : rien à faire (pas de nouvelle entrée ni de reconnexion).
     LaunchedEffect(openDeviceId) {
         if (openDeviceId != null) {
-            nav.navigate(RemoteRoute(openDeviceId)) { popUpTo(DevicesRoute) }
+            if (!nav.currentBackStackEntry.isRemoteOf(openDeviceId)) {
+                nav.navigate(RemoteRoute(openDeviceId)) { popUpTo(DevicesRoute) }
+            }
             onOpenDeviceConsumed()
         }
     }

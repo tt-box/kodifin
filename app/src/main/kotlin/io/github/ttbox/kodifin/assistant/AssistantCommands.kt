@@ -1,9 +1,14 @@
 package io.github.ttbox.kodifin.assistant
 
+import io.github.ttbox.kodifin.connection.NetworkGuard
+import io.github.ttbox.kodifin.connection.Problem
+import io.github.ttbox.kodifin.connection.diagnose
 import io.github.ttbox.kodifin.model.Capability
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.PlaybackState
 import io.github.ttbox.kodifin.model.RemoteController
+import io.github.ttbox.kodifin.model.RemoteError
+import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.model.SupportsLibrary
 import io.github.ttbox.kodifin.model.SupportsSearch
@@ -239,22 +244,19 @@ class AssistantCommands(
         ensureEnabled()
         val device = resolve(deps.allDevices(), deviceName)
         return try {
-            remote.use(device, block)
+            remote.use(device, block = block)
         } catch (e: CancellationException) {
             throw e
         } catch (e: AssistantException) {
             throw e
         } catch (e: NetworkBlockedException) {
-            throw AssistantException(
-                AssistantException.Kind.DEVICE_ERROR,
-                "${e.device.name} n'est pilotable que depuis les réseaux Wi-Fi autorisés dans ses réglages ; le réseau actuel n'en fait pas partie.",
-            )
+            throw AssistantException(AssistantException.Kind.DEVICE_ERROR, networkBlockedMessage(e))
         } catch (e: ConnectionFailedException) {
-            throw AssistantException(AssistantException.Kind.DEVICE_ERROR, "Connexion à ${device.name} impossible (${(e.cause as? Exception ?: e).reason()}).")
+            throw AssistantException(AssistantException.Kind.DEVICE_ERROR, "Connexion à ${device.name} impossible (${reasonOf(e.cause ?: e)}).")
         } catch (_: UnsupportedActionException) {
             throw AssistantException(AssistantException.Kind.NOT_SUPPORTED, "${device.name} ne prend pas en charge cette commande.")
         } catch (e: Exception) {
-            throw AssistantException(AssistantException.Kind.DEVICE_ERROR, "${device.name} a refusé la commande (${e.reason()}).")
+            throw AssistantException(AssistantException.Kind.DEVICE_ERROR, "${device.name} a refusé la commande (${reasonOf(e)}).")
         }
     }
 
@@ -272,8 +274,6 @@ class AssistantCommands(
 
     private fun unsupported(device: Device, what: String): Nothing =
         throw AssistantException(AssistantException.Kind.NOT_SUPPORTED, "${device.name} (${device.kind.label}) ne prend pas en charge $what.")
-
-    private fun Exception.reason(): String = message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName
 
     private enum class PlaybackAction { PAUSE, RESUME, STOP, NEXT, PREVIOUS }
 
@@ -313,6 +313,77 @@ class AssistantCommands(
             }
             throw AssistantException(AssistantException.Kind.NOT_FOUND, "Aucun appareil nommé « $name ». Appareils enregistrés : $names.")
         }
+
+        /** Message de refus réseau pour l'assistant, selon la cause (réseau non autorisé ou invérifiable). */
+        fun networkBlockedMessage(e: NetworkBlockedException): String = when (e.check.message) {
+            NetworkGuard.NETWORK_UNVERIFIED_NEEDS_LOCATION ->
+                "Le réseau Wi-Fi actuel ne peut pas être vérifié pour ${e.device.name} : autorisez la localisation pour Kodifin " +
+                    "(et activez-la) afin d'appliquer sa restriction de réseau."
+            NetworkGuard.NETWORK_UNVERIFIED ->
+                "Le réseau Wi-Fi actuel ne peut pas être vérifié pour ${e.device.name}, dont la connexion est limitée à certains réseaux."
+            NetworkGuard.WIFI_REQUIRED -> "${e.device.name} n'est pilotable qu'en Wi-Fi."
+            else ->
+                "${e.device.name} n'est pilotable que depuis les réseaux Wi-Fi autorisés dans ses réglages ; le réseau actuel n'en fait pas partie."
+        }
+
+        /**
+         * Raison d'un échec, en libellé générique SANS PARAMÈTRE : jamais le `message` d'une
+         * exception, qui peut porter une adresse IP ou un nom d'hôte (`Unreachable(host=…)`,
+         * messages OkHttp), une empreinte de certificat ou un texte renvoyé par le serveur. Rien
+         * de ce qui sort d'ici ne doit permettre de localiser l'appareil ni le réseau.
+         */
+        fun reasonOf(error: Throwable): String {
+            val reason = generateSequence(error) { e -> e.cause?.takeIf { it !== e } }.take(MAX_CAUSES)
+                .firstNotNullOfOrNull { (it as? RemoteException)?.reason }
+            stateReason(reason)?.let { return it }
+            return when (diagnose(error).problem) {
+                Problem.UNKNOWN_HOST -> "adresse de l'appareil introuvable"
+                Problem.REFUSED -> "connexion refusée par l'appareil"
+                Problem.TIMEOUT -> "l'appareil n'a pas répondu à temps"
+                Problem.CREDENTIALS -> "identifiants refusés, à vérifier dans les réglages de l'appareil dans Kodifin"
+                Problem.CERTIFICATE -> "certificat de l'appareil non reconnu, à vérifier dans les réglages de l'appareil dans Kodifin"
+                Problem.CERTIFICATE_CHANGED -> "le certificat de l'appareil a changé, à vérifier dans les réglages de l'appareil dans Kodifin"
+                Problem.TLS -> "échec de la connexion sécurisée"
+                Problem.REDIRECT -> "redirection vers un autre serveur refusée"
+                Problem.UNEXPECTED_RESPONSE -> "réponse inattendue de l'appareil"
+                Problem.UNREACHABLE -> "appareil injoignable"
+                Problem.HTTP -> "erreur renvoyée par le serveur"
+                Problem.OTHER -> otherReason(reason)
+            }
+        }
+
+        /** Raisons d'état de l'appareil, plus précises que la catégorie de connexion. */
+        private fun stateReason(reason: RemoteError?): String? = when (reason) {
+            RemoteError.NothingPlaying -> "rien n'est en cours de lecture"
+            RemoteError.NoControllableClient -> "aucun lecteur contrôlable"
+            RemoteError.ItemNotFound -> "élément introuvable"
+            RemoteError.SessionEnded -> "session terminée par l'appareil"
+            RemoteError.AdminRequired -> "action réservée à un administrateur du serveur"
+            RemoteError.PasswordRequired -> "mot de passe requis, à saisir dans les réglages de l'appareil dans Kodifin"
+            else -> null
+        }
+
+        private fun otherReason(reason: RemoteError?): String = when (reason) {
+            is RemoteError.Unreachable -> "appareil injoignable"
+            is RemoteError.Interrupted -> "échange interrompu"
+            RemoteError.Timeout -> "l'appareil n'a pas répondu à temps"
+            is RemoteError.ResponseTooLarge -> "réponse trop volumineuse"
+            is RemoteError.InvalidAddress -> "adresse de l'appareil invalide"
+            is RemoteError.TlsFailed -> "échec de la connexion sécurisée"
+            RemoteError.RedirectRefused -> "redirection vers un autre serveur refusée"
+            is RemoteError.Http -> "erreur renvoyée par le serveur"
+            is RemoteError.UnexpectedResponse -> "réponse inattendue de l'appareil"
+            is RemoteError.DeviceRefused -> "requête refusée par l'appareil"
+            RemoteError.CredentialsRejected, RemoteError.SessionExpired, RemoteError.PasswordRejected ->
+                "identifiants refusés, à vérifier dans les réglages de l'appareil dans Kodifin"
+            RemoteError.CodeRejected, RemoteError.CodeExpired -> "code refusé ou expiré"
+            RemoteError.StoredSecretUnreadable, RemoteError.SecretStoreUnavailable ->
+                "identifiants enregistrés illisibles, à ressaisir dans Kodifin"
+            is RemoteError.SetupRequired -> "réglage nécessaire sur l'appareil, voir Kodifin"
+            else -> "erreur de communication avec l'appareil"
+        }
+
+        private const val MAX_CAUSES = 20
 
         private fun invalid(message: String): Nothing = throw AssistantException(AssistantException.Kind.INVALID_ARGUMENT, message)
     }

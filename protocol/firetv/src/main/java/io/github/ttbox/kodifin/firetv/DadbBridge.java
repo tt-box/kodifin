@@ -2,9 +2,11 @@ package io.github.ttbox.kodifin.firetv;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.net.Socket;
 import java.util.Set;
 
 import dadb.AdbConnection;
+import dadb.AdbKeyPair;
 import dadb.AdbMessage;
 import dadb.AdbReader;
 import dadb.AdbStream;
@@ -37,6 +39,15 @@ final class DadbBridge {
 
     static int connectMaxData() {
         return Constants.CONNECT_MAXDATA;
+    }
+
+    /**
+     * Connexion ADB classique (non TLS) sur un socket déjà connecté : échange CNXN/AUTH de dadb,
+     * qui peut attendre que l'utilisateur accepte la clé sur le téléviseur (délai de lecture du
+     * socket). L'appelant garde la main sur le socket, donc sur ses délais une fois connecté.
+     */
+    static Connection connect(Socket socket, AdbKeyPair keyPair) throws IOException {
+        return new Connection(AdbConnection.Companion.connect(socket, keyPair, AdbConnection.WRITE_TIMEOUT_MILLIS));
     }
 
     /** Connexion ADB au-dessus d'un flux établi : lit le CNXN de l'appareil puis rend la main à dadb. */

@@ -21,11 +21,10 @@ import androidx.glance.layout.Box
 import androidx.glance.layout.size
 import androidx.glance.text.TextStyle
 import io.github.ttbox.kodifin.MainActivity
-import io.github.ttbox.kodifin.R
 
-/** Bouton icône d'un widget (zone tactile de [touch], icône teintée selon le thème). */
+/** Bouton icône d'un widget (zone tactile de [touch], 48 dp minimum recommandés ; icône teintée selon le thème). */
 @Composable
-internal fun WidgetIconButton(icon: Int, label: Int, action: Action, touch: Dp = 44.dp, iconSize: Dp = 26.dp) {
+internal fun WidgetIconButton(icon: Int, label: Int, action: Action, touch: Dp = 48.dp, iconSize: Dp = 26.dp) {
     Box(GlanceModifier.size(touch).cornerRadius(touch / 2).clickable(action), contentAlignment = Alignment.Center) {
         Image(
             ImageProvider(icon),
@@ -39,18 +38,13 @@ internal fun WidgetIconButton(icon: Int, label: Int, action: Action, touch: Dp =
 @Composable
 internal fun widgetSmallText() = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp)
 
-/** Ouvre la télécommande de l'appareil du widget, ou l'application s'il n'en a pas. */
+/**
+ * Ouvre la télécommande de l'appareil du widget (par l'activité relais non exportée
+ * [WidgetLaunchActivity]), ou l'application s'il n'en a pas.
+ */
 internal fun openRemote(context: Context, model: WidgetUiModel): Action =
-    model.deviceId?.let { actionStartActivity(MainActivity.remoteIntent(context, it)) }
+    model.deviceId?.let { actionStartActivity(WidgetLaunchActivity.intent(context, it)) }
         ?: actionStartActivity(Intent(context, MainActivity::class.java))
 
 /** État à signaler sous le nom de l'appareil (widgets sans lecture en cours), ou `null`. */
-internal fun statusText(context: Context, m: WidgetUiModel): String? = when (m.status) {
-    WidgetStatus.NOT_CONFIGURED -> context.getString(R.string.widget_not_configured)
-    WidgetStatus.DEVICE_MISSING -> context.getString(R.string.widget_device_missing)
-    WidgetStatus.OFFLINE -> context.getString(R.string.widget_offline)
-    WidgetStatus.NETWORK_BLOCKED -> context.getString(R.string.widget_network_blocked)
-    WidgetStatus.ERROR -> context.getString(R.string.widget_error)
-    WidgetStatus.WAKE_SENT -> context.getString(R.string.widget_wake_sent)
-    WidgetStatus.LOADING, WidgetStatus.READY -> null
-}
+internal fun statusText(context: Context, m: WidgetUiModel): String? = m.status.labelRes()?.let(context::getString)

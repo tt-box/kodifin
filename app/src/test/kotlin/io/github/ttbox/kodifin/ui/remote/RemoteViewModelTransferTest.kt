@@ -2,6 +2,7 @@ package io.github.ttbox.kodifin.ui.remote
 
 import androidx.lifecycle.SavedStateHandle
 import io.github.ttbox.kodifin.R
+import io.github.ttbox.kodifin.connection.NetworkInfo
 import io.github.ttbox.kodifin.text.UiText
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -26,6 +27,7 @@ import io.github.ttbox.kodifin.upnp.UpnpRendererController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -54,6 +56,16 @@ class RemoteViewModelTransferTest {
     private val roku = Device("r", "Chambre", DeviceKind.ROKU, "10.0.0.7")
     private val jelly = Device("j", "Thor", DeviceKind.JELLYFIN, "10.0.0.3")
 
+    /** Destination enregistrée limitée au Wi-Fi « Maison » (non listée : relue par son identifiant). */
+    private val homeOnly = Device("home", "Grenier", DeviceKind.ROKU, "10.0.0.8", extras = mapOf("wifi_ssids" to "Maison"))
+
+    /** Réseau courant : Wi-Fi d'un voisin. */
+    private object NeighbourWifi : NetworkInfo {
+        override fun isWifiConnected() = true
+        override fun currentSsid() = "Voisin"
+        override fun canReadSsid() = true
+    }
+
     /** Appareil factice : source (transférable) ou cible (lit les adresses, saute). */
     private open class Fake(override val device: Device, var media: TransferableMedia?, val seek: Boolean = true) :
         RemoteController, SupportsTransferOut {
@@ -73,7 +85,12 @@ class RemoteViewModelTransferTest {
         }
         override suspend fun seekTo(positionMs: Long) { log += "seek:$positionMs" }
         override fun playbackState(): Flow<PlaybackState> = playback
-        override suspend fun disconnect() { log += "disconnect" }
+        /** Déconnexion qui ne rend jamais la main (appareil muet). */
+        var hangOnDisconnect = false
+        override suspend fun disconnect() {
+            if (hangOnDisconnect) awaitCancellation()
+            log += "disconnect"
+        }
         var mediaFailure: Exception? = null
         override suspend fun currentMedia(): TransferableMedia? {
             mediaFailure?.let { throw it }
@@ -103,13 +120,20 @@ class RemoteViewModelTransferTest {
         override fun stop() { isSharing = false }
     }
 
-    private inner class Deps(private val scope: CoroutineScope, val media: TransferableMedia?, val from: Device = source) : RemoteDependencies {
+    private inner class Deps(
+        private val scope: CoroutineScope,
+        val media: TransferableMedia?,
+        val from: Device = source,
+        override val network: NetworkInfo? = null,
+    ) : RemoteDependencies {
         val created = mutableMapOf<String, Fake>()
         val share = Share()
-        override suspend fun loadDevice(id: String) = listOf(source, tv, dlna, roku, jelly).firstOrNull { it.id == id }
+        var hangOnDisconnect = false
+        override suspend fun loadDevice(id: String) = listOf(source, tv, dlna, roku, jelly, homeOnly).firstOrNull { it.id == id }
         override suspend fun createController(device: Device): RemoteController {
             val m = if (device.id == from.id) media else null
             val c = if (device.kind == DeviceKind.JELLYFIN) Server(device, m) else Fake(device, m, seek = device.kind != DeviceKind.ROKU)
+            c.hangOnDisconnect = hangOnDisconnect && device.id != from.id
             return c.also { created[device.id] = it }
         }
         val saved = mutableListOf<Device>()
@@ -128,8 +152,8 @@ class RemoteViewModelTransferTest {
 
     private class Env(val vm: RemoteViewModel, val deps: RemoteViewModelTransferTest.Deps, val store: ViewModelStore, val messages: List<UiText>)
 
-    private fun TestScope.connected(media: TransferableMedia?, from: Device = source): Env {
-        val deps = Deps(this, media, from)
+    private fun TestScope.connected(media: TransferableMedia?, from: Device = source, network: NetworkInfo? = null): Env {
+        val deps = Deps(this, media, from, network)
         val store = ViewModelStore()
         val vm = ViewModelProvider.create(
             store,
@@ -293,6 +317,49 @@ class RemoteViewModelTransferTest {
         assertTrue(UiText.Res(R.string.remote_device_not_found) in env.messages)
         env.vm.transfer.close()
         assertFalse(env.vm.state.value.transfer.open)
+        close(env)
+    }
+
+    @Test
+    fun `a target restricted to another network is never contacted`() = runTest(dispatcher) {
+        val env = connected(film, network = NeighbourWifi)
+        assertTrue(env.vm.state.value.connected)
+        env.vm.transfer.open()
+        advanceUntilIdle()
+        env.vm.transfer.transferTo(homeOnly.id, transcode = false, stopHere = true)
+        advanceUntilIdle()
+        // Ni contrôleur créé (identifiants, adresse du média), ni arrêt de la lecture ici.
+        assertFalse(homeOnly.id in env.deps.created)
+        assertFalse("key:STOP" in env.deps.created.getValue(source.id).log)
+        assertTrue(env.messages.toString(), UiText.Res(R.string.sys_network_ssid_not_allowed, "Voisin") in env.messages)
+        assertTrue(env.vm.state.value.transfer.open)
+        assertFalse(env.vm.state.value.transfer.busy)
+        close(env)
+    }
+
+    @Test
+    fun `a target that never closes its connection does not keep the dialog busy`() = runTest(dispatcher) {
+        val env = connected(film)
+        env.deps.hangOnDisconnect = true
+        env.vm.transfer.open()
+        advanceUntilIdle()
+        env.vm.transfer.transferTo(dlna.id, transcode = false, stopHere = false)
+        advanceUntilIdle()
+        assertFalse(env.vm.state.value.transfer.busy)
+        assertFalse(env.vm.state.value.transfer.open)
+        assertTrue(UiText.Res(R.string.remote_transfer_done, "Bureau") in env.messages)
+        close(env)
+    }
+
+    @Test
+    fun `reconnecting closes the dialog and drops its pending loading`() = runTest(dispatcher) {
+        val env = connected(film)
+        env.vm.transfer.open()
+        // Reconnexion avant la fin du chargement : la boîte ne doit pas se rouvrir ensuite.
+        env.vm.retry()
+        advanceUntilIdle()
+        assertTrue(env.vm.state.value.connected)
+        assertEquals(TransferState(), env.vm.state.value.transfer)
         close(env)
     }
 

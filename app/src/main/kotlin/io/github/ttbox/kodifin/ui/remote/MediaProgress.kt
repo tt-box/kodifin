@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -41,6 +42,34 @@ import io.github.ttbox.kodifin.ui.text.asString
 /** Index du chapitre contenant [positionMs] (dernier chapitre commencé), ou `null`. */
 internal fun chapterAt(chapters: List<Chapter>, positionMs: Long): Int? =
     chapters.indexOfLast { it.startMs <= positionMs }.takeIf { it >= 0 }
+
+/**
+ * Part de largeur de chaque chapitre dans la bande (somme 1) : proportionnelle à sa durée, mais
+ * au moins [minFraction] pour rester touchable (un chapitre de quelques secondes ne devient pas
+ * une ligne de 1 px). Les chapitres longs cèdent la place prise par les courts. Trop de chapitres
+ * pour garantir ce minimum : largeurs égales.
+ */
+internal fun chapterWeights(chapters: List<Chapter>, durationMs: Long, minFraction: Float): List<Float> {
+    if (chapters.isEmpty()) return emptyList()
+    val lengths = chapters.mapIndexed { i, c ->
+        ((chapters.getOrNull(i + 1)?.startMs ?: durationMs) - c.startMs).coerceAtLeast(1).toDouble()
+    }
+    val n = chapters.size
+    val min = minFraction.toDouble().coerceIn(0.0, 1.0 / n)
+    // Répartition par paliers : un chapitre trop court est fixé au minimum, le reste est
+    // redistribué proportionnellement aux autres, jusqu'à stabilité.
+    val fixed = BooleanArray(n)
+    var weights = DoubleArray(n)
+    repeat(n + 1) {
+        val free = 1.0 - min * fixed.count { it }
+        val freeLength = lengths.indices.filterNot { fixed[it] }.sumOf { lengths[it] }
+        weights = DoubleArray(n) { i -> if (fixed[i]) min else if (freeLength > 0) free * lengths[i] / freeLength else 0.0 }
+        val tooSmall = weights.indices.filter { !fixed[it] && weights[it] < min }
+        if (tooSmall.isEmpty()) return weights.map { it.toFloat() }
+        tooSmall.forEach { fixed[it] = true }
+    }
+    return weights.map { it.toFloat() }
+}
 
 /** Libellé d'un chapitre : « Chapitre 3/12 · Nom » (nom omis s'il est absent). */
 internal fun chapterLabel(chapters: List<Chapter>, index: Int): UiText {
@@ -129,39 +158,44 @@ fun MediaProgress(
             )
         }
         if (chapters.size > 1) {
-            // Bande de chapitres : largeur proportionnelle à la durée, chapitre courant en évidence.
-            Row(
-                Modifier.fillMaxWidth().padding(top = 6.dp).height(40.dp).clip(RoundedCornerShape(8.dp)),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                chapters.forEachIndexed { i, c ->
-                    val end = chapters.getOrNull(i + 1)?.startMs ?: durationMs
-                    val weight = ((end - c.startMs).coerceAtLeast(1).toFloat() / duration).coerceAtLeast(0.004f)
-                    val selected = i == current
-                    val label = chapterLabel(chapters, i).asString()
-                    val goTo = stringResource(R.string.remote_chapter_go_to, label)
-                    val description = stringResource(R.string.remote_chapter_at, label, formatHms(c.startMs))
-                    Surface(
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier
-                            .weight(weight)
-                            .fillMaxHeight()
-                            .clickable(enabled = canSeek, onClickLabel = goTo) {
-                                haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                                seek(c.startMs)
+            // Bande de chapitres : largeur proportionnelle à la durée (avec une largeur minimale
+            // touchable), chapitre courant en évidence.
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                val weights = remember(chapters, durationMs, maxWidth) {
+                    chapterWeights(chapters, durationMs, if (maxWidth > 0.dp) CHAPTER_MIN_WIDTH / maxWidth else 0f)
+                }
+                Row(
+                    Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(8.dp)),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    chapters.forEachIndexed { i, c ->
+                        val weight = weights[i]
+                        val selected = i == current
+                        val label = chapterLabel(chapters, i).asString()
+                        val goTo = stringResource(R.string.remote_chapter_go_to, label)
+                        val description = stringResource(R.string.remote_chapter_at, label, formatHms(c.startMs))
+                        Surface(
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .weight(weight)
+                                .fillMaxHeight()
+                                .clickable(enabled = canSeek, onClickLabel = goTo) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                                    seek(c.startMs)
+                                }
+                                .semantics { contentDescription = description },
+                        ) {
+                            if (weight > 0.06f) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    c.name ?: "${i + 1}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                )
                             }
-                            .semantics { contentDescription = description },
-                    ) {
-                        if (weight > 0.06f) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(
-                                c.name ?: "${i + 1}",
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp),
-                            )
                         }
                     }
                 }
@@ -169,6 +203,9 @@ fun MediaProgress(
         }
     }
 }
+
+/** Largeur minimale d'un chapitre dans la bande : assez pour le toucher du doigt. */
+private val CHAPTER_MIN_WIDTH = 16.dp
 
 /**
  * Carte « avancement » pleine largeur (tablettes et téléphone couché) : titre compact sur une

@@ -39,11 +39,14 @@ import io.github.ttbox.kodifin.container
 import io.github.ttbox.kodifin.model.RemoteKey
 
 /**
- * Widget « Pavé directionnel » : flèches et validation (2 × 2), plus retour, accueil et volume
- * (3 × 3). La connexion reste ouverte quelques secondes entre deux appuis.
+ * Widget « Pavé directionnel » : flèches, validation, ouverture de la télécommande et état
+ * (2 × 2), plus nom de l'appareil, retour, accueil et volume (3 × 3). La connexion reste ouverte
+ * quelques secondes entre deux appuis.
  */
 class DpadWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(SMALL, LARGE))
+
+    override suspend fun onDelete(context: Context, glanceId: GlanceId) = forgetWidget(context, glanceId)
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val widgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
@@ -63,15 +66,27 @@ class DpadWidget : GlanceAppWidget() {
                 .background(GlanceTheme.colors.widgetBackground).padding(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            val status = statusText(ctx, m)
             if (large) {
                 Column(GlanceModifier.fillMaxWidth().clickable(openRemote(ctx, m)), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(m.deviceName, style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium), maxLines = 1)
-                    statusText(ctx, m)?.let { Text(it, style = widgetSmallText(), maxLines = 1) }
+                    status?.let { Text(it, style = widgetSmallText(), maxLines = 1) }
                 }
+            } else if (status != null) {
+                // Petit format : l'état (injoignable, réseau non autorisé…) reste signalé ; un appui
+                // ouvre la télécommande.
+                Text(status, style = widgetSmallText(), maxLines = 1, modifier = GlanceModifier.clickable(openRemote(ctx, m)))
             }
             val volume = large && m.canVolume
             Row(GlanceModifier.fillMaxWidth().defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
-                Cell { if (large) KeyButton(RemoteKey.BACK, R.drawable.ic_widget_back, R.string.widget_back) }
+                Cell {
+                    if (large) {
+                        KeyButton(RemoteKey.BACK, R.drawable.ic_widget_back, R.string.widget_back)
+                    } else {
+                        // Petit format : accès à la télécommande complète (nom, état, autres touches).
+                        WidgetIconButton(R.drawable.ic_widget_tv, R.string.widget_open_remote, openRemote(ctx, m))
+                    }
+                }
                 Cell { KeyButton(RemoteKey.UP, R.drawable.ic_widget_up, R.string.widget_up) }
                 Cell { if (large) KeyButton(RemoteKey.HOME, R.drawable.ic_widget_home, R.string.widget_home) }
             }

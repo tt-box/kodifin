@@ -28,6 +28,7 @@ import io.github.ttbox.kodifin.data.ThemeMode
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.ui.theme.KodifinTheme
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Choix de l'appareil piloté par un widget, à son ajout (ou en le reconfigurant). */
 class WidgetConfigActivity : ComponentActivity() {
@@ -39,7 +40,8 @@ class WidgetConfigActivity : ComponentActivity() {
             ?: AppWidgetManager.INVALID_APPWIDGET_ID
         // Retour sans choix : le widget n'est pas ajouté.
         setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
-        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+        // Activité exportée : on ne configure qu'un widget de cette application.
+        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID || !ownsWidget(widgetId)) {
             finish()
             return
         }
@@ -65,14 +67,40 @@ class WidgetConfigActivity : ComponentActivity() {
         }
     }
 
+    /** Vrai si le widget [widgetId] appartient à cette application. */
+    private fun ownsWidget(widgetId: Int): Boolean =
+        AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider?.packageName == packageName
+
+    /** Choix en cours d'enregistrement : un second appui est ignoré. */
+    private var choosing = false
+
+    /**
+     * Choix fait : association et contenu d'attente écrits AVANT de poser le résultat et de
+     * terminer l'activité (sans connexion, rapide), pour que le premier rendu ne montre pas « Non
+     * configuré ». La première lecture de l'état (connexion, jusqu'à
+     * [WidgetCommands.ACTION_BUDGET_MS]) est confiée au récepteur interne, que le système garde
+     * actif ([WidgetRefreshReceiver], goAsync), et non à la portée de l'application : l'activité
+     * terminée, le processus en cache pourrait être gelé en pleine connexion.
+     */
     private fun choose(widgetId: Int, device: Device) {
+        if (isFinishing || choosing) return
+        choosing = true
         val container = container
+        val connects = KodifinWidgetReceiver.connects(this, widgetId)
         lifecycleScope.launch {
-            container.widgets.bind(widgetId, device.id)
-            val connects = KodifinWidgetReceiver.connects(this@WidgetConfigActivity, widgetId)
-            container.appScope.launch { if (connects) container.widgets.refresh(widgetId) else container.widgets.describe(widgetId) }
+            withTimeoutOrNull(BIND_TIMEOUT_MS) {
+                if (connects) container.widgets.bind(widgetId, device.id) else container.widgets.configure(widgetId, device.id, readState = false)
+            }
+            if (connects) {
+                sendBroadcast(WidgetRefreshReceiver.intent(this@WidgetConfigActivity, WidgetRefreshReceiver.ACTION_REFRESH, widgetId))
+            }
             setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
             finish()
         }
+    }
+
+    private companion object {
+        /** Durée maximale de l'association (écritures locales seulement). */
+        const val BIND_TIMEOUT_MS = 5_000L
     }
 }

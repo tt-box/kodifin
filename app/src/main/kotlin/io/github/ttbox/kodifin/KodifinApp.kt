@@ -24,6 +24,7 @@ import io.github.ttbox.kodifin.remote.OneShotRemote
 import io.github.ttbox.kodifin.widget.DataStoreWidgetStore
 import io.github.ttbox.kodifin.widget.GlanceWidgetUpdater
 import io.github.ttbox.kodifin.widget.WidgetCommands
+import io.github.ttbox.kodifin.widget.WidgetLaunchTokens
 import io.github.ttbox.kodifin.widget.WidgetStore
 import kotlinx.coroutines.flow.first
 import io.github.ttbox.kodifin.voice.SpeechRecognizerPort
@@ -75,15 +76,35 @@ class AppContainer(context: Context) {
         DataStoreWidgetStore.createStore { appContext.preferencesDataStoreFile(DataStoreWidgetStore.FILE_NAME) },
     )
 
+    /**
+     * Dépendances des connexions sans écran (widgets, assistant), restriction réseau appliquée :
+     * une seule instance partagée. Chacun garde son [OneShotRemote] (maintien des connexions pour
+     * les widgets, aucun pour l'assistant).
+     */
+    private val backgroundRemoteDeps by lazy { remoteDependencies(AndroidNetworkInfo(appContext)) }
+
     /** Commandes des widgets : connexion gardée quelques secondes entre deux appuis, restriction réseau appliquée. */
     val widgets: WidgetCommands by lazy {
-        val deps = remoteDependencies(AndroidNetworkInfo(appContext))
-        WidgetCommands(widgetStore, deps, OneShotRemote(deps, keepAliveScope = appScope), GlanceWidgetUpdater(appContext))
+        WidgetCommands(
+            widgetStore,
+            backgroundRemoteDeps,
+            OneShotRemote(backgroundRemoteDeps, keepAliveScope = appScope),
+            GlanceWidgetUpdater(appContext),
+        )
     }
+
+    /** Jetons internes du relais des widgets vers la télécommande (MainActivity n'accepte rien d'autre). */
+    val widgetLaunches = WidgetLaunchTokens()
 
     /** Commandes appelables par l'assistant du système (AppFunctions), si l'utilisateur l'autorise. */
     val assistant: AssistantCommands by lazy {
-        AssistantCommands(enabled = { settings.settings.first().assistant }, deps = remoteDependencies(AndroidNetworkInfo(appContext)))
+        AssistantCommands(enabled = { settings.settings.first().assistant }, deps = backgroundRemoteDeps)
+    }
+
+    init {
+        // Renommage, suppression ou réveil modifiés d'un appareil : répercutés sur ses widgets,
+        // sans connexion (à chaque démarrage du processus, puis à chaque changement).
+        widgets.followDevices(devices.savedOrUnreadable, appScope)
     }
 }
 

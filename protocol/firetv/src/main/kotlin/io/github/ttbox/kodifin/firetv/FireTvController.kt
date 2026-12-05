@@ -66,8 +66,12 @@ class FireTvController(
         }
     }
 
+    /**
+     * Lance l'application [packageName]. Un nom de paquet invalide (qui pourrait injecter une
+     * commande shell) est refusé par une erreur typée, traduisible par l'application.
+     */
     suspend fun launchApp(packageName: String) {
-        require(PACKAGE_NAME.matches(packageName)) { "Nom de paquet invalide" }
+        if (!PACKAGE_NAME.matches(packageName)) throw RemoteException(RemoteError.InvalidAddress(packageName))
         shell.shell("monkey -p $packageName -c android.intent.category.LAUNCHER 1")
     }
 

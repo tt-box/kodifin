@@ -27,8 +27,8 @@ class PanePreferencesTest {
 
     private class FakeStore(initial: AppSettings) : SettingsStore {
         val state = MutableStateFlow(initial)
-        var failWrites = false
-        var writeAttempts = 0
+        @Volatile var failWrites = false
+        @Volatile var writeAttempts = 0
 
         /** Lecture retenue jusqu'à l'achèvement de [gate] : simule un disque lent au démarrage. */
         var gate: CompletableDeferred<Unit> = CompletableDeferred<Unit>().apply { complete(Unit) }
@@ -53,9 +53,13 @@ class PanePreferencesTest {
     fun `saved choices are restored then changes are saved`() = runBlocking {
         val store = FakeStore(AppSettings(detailsInPane = true))
         PanePreferences.bind(store, scope)
+        // La première écriture suit l'abonnement de snapshotFlow aux choix : un changement fait
+        // ensuite est forcément vu (attendre seulement la lecture du disque laisserait le
+        // changement ci-dessous se perdre avant que snapshotFlow surveille l'état).
         withTimeout(5_000) {
-            while (!PanePreferences.detailsInPane) kotlinx.coroutines.delay(10)
+            while (store.writeAttempts == 0) kotlinx.coroutines.delay(10)
         }
+        assertTrue(PanePreferences.detailsInPane)
         assertFalse(PanePreferences.hidden)
 
         PanePreferences.hidden = true

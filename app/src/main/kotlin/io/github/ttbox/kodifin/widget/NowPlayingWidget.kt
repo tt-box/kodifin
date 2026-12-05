@@ -45,6 +45,8 @@ import io.github.ttbox.kodifin.container
 class NowPlayingWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(setOf(SMALL, WIDE, LARGE))
 
+    override suspend fun onDelete(context: Context, glanceId: GlanceId) = forgetWidget(context, glanceId)
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val widgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
         val models = context.container.widgetStore.models(widgetId)
@@ -95,11 +97,14 @@ class NowPlayingWidget : GlanceAppWidget() {
         }
     }
 
-    /** Précédent / lecture-pause / suivant, ou « Actualiser » quand l'appareil n'est pas joint. */
+    /**
+     * Précédent / lecture-pause / suivant, ou « Actualiser » quand l'appareil n'est pas joint ou
+     * que l'état affiché est périmé (lecture/pause pourrait montrer la mauvaise icône).
+     */
     @Composable
     private fun Controls(model: WidgetUiModel, wide: Boolean) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!model.controllable || !model.canPlayPause) {
+            if (!model.controllable || !model.canPlayPause || model.isStale(System.currentTimeMillis())) {
                 if (model.status != WidgetStatus.NOT_CONFIGURED && model.status != WidgetStatus.DEVICE_MISSING) {
                     IconButton(R.drawable.ic_widget_refresh, R.string.widget_refresh, actionRunCallback<RefreshAction>())
                 }

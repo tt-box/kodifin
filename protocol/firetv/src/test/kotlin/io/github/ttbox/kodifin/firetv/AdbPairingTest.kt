@@ -23,6 +23,7 @@ import java.nio.file.Files
 import java.security.KeyStore
 import java.security.cert.X509Certificate
 import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.ExtendedSSLSession
@@ -226,6 +227,8 @@ class AdbPairingTest {
     fun `tls connection performs STLS then hands the encrypted stream to dadb`() {
         val tv = FakeTv(AdbIdentity.load(tempKeys()))
         val clientKeys = tempKeys()
+        // Le faux téléviseur garde la connexion ouverte jusqu'à ce que le client ait lu le CNXN.
+        val clientDone = CountDownLatch(1)
         val clientCert = executor.submit(Callable {
             tv.server.accept().use { raw ->
                 val input = DataInputStream(raw.getInputStream())
@@ -237,11 +240,15 @@ class AdbPairingTest {
                 val banner = "device::ro.product.name=tv;features=shell_v2,cmd\u0000".toByteArray()
                 AdbTlsConnection.writeMessage(ssl.outputStream, AdbTlsConnection.CMD_CNXN, 0x01000001, 256 * 1024, banner)
                 val peer = ssl.session.peerCertificates.single() as X509Certificate
-                Thread.sleep(200)
+                clientDone.await(10, TimeUnit.SECONDS)
                 peer.publicKey
             }
         })
-        val dadb = AdbTlsConnection.open("127.0.0.1", tv.port, AdbIdentity.load(clientKeys), 2_000, 5_000)
+        val dadb = try {
+            AdbTlsConnection.open("127.0.0.1", tv.port, AdbIdentity.load(clientKeys), 2_000, 5_000)
+        } finally {
+            clientDone.countDown()
+        }
         assertTrue(dadb.supportsFeature("shell_v2"))
         assertEquals(AdbIdentity.load(clientKeys).publicKey, clientCert.get(10, TimeUnit.SECONDS))
         dadb.close()

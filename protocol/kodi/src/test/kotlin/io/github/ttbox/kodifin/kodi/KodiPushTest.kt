@@ -4,6 +4,7 @@ import app.cash.turbine.test
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.testing.release
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -168,6 +169,62 @@ class KodiPushTest {
                 }
                 assertEquals("pong", transport.call(KodiMethod.PING).jsonPrimitive.contentOrNull)
             }
+        } finally {
+            transport.close()
+            http.release()
+            server.close()
+        }
+    }
+
+    @Test
+    fun `a call during the reconnect delay reopens the connection at once`() = runBlocking {
+        val server = MockWebServer()
+        val firstClosed = CompletableDeferred<Unit>()
+        // Première connexion : Kodi la ferme aussitôt (redémarrage terminé avant le délai de reconnexion).
+        server.enqueue(
+            MockResponse.Builder().webSocketUpgrade(
+                object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
+                        webSocket.close(1001, "redémarrage")
+                    }
+
+                    // Le client a déjà constaté la perte quand il renvoie la trame de fermeture.
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        firstClosed.complete(Unit)
+                    }
+
+                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                        firstClosed.complete(Unit)
+                    }
+                },
+            ).build(),
+        )
+        server.enqueue(
+            MockResponse.Builder().webSocketUpgrade(
+                object : WebSocketListener() {
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        val id = Json.parseToJsonElement(text).jsonObject["id"]!!.jsonPrimitive.int
+                        webSocket.send("""{"jsonrpc":"2.0","id":$id,"result":"pong"}""")
+                    }
+
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        webSocket.close(1000, null)
+                    }
+                },
+            ).build(),
+        )
+        server.start()
+        val http = OkHttpClient()
+        val url = server.url("/jsonrpc").toString().replaceFirst("http", "ws")
+        // Délai de reconnexion bien plus long que le test : seule la reconnexion immédiate peut répondre.
+        val transport = KodiWebSocketTransport(http, url, 2_000, reconnectDelaysMs = listOf(60_000))
+        try {
+            withTimeout(5_000) {
+                transport.open()
+                firstClosed.await()
+                assertEquals("pong", transport.call(KodiMethod.PING).jsonPrimitive.contentOrNull)
+            }
+            assertEquals(2, server.requestCount)
         } finally {
             transport.close()
             http.release()

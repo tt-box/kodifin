@@ -12,7 +12,11 @@ import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.ui.remote.RemoteDependencies
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -30,11 +34,16 @@ class OneShotRemoteTest {
         RemoteController, PersistsCredentials {
         val calls = mutableListOf<String>()
         var failConnect: Exception? = null
+        var hangConnect: CompletableDeferred<Unit>? = null
         var extras: Map<String, String> = device.extras
         override val supportedKeys: Set<RemoteKey> = emptySet()
         override val capabilities: Set<Capability> = emptySet()
         override suspend fun connect() {
             failConnect?.let { throw it }
+            hangConnect?.let {
+                it.complete(Unit)
+                awaitCancellation()
+            }
             calls += "connect"
         }
         override suspend fun disconnect() { calls += "disconnect" }
@@ -122,6 +131,23 @@ class OneShotRemoteTest {
     }
 
     @Test
+    fun `restriction reseau inverifiable - bloquee sans interface, rien n'est cree`() = runBlocking {
+        val maison = kodi.copy(extras = mapOf(DeviceOptions.WIFI_SSIDS to "Maison"))
+        // Wi-Fi connecté mais SSID illisible (localisation refusée ou coupée).
+        val illisible = object : NetworkInfo {
+            override fun isWifiConnected() = true
+            override fun currentSsid(): String? = null
+            override fun canReadSsid() = false
+        }
+        listOf(Deps(listOf(maison), network = illisible), Deps(listOf(maison), network = null)).forEach { deps ->
+            val e = runCatching { remote(deps).use(maison) { _, _ -> } }.exceptionOrNull()
+            assertTrue(e is NetworkBlockedException)
+            assertTrue(runCatching { remote(deps).useUnconnected(maison) { _, _ -> } }.exceptionOrNull() is NetworkBlockedException)
+            assertTrue(deps.created.isEmpty())
+        }
+    }
+
+    @Test
     fun `controleur sans connexion libere apres usage`() = runBlocking {
         val deps = Deps(listOf(kodi))
         remote(deps).useUnconnected(kodi) { _, _ -> }
@@ -134,5 +160,48 @@ class OneShotRemoteTest {
         assertEquals("Film", r.playbackState(Ctrl(kodi))?.title)
         assertNull(r.playbackState(Ctrl(kodi, flow { awaitCancellation() })))
         assertNull(r.playbackState(Ctrl(kodi, flow { throw IllegalStateException() })))
+    }
+
+    @Test
+    fun `controleur libere si la connexion echoue ou est annulee`() = runBlocking {
+        val failing = Deps(listOf(kodi)) { Ctrl(it).apply { failConnect = IllegalStateException("refus") } }
+        assertTrue(runCatching { remote(failing).use(kodi) { _, _ -> } }.exceptionOrNull() is ConnectionFailedException)
+        assertEquals(listOf("disconnect"), failing.created.single().calls)
+
+        val started = CompletableDeferred<Unit>()
+        val hanging = Deps(listOf(kodi)) { Ctrl(it).apply { hangConnect = started } }
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { remote(hanging).use(kodi) { _, _ -> } }
+        started.await()
+        job.cancelAndJoin()
+        assertEquals(listOf("disconnect"), hanging.created.single().calls)
+    }
+
+    @Test
+    fun `connexion refermee meme si la coroutine est annulee pendant le bloc`() = runBlocking {
+        val deps = Deps(listOf(kodi))
+        val inBlock = CompletableDeferred<Unit>()
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            remote(deps).use(kodi) { _, _ ->
+                inBlock.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        inBlock.await()
+        job.cancelAndJoin()
+        assertEquals(listOf("connect", "disconnect"), deps.created.single().calls)
+    }
+
+    @Test
+    fun `etat de lecture - l'annulation de l'appelant n'est pas avalee`() = runBlocking {
+        val r = remote(Deps(emptyList()))
+        val waiting = CompletableDeferred<Unit>()
+        var result: Result<PlaybackState?>? = null
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            result = runCatching { r.playbackState(Ctrl(kodi, flow { waiting.complete(Unit); awaitCancellation() })) }
+        }
+        waiting.await()
+        job.cancelAndJoin()
+        // Avalée, l'annulation rendrait `null` comme un simple délai dépassé.
+        assertTrue(result!!.exceptionOrNull() is kotlinx.coroutines.CancellationException)
     }
 }
