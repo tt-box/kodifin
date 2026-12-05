@@ -279,6 +279,14 @@ fun RemoteScreen(
         )
     }
 
+    // Transfert avec arrêt de la lecture ici : la télécommande suit la destination.
+    val follow = state.transfer.followDeviceId
+    LaunchedEffect(follow) {
+        if (follow != null) {
+            vm.transfer.consumeFollow()
+            onSwitch(follow)
+        }
+    }
     if (state.transfer.open) {
         TransferDialog(
             transfer = state.transfer,

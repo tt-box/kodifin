@@ -87,8 +87,8 @@ class RemoteViewModelTransferTest {
             PlaybackTarget("phone", "Jellyfin Android – Pixel"),
             PlaybackTarget("tv", "Jellyfin Tizen – TV"),
         )
-        override val currentTargetId = "phone"
-        override suspend fun selectTarget(id: String) {}
+        override var currentTargetId: String? = "phone"
+        override suspend fun selectTarget(id: String) { log += "select:$id"; currentTargetId = id }
         override suspend fun resume(media: TransferableMedia, targetId: String) { log += "resume:${media.itemId}@${media.positionMs}>$targetId" }
     }
 
@@ -112,7 +112,8 @@ class RemoteViewModelTransferTest {
             val c = if (device.kind == DeviceKind.JELLYFIN) Server(device, m) else Fake(device, m, seek = device.kind != DeviceKind.ROKU)
             return c.also { created[device.id] = it }
         }
-        override suspend fun saveDevice(device: Device) {}
+        val saved = mutableListOf<Device>()
+        override suspend fun saveDevice(device: Device) { saved += device }
         override val backgroundScope: CoroutineScope get() = scope
         override suspend fun allDevices() = listOf(source, tv, dlna, roku, jelly)
         override val localShare: LocalShare get() = share
@@ -177,7 +178,10 @@ class RemoteViewModelTransferTest {
         assertEquals(5, targets.size)
         env.vm.transfer.transferTo("session:tv", transcode = false, stopHere = true)
         advanceUntilIdle()
-        assertEquals(listOf("resume:i1@600000>tv", "key:STOP"), env.deps.created.getValue(jelly.id).log)
+        // La télécommande suit : la TV devient la cible pilotée, sans changer d'appareil.
+        assertEquals(listOf("resume:i1@600000>tv", "key:STOP", "select:tv"), env.deps.created.getValue(jelly.id).log)
+        assertEquals("tv", env.vm.state.value.targets.currentId)
+        assertEquals(null, env.vm.state.value.transfer.followDeviceId)
         assertTrue(UiText.Res(R.string.remote_transfer_done, "Jellyfin Tizen – TV") in env.messages)
         close(env)
     }
@@ -209,6 +213,21 @@ class RemoteViewModelTransferTest {
         advanceUntilIdle()
         assertEquals("play:http://kodi/vfs/film.mkv|Film", env.deps.created.getValue("cc-new").log.first())
         assertTrue(UiText.Res(R.string.remote_transfer_done, "Nouveau") in env.messages)
+        assertTrue(env.deps.saved.isEmpty())
+        close(env)
+    }
+
+    @Test
+    fun `stopping here on a player found on the network saves it and follows it`() = runTest(dispatcher) {
+        val env = connected(film)
+        env.vm.transfer.open()
+        advanceUntilIdle()
+        env.vm.transfer.scan()
+        advanceUntilIdle()
+        env.vm.transfer.transferTo("cc-new", transcode = false, stopHere = true)
+        advanceUntilIdle()
+        assertEquals(listOf("cc-new"), env.deps.saved.map { it.id })
+        assertEquals("cc-new", env.vm.state.value.transfer.followDeviceId)
         close(env)
     }
 
@@ -230,6 +249,10 @@ class RemoteViewModelTransferTest {
         assertTrue("key:STOP" in env.deps.created.getValue(source.id).log)
         assertFalse(env.vm.state.value.transfer.open)
         assertTrue(UiText.Res(R.string.remote_transfer_done, "Chromecast") in env.messages)
+        // Lecture arrêtée ici : la télécommande du Chromecast est à ouvrir.
+        assertEquals(tv.id, env.vm.state.value.transfer.followDeviceId)
+        env.vm.transfer.consumeFollow()
+        assertEquals(null, env.vm.state.value.transfer.followDeviceId)
         close(env)
     }
 
@@ -243,6 +266,7 @@ class RemoteViewModelTransferTest {
         val target = env.deps.created.getValue(dlna.id)
         assertEquals(listOf("play:http://srv/conv.mp4|Film", "disconnect"), target.log)
         assertFalse("key:STOP" in env.deps.created.getValue(source.id).log)
+        assertEquals(null, env.vm.state.value.transfer.followDeviceId)
         close(env)
     }
 

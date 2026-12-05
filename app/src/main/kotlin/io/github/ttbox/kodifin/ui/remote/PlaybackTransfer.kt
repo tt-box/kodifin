@@ -44,6 +44,8 @@ data class TransferState(
     val scanning: Boolean = false,
     /** Une recherche a déjà eu lieu (« aucun lecteur trouvé » plutôt que le bouton seul). */
     val scanned: Boolean = false,
+    /** Transfert fait, lecture arrêtée ici : télécommande de cet appareil à ouvrir. */
+    val followDeviceId: String? = null,
 ) {
     /** Toutes les destinations proposées : sessions du serveur, appareils enregistrés, puis trouvés. */
     val all: List<TransferTarget> get() = targets + discovered
