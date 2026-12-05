@@ -51,6 +51,8 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
 
     fun setVoiceAllowCloud(allowed: Boolean) = update { it.copy(voice = it.voice.copy(allowCloud = allowed)) }
 
+    fun setAssistant(enabled: Boolean) = update { it.copy(assistant = enabled) }
+
     private fun update(transform: (AppSettings) -> AppSettings) {
         viewModelScope.launch {
             try {

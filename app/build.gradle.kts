@@ -5,6 +5,8 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    // Génération du service AppFunctions (pilotage par l'assistant du système).
+    alias(libs.plugins.ksp)
 }
 
 // Identifiants de signature, hors du dépôt : `keystore.properties` à la racine en local
@@ -164,6 +166,11 @@ dependencies {
     // zxing-android-embedded tire core 3.4.1 : la déclaration explicite impose la version récente.
     implementation(libs.zxing.core)
     implementation(libs.zxing.android.embedded)
+    // AppFunctions : API du système (Android 16+) par laquelle un assistant autorisé (Gemini)
+    // appelle des fonctions de l'application, sur l'appareil. Aucun envoi de données par la
+    // bibliothèque ; désactivées tant que l'utilisateur ne l'a pas autorisé dans les réglages.
+    implementation(libs.androidx.appfunctions)
+    ksp(libs.androidx.appfunctions.compiler)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)

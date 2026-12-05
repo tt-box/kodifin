@@ -78,6 +78,30 @@
         android:theme="@style/Theme.Kodifin"
         tools:targetApi="36">
 
+        <!--
+          Pilotage par l'assistant du système (AppFunctions, Android 16+) : service généré par
+          KSP, lié uniquement par le système (BIND_APP_FUNCTION_SERVICE). Fonctions désactivées
+          tant que l'utilisateur ne coche pas « Pilotage par l'assistant » dans les réglages.
+        -->
+        <service
+            android:name=".assistant.KodifinAppFunctionService"
+            android:permission="android.permission.BIND_APP_FUNCTION_SERVICE"
+            android:exported="true"
+            tools:targetApi="36">
+            <property
+                android:name="android.app.appfunctions.schema"
+                android:value="app_functions_schema.xsd" />
+            <property
+                android:name="android.app.appfunctions.v2"
+                android:value="kodifin_app_function_service.xml" />
+            <intent-filter>
+                <action android:name="android.app.appfunctions.AppFunctionService" />
+            </intent-filter>
+        </service>
+        <property
+            android:name="android.app.appfunctions.app_metadata"
+            android:resource="@xml/app_metadata" />
+
         <service
             android:name=".data.LocalShareService"
             android:exported="false"

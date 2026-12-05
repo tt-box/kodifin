@@ -42,6 +42,11 @@ data class AppSettings(
     /** Apparence de l'application. */
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val voice: VoiceSettings = VoiceSettings(),
+    /**
+     * Pilotage par l'assistant du système (Gemini, via AppFunctions) : désactivé par défaut,
+     * les fonctions ne sont ni visibles ni appelables tant que l'utilisateur ne l'active pas.
+     */
+    val assistant: Boolean = false,
 )
 
 /** Accès aux réglages, remplaçable par un faux dans les tests du ViewModel. */
@@ -77,6 +82,9 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
     /** Commande vocale, à passer à la télécommande. */
     val voice: Flow<VoiceSettings> = settings.map { it.voice }.distinctUntilChanged()
 
+    /** Pilotage par l'assistant, suivi par `AssistantGate`. */
+    val assistant: Flow<Boolean> = settings.map { it.assistant }.distinctUntilChanged()
+
     override suspend fun update(transform: (AppSettings) -> AppSettings) {
         store.edit { prefs -> write(prefs, transform(read(prefs))) }
     }
@@ -93,6 +101,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
         internal val THEME_MODE = stringPreferencesKey("theme_mode")
         internal val VOICE_ENABLED = booleanPreferencesKey("voice_enabled")
         internal val VOICE_ALLOW_CLOUD = booleanPreferencesKey("voice_allow_cloud")
+        internal val ASSISTANT_ENABLED = booleanPreferencesKey("assistant_enabled")
 
         /** Nom du fichier (`preferencesDataStoreFile(FILE_NAME)`). */
         const val FILE_NAME = "kodifin_settings"
@@ -120,6 +129,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
                     enabled = prefs[VOICE_ENABLED] ?: defaults.voice.enabled,
                     allowCloud = prefs[VOICE_ALLOW_CLOUD] ?: defaults.voice.allowCloud,
                 ),
+                assistant = prefs[ASSISTANT_ENABLED] ?: defaults.assistant,
             )
         }
 
@@ -135,6 +145,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
             prefs[THEME_MODE] = s.theme.name
             prefs[VOICE_ENABLED] = s.voice.enabled
             prefs[VOICE_ALLOW_CLOUD] = s.voice.allowCloud
+            prefs[ASSISTANT_ENABLED] = s.assistant
         }
 
         /** Magasin DataStore des réglages (un seul par processus), fichier corrompu remplacé. */

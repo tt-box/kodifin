@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pilotage par l'assistant du système (AppFunctions). -->
+<resources>
+    <string name="settings_section_assistant">Assistant</string>
+    <string name="settings_assistant_title">Pilotage par l\'assistant</string>
+    <string name="settings_assistant_subtitle">Permet à l\'assistant d\'Android (Gemini) de commander vos appareils via Kodifin : lecture, volume, touches, lancement d\'un titre, transfert. Vos demandes sont traitées par l\'assistant, souvent en ligne ; Kodifin n\'envoie rien hors du réseau local.</string>
+    <string name="settings_assistant_unsupported">Nécessite Android 16 ou plus récent.</string>
+    <!-- Présentation de l'application aux assistants (métadonnées AppFunctions). -->
+    <string name="assistant_app_display_description">Télécommande de télévisions et lecteurs multimédias (Kodi, Jellyfin, Plex, Chromecast…)</string>
+</resources>

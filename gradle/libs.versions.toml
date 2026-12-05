@@ -21,6 +21,8 @@ turbine = "1.2.1"
 material-icons = "1.7.8"
 zxing = "3.5.4"
 zxing-android-embedded = "4.3.0"
+appfunctions = "1.0.0"
+ksp = "2.3.15"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "core-ktx" }
@@ -49,6 +51,8 @@ dadb = { module = "dev.mobile:dadb", version.ref = "dadb" }
 junit = { module = "junit:junit", version.ref = "junit" }
 asm = { module = "org.ow2.asm:asm", version.ref = "asm" }
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
+androidx-appfunctions = { module = "androidx.appfunctions:appfunctions", version.ref = "appfunctions" }
+androidx-appfunctions-compiler = { module = "androidx.appfunctions:appfunctions-compiler", version.ref = "appfunctions" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
@@ -58,3 +62,4 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 cyclonedx = { id = "org.cyclonedx.bom", version.ref = "cyclonedx" }
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }

@@ -1,5 +1,6 @@
 package io.github.ttbox.kodifin.ui.settings
 
+import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -80,7 +81,10 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
             castAutoDisconnect = vm::setCastAutoDisconnect,
             voiceEnabled = vm::setVoiceEnabled,
             voiceAllowCloud = vm::setVoiceAllowCloud,
+            assistant = vm::setAssistant,
         ),
+        // AppFunctions : API du système à partir d'Android 16.
+        assistantSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA,
         onBack = onBack,
     )
 }
@@ -96,11 +100,18 @@ class SettingsActions(
     val castAutoDisconnect: (Boolean) -> Unit,
     val voiceEnabled: (Boolean) -> Unit = {},
     val voiceAllowCloud: (Boolean) -> Unit = {},
+    val assistant: (Boolean) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SettingsContent(settings: AppSettings?, error: UiText?, actions: SettingsActions, onBack: () -> Unit) {
+private fun SettingsContent(
+    settings: AppSettings?,
+    error: UiText?,
+    actions: SettingsActions,
+    onBack: () -> Unit,
+    assistantSupported: Boolean = true,
+) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -153,6 +164,18 @@ private fun SettingsContent(settings: AppSettings?, error: UiText?, actions: Set
                     checked = settings.voice.allowCloud,
                     onChange = actions.voiceAllowCloud,
                     enabled = settings.voice.enabled,
+                )
+
+                HorizontalDivider()
+                SectionTitle(stringResource(R.string.settings_section_assistant))
+                SwitchRow(
+                    title = stringResource(R.string.settings_assistant_title),
+                    subtitle = stringResource(
+                        if (assistantSupported) R.string.settings_assistant_subtitle else R.string.settings_assistant_unsupported,
+                    ),
+                    checked = settings.assistant,
+                    onChange = actions.assistant,
+                    enabled = assistantSupported || settings.assistant,
                 )
 
                 HorizontalDivider()

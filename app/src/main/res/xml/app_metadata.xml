@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Présentation de Kodifin aux assistants (AppFunctions) : rôle et ordre d'appel des fonctions. -->
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+    appfn:instructions="Télécommande de télévisions, lecteurs et serveurs multimédias du réseau local (Kodi, Jellyfin, Emby, Plex, Chromecast, Roku, Fire TV, DLNA, AirPlay) : contrôle de la lecture, volume, touches de navigation, lancement d'un titre et transfert de lecture entre appareils.
+Fonctionnement :
+  - deviceName désigne un appareil enregistré dans Kodifin ; appeler listDevices pour connaître les noms quand l'utilisateur ne précise pas l'appareil et qu'il y en a plusieurs.
+  - getNowPlaying indique ce qui est en lecture avant une commande qui en dépend.
+Contraintes :
+  - Une commande non prise en charge par l'appareil renvoie une erreur explicite.
+  - playMedia renvoie la liste des titres possibles quand la recherche est ambiguë."
+    appfn:displayDescription="@string/assistant_app_display_description" />

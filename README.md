@@ -58,6 +58,12 @@ Le code a été écrit à partir des spécifications publiques de chaque protoco
   le texte reconnu sert à piloter l'appareil. Option distincte, désactivée par défaut :
   « Autoriser la reconnaissance en ligne », qui confie l'audio de la commande au service vocal
   du système (par ex. Google) quand la reconnaissance locale est indisponible.
+- Pilotage par l'assistant (désactivé par défaut, Android 16+) : via l'API AppFunctions du
+  système, l'assistant autorisé par Android (Gemini) peut appeler quelques commandes de Kodifin
+  (lecture, volume, touches, lancement d'un titre, transfert), exécutées sur le téléphone vers
+  les appareils du réseau local. Les fonctions restent désactivées côté système tant que le
+  réglage n'est pas coché. La demande de l'utilisateur est traitée par l'assistant (souvent en
+  ligne) ; Kodifin n'envoie rien hors du réseau local et ne lui transmet ni adresse ni secret.
 - Pochettes UPnP/DLNA et Chromecast : téléchargées seulement depuis l'appareil lui-même ou un
   hôte du réseau local ; celles d'un CDN public (YouTube, Spotify…) ne sont pas affichées.
 - Mots de passe Jellyfin/Emby : échangés contre un jeton puis supprimés. Le mot de passe

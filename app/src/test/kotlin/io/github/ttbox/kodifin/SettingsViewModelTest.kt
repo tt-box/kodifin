@@ -89,6 +89,7 @@ class SettingsViewModelTest {
         vm.setCastAutoDisconnect(false)
         vm.setVoiceEnabled(true)
         vm.setVoiceAllowCloud(true)
+        vm.setAssistant(true)
         advanceUntilIdle()
         val s = store.state.value
         assertTrue(s.keepScreenOn)
@@ -99,7 +100,8 @@ class SettingsViewModelTest {
         assertEquals(SubtitleBackground.NONE, s.cast.subtitles.background)
         assertFalse(s.cast.autoDisconnect)
         assertEquals(VoiceSettings(enabled = true, allowCloud = true), s.voice)
-        assertEquals(9, store.writes)
+        assertTrue(s.assistant)
+        assertEquals(10, store.writes)
         assertEquals(s, vm.settings.value)
     }
 
