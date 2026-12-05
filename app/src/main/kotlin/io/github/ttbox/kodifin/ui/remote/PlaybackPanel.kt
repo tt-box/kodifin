@@ -57,9 +57,7 @@ import java.util.Locale
 class PlaybackActions(
     val refresh: () -> Unit,
     val setAudioTrack: (Int) -> Unit,
-    val nextAudioTrack: () -> Unit,
     val setSubtitle: (Int?) -> Unit,
-    val nextSubtitle: () -> Unit,
     val slower: () -> Unit,
     val faster: () -> Unit,
     val subtitleDelay: (Boolean) -> Unit,
@@ -105,15 +103,11 @@ fun PlaybackDetails(
         if (features.tracks) {
             val audio = details?.audioTracks?.firstOrNull { it.id == details.currentAudio }?.displayText()?.asString()
             Section(stringResource(R.string.remote_audio), summary = audio ?: "—") {
-                TrackChips(details?.audioTracks.orEmpty(), details?.currentAudio, offLabel = null, onSelect = { it?.let(actions.setAudioTrack) })
-                TextAction(stringResource(R.string.remote_audio_next), actions.nextAudioTrack)
-            }
+                TrackChips(details?.audioTracks.orEmpty(), details?.currentAudio, offLabel = null, onSelect = { it?.let(actions.setAudioTrack) })            }
             val subtitlesOff = stringResource(R.string.remote_subtitles_off)
             val subtitle = details?.currentSubtitle?.let { id -> details.subtitles.firstOrNull { it.id == id }?.displayText()?.asString() } ?: subtitlesOff
             Section(stringResource(R.string.remote_subtitles), summary = subtitle) {
-                TrackChips(details?.subtitles.orEmpty(), details?.currentSubtitle, offLabel = subtitlesOff, onSelect = actions.setSubtitle)
-                TextAction(stringResource(R.string.remote_subtitles_next), actions.nextSubtitle)
-            }
+                TrackChips(details?.subtitles.orEmpty(), details?.currentSubtitle, offLabel = subtitlesOff, onSelect = actions.setSubtitle)            }
         }
         if (features.syncOffset) {
             Section(stringResource(R.string.remote_sync), summary = stringResource(R.string.remote_sync_summary)) {

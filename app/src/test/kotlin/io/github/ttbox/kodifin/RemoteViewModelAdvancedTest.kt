@@ -270,8 +270,6 @@ class RemoteViewModelAdvancedTest {
         advanceUntilIdle()
         assertEquals(3, vm.state.value.mediaDetails?.currentAudio)
         vm.setSubtitle(null)
-        vm.nextSubtitle()
-        vm.nextAudioTrack()
         vm.seekBy(-30_000)
         vm.faster()
         vm.slower()
@@ -285,7 +283,7 @@ class RemoteViewModelAdvancedTest {
         advanceUntilIdle()
         assertEquals(
             listOf(
-                "audio:3", "subtitle:null", "nextSubtitle", "nextAudio", "seekBy:-30000", "faster", "slower",
+                "audio:3", "subtitle:null", "seekBy:-30000", "faster", "slower",
                 "subDelay:true", "audioDelay:false", "repeat:ALL", "shuffle:true", "nextChapter", "previousChapter", "ui:OSD",
             ),
             fake.calls,

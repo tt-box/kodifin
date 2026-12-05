@@ -101,7 +101,7 @@ class ImageLoaderTest {
     }
 
     @Test
-    fun `missing or failing images are not requested again`() = runTest(dispatcher) {
+    fun `missing images are not requested again, transient failures are`() = runTest(dispatcher) {
         val server = Server()
         val loader = loader(server)
         assertNull(loader.load("absente", 200))
@@ -109,7 +109,8 @@ class ImageLoaderTest {
         server.failure = IllegalStateException("réseau")
         assertNull(loader.load("b", 200))
         assertNull(loader.load("b", 200))
-        assertEquals(listOf("absente" to 240, "b" to 240), server.requests)
+        // Introuvable : une seule requête ; échec passager (réseau, pas connecté) : redemandée.
+        assertEquals(listOf("absente" to 240, "b" to 240, "b" to 240), server.requests)
         // Reconnexion : tout est oublié, l'image est redemandée.
         loader.clear()
         server.failure = null

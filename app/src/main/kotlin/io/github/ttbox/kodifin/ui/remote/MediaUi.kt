@@ -178,16 +178,18 @@ fun KeyedImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     alpha: Float = 1f,
+    /** Valeur dont le changement relance un chargement échoué (ex. connexion rétablie). */
+    retryKey: Any? = null,
     fallback: @Composable () -> Unit = {},
 ) {
     val loader = LocalImageLoader.current
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val width = constraints.maxWidth.takeIf { it in 1 until Int.MAX_VALUE } ?: 0
-        var image by remember(imageKey, loader, width) {
+        var image by remember(imageKey, loader, width, retryKey) {
             mutableStateOf(if (imageKey != null && loader != null && width > 0) loader.cached(imageKey, width) else null)
         }
         if (imageKey != null && loader != null && width > 0 && image == null) {
-            LaunchedEffect(imageKey, loader, width) { image = loader.load(imageKey, width) }
+            LaunchedEffect(imageKey, loader, width, retryKey) { image = loader.load(imageKey, width) }
         }
         val bitmap = image
         if (bitmap != null) {

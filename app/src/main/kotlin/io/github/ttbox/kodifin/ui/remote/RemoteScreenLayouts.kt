@@ -500,7 +500,7 @@ private fun NowPlayingArtwork(content: RemoteContent, modifier: Modifier) {
  * atténué et voilé par un dégradé pour que les commandes restent lisibles.
  */
 @Composable
-internal fun RemoteBackdrop(playback: PlaybackState?) {
+internal fun RemoteBackdrop(playback: PlaybackState?, connected: Boolean = true) {
     val backdrop = playback?.backdropKey
     val key = backdrop ?: playback?.artworkKey ?: return
     val background = MaterialTheme.colorScheme.background
@@ -509,6 +509,7 @@ internal fun RemoteBackdrop(playback: PlaybackState?) {
             key,
             Modifier.fillMaxSize().then(if (backdrop == null) Modifier.blur(24.dp) else Modifier),
             alpha = BACKDROP_ALPHA,
+            retryKey = connected,
         )
         Box(
             Modifier.fillMaxSize().background(

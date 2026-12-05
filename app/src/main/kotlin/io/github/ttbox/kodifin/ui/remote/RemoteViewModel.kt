@@ -249,7 +249,11 @@ class RemoteViewModel(
         io = io,
         decoder = imageDecoder,
         maxCacheBytes = ImageLoader.defaultCacheBytes(),
-    ) { key, width -> connectedAs<SupportsImages>()?.image(key, width) }
+    ) { key, width ->
+        // Pas (encore) connecté : échec passager, l'image sera redemandée une fois connecté.
+        val c = connectedAs<SupportsImages>() ?: throw IllegalStateException("non connecté")
+        c.image(key, width)
+    }
 
     /** Dernier titre reçu, pour ne recharger pistes et file qu'au changement de média. */
     @Volatile private var lastTitle: String? = null
@@ -729,8 +733,6 @@ class RemoteViewModel(
 
     fun setAudioTrack(id: Int) = runOn<SupportsTracks>(afterDetails) { it.setAudioTrack(id) }
     fun setSubtitle(id: Int?) = runOn<SupportsTracks>(afterDetails) { it.setSubtitle(id) }
-    fun nextAudioTrack() = runOn<SupportsTracks>(afterDetails) { it.nextAudioTrack() }
-    fun nextSubtitle() = runOn<SupportsTracks>(afterDetails) { it.nextSubtitle() }
     fun seekBy(deltaMs: Long) = runOn<SupportsSeekStep> { it.seekBy(deltaMs) }
     fun faster() = runOn<SupportsSpeed>(afterDetails) { it.faster() }
     fun slower() = runOn<SupportsSpeed>(afterDetails) { it.slower() }
