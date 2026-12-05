@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Message
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CleaningServices
@@ -85,6 +86,8 @@ internal fun RemoteTopBar(
     /** Bouton micro affiché (commande vocale activée dans les réglages). */
     voiceEnabled: Boolean = false,
     onVoice: () -> Unit = {},
+    /** Raccourci « Transférer la lecture vers… » (même boîte que dans le menu Plus). */
+    onTransfer: () -> Unit = {},
 ) {
     val status = when {
         state.connecting && state.connectAttempts > 1 ->
@@ -118,6 +121,12 @@ internal fun RemoteTopBar(
                 val reconnect = stringResource(R.string.remote_reconnect)
                 WithTooltip(reconnect) {
                     IconButton(onClick = onRetry) { Icon(Icons.Filled.Refresh, contentDescription = reconnect) }
+                }
+            }
+            if (state.showsTransferShortcut()) {
+                val transfer = stringResource(R.string.remote_transfer_title)
+                WithTooltip(transfer) {
+                    IconButton(onClick = onTransfer) { Icon(Icons.Filled.Cast, contentDescription = transfer) }
                 }
             }
             if (voiceEnabled && state.connected) {

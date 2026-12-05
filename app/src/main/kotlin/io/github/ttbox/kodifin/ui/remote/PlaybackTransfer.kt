@@ -42,6 +42,15 @@ fun TransferableMedia.carriesCredentials(): Boolean =
         runCatching { java.net.URI(address).rawUserInfo }.getOrNull()?.isNotEmpty() == true
     }
 
+/**
+ * Raccourci de transfert dans la barre du haut : appareil connecté qui sait céder sa lecture
+ * ([RemoteFeatures.transferOut]) et média en cours (titre ou durée connus).
+ */
+fun RemoteUiState.showsTransferShortcut(): Boolean {
+    val p = playback ?: return false
+    return connected && features.transferOut && (p.durationMs > 0 || !p.title.isNullOrBlank())
+}
+
 /** En deçà, la reprise se fait au début (inutile d'attendre le démarrage pour sauter). */
 const val MIN_RESUME_MS = 5_000L
 

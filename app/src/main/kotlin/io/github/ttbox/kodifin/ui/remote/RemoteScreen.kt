@@ -200,6 +200,7 @@ fun RemoteScreen(
                 onSwitch = onSwitch,
                 voiceEnabled = voice.enabled,
                 onVoice = onVoice,
+                onTransfer = vm.transfer::open,
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
