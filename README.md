@@ -52,6 +52,12 @@ Le code a été écrit à partir des spécifications publiques de chaque protoco
 - `scripts/check-no-trackers.sh` fait échouer la CI si une bibliothèque de pistage
   apparaît dans le classpath release ou dans l'APK.
 - Seuls échanges hors du réseau local : plex.tv, uniquement si l'utilisateur lie un compte Plex.
+- Commande vocale (désactivée par défaut) : reconnaissance **sur l'appareil** (Android 13+,
+  pack de langue français hors ligne), via le moteur du système, sans SDK ajouté. Le micro n'est
+  ouvert que pendant une écoute lancée par le bouton micro ; aucun audio n'est enregistré, seul
+  le texte reconnu sert à piloter l'appareil. Option distincte, désactivée par défaut :
+  « Autoriser la reconnaissance en ligne », qui confie l'audio de la commande au service vocal
+  du système (par ex. Google) quand la reconnaissance locale est indisponible.
 - Pochettes UPnP/DLNA et Chromecast : téléchargées seulement depuis l'appareil lui-même ou un
   hôte du réseau local ; celles d'un CDN public (YouTube, Spotify…) ne sont pas affichées.
 - Mots de passe Jellyfin/Emby : échangés contre un jeton puis supprimés. Le mot de passe

@@ -48,6 +48,7 @@ Key design points (spread across several files):
 
 - No analytics, ads or crash-reporting SDKs. `app/build.gradle.kts` excludes `com.google.android.datatransport` and firebase encoders pulled in by the Cast SDK; `feature:cast` ships no-op Java stubs of the full public datatransport 5.0.0 API (`src/main/java/com/google/android/datatransport`, nothing is sent). `Datatransport*Test` guard them: every datatransport reference in the Cast SDK bytecode must resolve in the stubs (catches Dependabot Cast bumps), the stubs match the 5.0.0 API (`src/test/resources/datatransport-api-5.0.0.txt`) and may reference no network/I/O/thread type; `scripts/check-no-trackers.sh` must stay green.
 - Controllers must only talk to the controlled device; the only off-LAN traffic allowed is plex.tv when the user links a Plex account.
+- Voice control (`app/.../voice/`, `ui/remote/VoiceFeature.kt`) uses the Android system `SpeechRecognizer`, no SDK. On-device recognition only (`createOnDeviceSpeechRecognizer`, API 33+ with the language pack installed); the system recognizer (`createSpeechRecognizer`, often cloud) is used **only** when the user enabled the opt-in setting "Autoriser la reconnaissance en ligne" and on-device is unavailable (`EngineChoice.of`). Both settings are off by default; keep it that way. The parser (`VoiceCommandParser`) is pure French grammar, no network; commands the device can't do are refused with a message, never sent blindly.
 - The OkHttp client only follows redirects to the same host (tokens/passwords must not leak).
 
 ## Build / release specifics

@@ -98,6 +98,7 @@ kover {
                     "io.github.ttbox.kodifin.firetv.DadbShell\$Companion\$dadbLink\$1",
                     // Profil Bluetooth HID Device d'Android (pile Bluetooth réelle).
                     "io.github.ttbox.kodifin.bluetooth.AndroidHidKeyboard*",
+                    "io.github.ttbox.kodifin.voice.AndroidSpeechRecognizer*",
                     // Résolution des textes via les Resources Android (UiText lui-même reste mesuré).
                     "io.github.ttbox.kodifin.text.AndroidTextResources",
                     "io.github.ttbox.kodifin.text.AndroidTextResourcesKt",

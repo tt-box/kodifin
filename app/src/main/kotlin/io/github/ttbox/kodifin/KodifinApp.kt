@@ -14,6 +14,8 @@ import io.github.ttbox.kodifin.data.SecretStore
 import io.github.ttbox.kodifin.discovery.androidDiscoveryManager
 import io.github.ttbox.kodifin.model.kodifinHttpClient
 import io.github.ttbox.kodifin.ui.remote.PanePreferences
+import io.github.ttbox.kodifin.voice.AndroidSpeechRecognizer
+import io.github.ttbox.kodifin.voice.SpeechRecognizerPort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,6 +55,9 @@ class AppContainer(context: Context) {
 
     /** Partage de fichiers du téléphone vers les lecteurs du réseau local (serveur HTTP local). */
     val localShare: LocalShare by lazy { AndroidLocalShare(appContext) }
+
+    /** Reconnaissance vocale : locale, ou service système si l'utilisateur l'a autorisé. */
+    val speech: SpeechRecognizerPort by lazy { AndroidSpeechRecognizer(appContext) }
 }
 
 class KodifinApp : Application() {

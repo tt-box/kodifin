@@ -59,6 +59,8 @@ class SettingsRepositoryTest {
         assertEquals(ThemeMode.SYSTEM, s.theme)
         assertFalse(repo.keepScreenOn.first())
         assertEquals(ThemeMode.SYSTEM, repo.theme.first())
+        // Commande vocale et repli en ligne désactivés tant que l'utilisateur ne les active pas.
+        assertEquals(VoiceSettings(enabled = false, allowCloud = false), repo.voice.first())
     }
 
     @Test
@@ -73,12 +75,14 @@ class SettingsRepositoryTest {
             paneHidden = true,
             detailsInPane = true,
             theme = ThemeMode.DARK,
+            voice = VoiceSettings(enabled = true, allowCloud = true),
         )
         repo.update { expected }
         assertEquals(expected, repo.settings.first())
         assertTrue(repo.keepScreenOn.first())
         assertEquals(expected.cast, repo.cast.first())
         assertEquals(ThemeMode.DARK, repo.theme.first())
+        assertEquals(expected.voice, repo.voice.first())
 
         scope.cancel()
         scope = CoroutineScope(Dispatchers.IO + Job())

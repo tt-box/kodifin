@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
@@ -80,6 +82,9 @@ internal fun RemoteTopBar(
     onMore: () -> Unit,
     switchable: List<SwitchEntry> = emptyList(),
     onSwitch: (String) -> Unit = {},
+    /** Bouton micro affiché (commande vocale activée dans les réglages). */
+    voiceEnabled: Boolean = false,
+    onVoice: () -> Unit = {},
 ) {
     val status = when {
         state.connecting && state.connectAttempts > 1 ->
@@ -113,6 +118,15 @@ internal fun RemoteTopBar(
                 val reconnect = stringResource(R.string.remote_reconnect)
                 WithTooltip(reconnect) {
                     IconButton(onClick = onRetry) { Icon(Icons.Filled.Refresh, contentDescription = reconnect) }
+                }
+            }
+            if (voiceEnabled && state.connected) {
+                val listening = state.voice.listening
+                val label = stringResource(if (listening) R.string.voice_mic_stop else R.string.voice_mic)
+                WithTooltip(label) {
+                    IconButton(onClick = onVoice) {
+                        Icon(if (listening) Icons.Filled.MicOff else Icons.Filled.Mic, contentDescription = label)
+                    }
                 }
             }
             val more = stringResource(R.string.remote_more_actions)

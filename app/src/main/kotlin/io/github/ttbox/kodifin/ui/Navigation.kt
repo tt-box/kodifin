@@ -1,5 +1,6 @@
 package io.github.ttbox.kodifin.ui
 
+import io.github.ttbox.kodifin.data.VoiceSettings
 import io.github.ttbox.kodifin.ui.bluetooth.BluetoothKeyboardScreen
 import io.github.ttbox.kodifin.ui.adb.AdbPairingScreen
 import androidx.compose.runtime.Composable
@@ -131,9 +132,12 @@ fun KodifinNavHost(sharedUrl: String?, onSharedUrlConsumed: () -> Unit) {
         }
         composable<RemoteRoute> { entry ->
             val route = entry.toRoute<RemoteRoute>()
-            val keepScreenOn by LocalContext.current.container.settings.keepScreenOn.collectAsStateWithLifecycle(false)
+            val settings = LocalContext.current.container.settings
+            val keepScreenOn by settings.keepScreenOn.collectAsStateWithLifecycle(false)
+            val voice by settings.voice.collectAsStateWithLifecycle(VoiceSettings())
             RemoteScreen(
                 keepScreenOn = keepScreenOn,
+                voice = voice,
                 onEdit = { if (entry.isResumed) nav.navigate(EditRoute(route.deviceId)) },
                 // Autre télécommande : remplace celle-ci (Retour ramène toujours à l'accueil).
                 onSwitch = { id ->

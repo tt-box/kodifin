@@ -39,6 +39,14 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <!--
+      Micro : commande vocale, seulement si l'utilisateur l'active dans les réglages, et
+      uniquement pendant une écoute lancée par le bouton micro. Reconnaissance sur l'appareil ;
+      le service du système (souvent en ligne) n'est utilisé que si l'utilisateur l'autorise.
+      Aucun audio n'est enregistré ni conservé par l'application.
+    -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
@@ -50,6 +58,13 @@
         applications ciblant une API supérieure à 36. À traiter (permission d'exécution) le
         jour où targetSdk passera à 37.
     -->
+
+    <!-- Visibilité du service de reconnaissance vocale du système (Android 11+). -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <application
         android:name=".KodifinApp"

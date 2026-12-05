@@ -23,6 +23,13 @@ import java.io.IOException
 /** Thème de l'application : réglage système suivi, ou choix explicite clair / sombre. */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/**
+ * Commande vocale : bouton micro ([enabled]) et repli sur le service de reconnaissance du
+ * système, souvent en ligne ([allowCloud]), quand la reconnaissance locale est indisponible.
+ * Désactivés par défaut : rien n'est écouté ni envoyé sans action explicite.
+ */
+data class VoiceSettings(val enabled: Boolean = false, val allowCloud: Boolean = false)
+
 /** Réglages globaux de l'application. */
 data class AppSettings(
     /** Garder l'écran allumé tant que la télécommande est affichée. */
@@ -34,6 +41,7 @@ data class AppSettings(
     val detailsInPane: Boolean = false,
     /** Apparence de l'application. */
     val theme: ThemeMode = ThemeMode.SYSTEM,
+    val voice: VoiceSettings = VoiceSettings(),
 )
 
 /** Accès aux réglages, remplaçable par un faux dans les tests du ViewModel. */
@@ -66,6 +74,9 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
     /** Thème choisi, appliqué par `KodifinTheme` dès le lancement. */
     val theme: Flow<ThemeMode> = settings.map { it.theme }.distinctUntilChanged()
 
+    /** Commande vocale, à passer à la télécommande. */
+    val voice: Flow<VoiceSettings> = settings.map { it.voice }.distinctUntilChanged()
+
     override suspend fun update(transform: (AppSettings) -> AppSettings) {
         store.edit { prefs -> write(prefs, transform(read(prefs))) }
     }
@@ -80,6 +91,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
         internal val PANE_HIDDEN = booleanPreferencesKey("pane_hidden")
         internal val DETAILS_IN_PANE = booleanPreferencesKey("details_in_pane")
         internal val THEME_MODE = stringPreferencesKey("theme_mode")
+        internal val VOICE_ENABLED = booleanPreferencesKey("voice_enabled")
+        internal val VOICE_ALLOW_CLOUD = booleanPreferencesKey("voice_allow_cloud")
 
         /** Nom du fichier (`preferencesDataStoreFile(FILE_NAME)`). */
         const val FILE_NAME = "kodifin_settings"
@@ -103,6 +116,10 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
                 paneHidden = prefs[PANE_HIDDEN] ?: defaults.paneHidden,
                 detailsInPane = prefs[DETAILS_IN_PANE] ?: defaults.detailsInPane,
                 theme = prefs.enumOr(THEME_MODE, defaults.theme),
+                voice = VoiceSettings(
+                    enabled = prefs[VOICE_ENABLED] ?: defaults.voice.enabled,
+                    allowCloud = prefs[VOICE_ALLOW_CLOUD] ?: defaults.voice.allowCloud,
+                ),
             )
         }
 
@@ -116,6 +133,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
             prefs[PANE_HIDDEN] = s.paneHidden
             prefs[DETAILS_IN_PANE] = s.detailsInPane
             prefs[THEME_MODE] = s.theme.name
+            prefs[VOICE_ENABLED] = s.voice.enabled
+            prefs[VOICE_ALLOW_CLOUD] = s.voice.allowCloud
         }
 
         /** Magasin DataStore des réglages (un seul par processus), fichier corrompu remplacé. */

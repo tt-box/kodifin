@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Commande vocale (ui/remote/VoiceFeature, ui/remote/VoiceUi, réglages). -->
+<resources>
+    <string name="voice_mic">Commande vocale</string>
+    <string name="voice_mic_stop">Arrêter l\'écoute</string>
+    <string name="voice_listening">J\'écoute…</string>
+    <string name="voice_engine_on_device">Sur l\'appareil</string>
+    <string name="voice_engine_cloud">En ligne</string>
+    <string name="voice_done">🎤 %1$s</string>
+    <string name="voice_repeat">%1$s ×%2$d</string>
+    <string name="voice_playing">🎤 Lecture de «&#160;%1$s&#160;»</string>
+    <string name="voice_cmd_volume">Volume à %1$d&#160;%%</string>
+    <string name="voice_cmd_seek_forward">Avance de %1$d&#160;s</string>
+    <string name="voice_cmd_seek_back">Recul de %1$d&#160;s</string>
+    <string name="voice_cmd_next_chapter">Chapitre suivant</string>
+    <string name="voice_cmd_previous_chapter">Chapitre précédent</string>
+    <string name="voice_cmd_search">Recherche «&#160;%1$s&#160;»</string>
+    <string name="voice_cmd_play">Lecture de «&#160;%1$s&#160;»</string>
+    <string name="voice_not_understood">Commande non comprise&#160;: «&#160;%1$s&#160;»</string>
+    <string name="voice_unsupported">%1$s&#160;: non pris en charge par cet appareil</string>
+    <string name="voice_already_playing">La lecture est déjà en cours</string>
+    <string name="voice_already_paused">La lecture est déjà en pause</string>
+    <string name="voice_needs_language_pack">Pack de reconnaissance française hors ligne absent&#160;: téléchargement demandé au système. Réessayez une fois terminé (Paramètres &gt; Système &gt; Langues &gt; Reconnaissance vocale).</string>
+    <string name="voice_no_local_cloud_disabled">Reconnaissance vocale sur l\'appareil indisponible (Android 13 et plus requis). Vous pouvez autoriser la reconnaissance en ligne dans les réglages.</string>
+    <string name="voice_no_recognizer">Aucune reconnaissance vocale disponible sur cet appareil</string>
+    <string name="voice_error_no_match">Rien de compris, réessayez</string>
+    <string name="voice_error_timeout">Aucune parole entendue</string>
+    <string name="voice_error_permission">Accès au micro refusé</string>
+    <string name="voice_error_network">Service de reconnaissance en ligne injoignable</string>
+    <string name="voice_error_busy">Reconnaissance vocale occupée, réessayez</string>
+    <string name="voice_error_other">Reconnaissance vocale interrompue</string>
+    <!-- Avertissement avant la demande d'accès au micro (exigence Play Store). -->
+    <string name="voice_permission_title">Accès au micro</string>
+    <string name="voice_permission_text">Kodifin utilise le micro uniquement pendant que vous maintenez l\'écoute active, pour comprendre une commande (« pause », « volume à 30 », « lance Inception »…). La reconnaissance se fait sur l\'appareil&#160;: aucun son n\'est enregistré ni envoyé.</string>
+    <string name="voice_permission_text_cloud">Kodifin utilise le micro uniquement pendant que vous maintenez l\'écoute active, pour comprendre une commande. La reconnaissance se fait sur l\'appareil&#160;; à défaut, comme vous l\'avez autorisé, le service vocal du système (par ex. Google) peut recevoir l\'audio de la commande. Kodifin n\'enregistre rien.</string>
+    <string name="voice_permission_continue">Continuer</string>
+    <string name="voice_permission_cancel">Annuler</string>
+    <!-- Réglages -->
+    <string name="settings_section_voice">Commande vocale</string>
+    <string name="settings_voice_title">Bouton micro sur la télécommande</string>
+    <string name="settings_voice_subtitle">Reconnaissance sur l\'appareil, sans envoi (Android 13 et plus, pack français hors ligne).</string>
+    <string name="settings_voice_cloud_title">Autoriser la reconnaissance en ligne</string>
+    <string name="settings_voice_cloud_subtitle">Seulement si la reconnaissance sur l\'appareil est indisponible&#160;: le service vocal du système (par ex. Google) reçoit alors l\'audio de chaque commande.</string>
+</resources>

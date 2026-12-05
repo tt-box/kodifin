@@ -78,6 +78,8 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
             subtitleColor = vm::setSubtitleColor,
             subtitleBackground = vm::setSubtitleBackground,
             castAutoDisconnect = vm::setCastAutoDisconnect,
+            voiceEnabled = vm::setVoiceEnabled,
+            voiceAllowCloud = vm::setVoiceAllowCloud,
         ),
         onBack = onBack,
     )
@@ -92,6 +94,8 @@ class SettingsActions(
     val subtitleColor: (SubtitleColor) -> Unit,
     val subtitleBackground: (SubtitleBackground) -> Unit,
     val castAutoDisconnect: (Boolean) -> Unit,
+    val voiceEnabled: (Boolean) -> Unit = {},
+    val voiceAllowCloud: (Boolean) -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -132,6 +136,23 @@ private fun SettingsContent(settings: AppSettings?, error: UiText?, actions: Set
                     subtitle = stringResource(R.string.settings_keep_screen_on_subtitle),
                     checked = settings.keepScreenOn,
                     onChange = actions.keepScreenOn,
+                )
+
+                HorizontalDivider()
+                SectionTitle(stringResource(R.string.settings_section_voice))
+                SwitchRow(
+                    title = stringResource(R.string.settings_voice_title),
+                    subtitle = stringResource(R.string.settings_voice_subtitle),
+                    checked = settings.voice.enabled,
+                    onChange = actions.voiceEnabled,
+                )
+                // Repli en ligne : sans objet tant que la commande vocale est désactivée.
+                SwitchRow(
+                    title = stringResource(R.string.settings_voice_cloud_title),
+                    subtitle = stringResource(R.string.settings_voice_cloud_subtitle),
+                    checked = settings.voice.allowCloud,
+                    onChange = actions.voiceAllowCloud,
+                    enabled = settings.voice.enabled,
                 )
 
                 HorizontalDivider()
@@ -209,11 +230,11 @@ private fun ThemeChoice(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
 }
 
 @Composable
-private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     Row(
         Modifier
             .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -222,7 +243,7 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChang
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         // La ligne entière porte l'interaction (accessibilité) : le Switch n'est qu'un indicateur.
-        Switch(checked = checked, onCheckedChange = null)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
