@@ -136,6 +136,28 @@ Secrets requis (`Settings ▸ Secrets and variables ▸ Actions`) — sans eux, 
 | `KEY_ALIAS` | `kodifin-release` |
 | `KEY_PASSWORD` | mot de passe de la clé (identique en PKCS12) |
 
+## Publication sur Google Play
+
+Après la release GitHub, le job `play` de `release.yml` envoie l'AAB signé (et `mapping.txt`)
+sur Google Play par l'API Android Publisher (`scripts/play-upload.sh` : curl + openssl, aucune
+action tierce ne voit la clé). Il ne tourne que si le secret `PLAY_SERVICE_ACCOUNT_JSON` existe.
+
+Mise en place (une fois) :
+
+1. Google Cloud : créer un projet, activer l'**API Google Play Android Developer**, créer un
+   compte de service et une clé JSON.
+2. Play Console ▸ Utilisateurs et autorisations : inviter l'adresse du compte de service, avec
+   l'autorisation « Publier des versions dans des canaux de test » (et « en production » si
+   besoin), limitée à Kodifin.
+3. GitHub ▸ Settings ▸ Secrets and variables ▸ Actions : secret `PLAY_SERVICE_ACCOUNT_JSON` =
+   contenu du fichier JSON (puis supprimer le fichier local).
+4. Facultatif, variables du dépôt : `PLAY_TRACK` (`internal` par défaut, `alpha`, `beta`,
+   `production`) et `PLAY_RELEASE_STATUS` (`draft` par défaut ; `completed` déploie
+   directement, accepté seulement une fois l'appli publiée sur Google Play).
+
+Par défaut, chaque tag crée donc une version **brouillon** sur la piste de test interne, à
+valider dans la Play Console.
+
 ## CI / sécurité
 
 - **CI** (`.github/workflows/ci.yml`) : tests unitaires, lint, build debug et release,

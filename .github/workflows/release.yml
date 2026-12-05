@@ -80,6 +80,9 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      name: ${{ steps.version.outputs.name }}
     env:
       # Empreinte SHA-256 de la clé d'envoi (RSA 4096, alias kodifin-upload) qui signe l'AAB ;
       # Google Play le re-signe avec sa propre clé avant distribution.
@@ -320,3 +323,74 @@ jobs:
             [ "$PRERELEASE" = true ] && flags+=(--prerelease)
             gh release create "$TAG" "${flags[@]}" dist/*
           fi
+
+  # Envoi de l'AAB signé sur Google Play (API Android Publisher), dans un job séparé : la clé
+  # du compte de service n'est jamais exposée au job qui compile, et ce job n'a aucun droit
+  # d'écriture sur le dépôt. Sauté (avec un avis) tant que le secret n'est pas configuré.
+  # Variables du dépôt (Settings ▸ Secrets and variables ▸ Actions ▸ Variables) :
+  # - PLAY_TRACK : internal (défaut), alpha, beta ou production ;
+  # - PLAY_RELEASE_STATUS : draft (défaut, seul accepté tant que l'appli n'est pas publiée)
+  #   ou completed (déploiement immédiat sur la piste).
+  play:
+    name: Envoyer sur Google Play
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Vérifier la présence de la clé Google Play
+        id: secret
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Secret PLAY_SERVICE_ACCOUNT_JSON absent : pas d'envoi sur Google Play (voir README)."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Seul le script d'envoi est extrait, à la version du tag publié.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.secret.outputs.enabled == 'true'
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+          persist-credentials: false
+          sparse-checkout: scripts/play-upload.sh
+          sparse-checkout-cone-mode: false
+
+      # Artefacts repris de la release GitHub (déjà signés et vérifiés), contrôlés par leurs
+      # sommes SHA-256 publiées.
+      - name: Télécharger l'AAB signé
+        if: steps.secret.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release.outputs.tag }}
+          VERSION: ${{ needs.release.outputs.name }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/play" && cd "$RUNNER_TEMP/play"
+          gh release download "$TAG" \
+            -p "kodifin-$VERSION.aab" -p "kodifin-$VERSION-mapping.txt" -p "kodifin-$VERSION.sha256"
+          grep -E " kodifin-$VERSION(\.aab|-mapping\.txt)$" "kodifin-$VERSION.sha256" | sha256sum -c -
+
+      - name: Envoyer sur Google Play
+        if: steps.secret.outputs.enabled == 'true'
+        env:
+          SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          VERSION: ${{ needs.release.outputs.name }}
+          PLAY_PACKAGE: io.github.ttbox.kodifin
+          PLAY_TRACK: ${{ vars.PLAY_TRACK || 'internal' }}
+          PLAY_STATUS: ${{ vars.PLAY_RELEASE_STATUS || 'draft' }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export PLAY_SERVICE_ACCOUNT_JSON="$RUNNER_TEMP/play-sa.json"
+          trap 'rm -f "$PLAY_SERVICE_ACCOUNT_JSON"' EXIT
+          printf '%s' "$SERVICE_ACCOUNT" > "$PLAY_SERVICE_ACCOUNT_JSON"
+          export PLAY_AAB="$RUNNER_TEMP/play/kodifin-$VERSION.aab"
+          export PLAY_MAPPING="$RUNNER_TEMP/play/kodifin-$VERSION-mapping.txt"
+          export PLAY_RELEASE_NAME="$VERSION"
+          bash scripts/play-upload.sh
