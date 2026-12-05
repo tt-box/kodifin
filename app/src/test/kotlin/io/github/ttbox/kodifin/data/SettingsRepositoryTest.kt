@@ -56,7 +56,9 @@ class SettingsRepositoryTest {
         assertFalse(s.keepScreenOn)
         assertTrue(s.cast.autoDisconnect)
         assertEquals(CastMaxBitrate.AUTO, s.cast.maxBitrate)
+        assertEquals(ThemeMode.SYSTEM, s.theme)
         assertFalse(repo.keepScreenOn.first())
+        assertEquals(ThemeMode.SYSTEM, repo.theme.first())
     }
 
     @Test
@@ -70,11 +72,13 @@ class SettingsRepositoryTest {
             ),
             paneHidden = true,
             detailsInPane = true,
+            theme = ThemeMode.DARK,
         )
         repo.update { expected }
         assertEquals(expected, repo.settings.first())
         assertTrue(repo.keepScreenOn.first())
         assertEquals(expected.cast, repo.cast.first())
+        assertEquals(ThemeMode.DARK, repo.theme.first())
 
         scope.cancel()
         scope = CoroutineScope(Dispatchers.IO + Job())
@@ -97,11 +101,13 @@ class SettingsRepositoryTest {
             it[SettingsRepository.CAST_MAX_BITRATE] = "P4K"
             it[SettingsRepository.CAST_SUBTITLE_COLOR] = "MAGENTA"
             it[SettingsRepository.CAST_SUBTITLE_SIZE] = "LARGE"
+            it[SettingsRepository.THEME_MODE] = "SEPIA"
         }
         val s = repo.settings.first()
         assertEquals(CastMaxBitrate.AUTO, s.cast.maxBitrate)
         assertEquals(SubtitleColor.WHITE, s.cast.subtitles.textColor)
         assertEquals(SubtitleSize.LARGE, s.cast.subtitles.size)
+        assertEquals(ThemeMode.SYSTEM, s.theme)
     }
 
     @Test

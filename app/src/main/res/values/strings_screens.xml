@@ -23,6 +23,12 @@
     <!-- Réglages (ui/settings) -->
     <string name="settings_title">Réglages</string>
     <string name="settings_back">Retour</string>
+    <string name="settings_section_appearance">Apparence</string>
+    <string name="settings_theme_title">Thème</string>
+    <string name="settings_theme_subtitle">«&#160;Système&#160;» suit le mode clair ou sombre d\'Android.</string>
+    <string name="settings_theme_system">Système</string>
+    <string name="settings_theme_light">Clair</string>
+    <string name="settings_theme_dark">Sombre</string>
     <string name="settings_section_remote">Télécommande</string>
     <string name="settings_keep_screen_on_title">Garder l\'écran allumé</string>
     <string name="settings_keep_screen_on_subtitle">L\'écran ne se met pas en veille tant que la télécommande est affichée.</string>

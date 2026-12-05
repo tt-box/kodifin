@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.map
 import java.io.File
 import java.io.IOException
 
+/** Thème de l'application : réglage système suivi, ou choix explicite clair / sombre. */
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
 /** Réglages globaux de l'application. */
 data class AppSettings(
     /** Garder l'écran allumé tant que la télécommande est affichée. */
@@ -29,6 +32,8 @@ data class AppSettings(
     val paneHidden: Boolean = false,
     /** Tablette en paysage : détails de lecture (pistes, sous-titres…) dans le volet de droite. */
     val detailsInPane: Boolean = false,
+    /** Apparence de l'application. */
+    val theme: ThemeMode = ThemeMode.SYSTEM,
 )
 
 /** Accès aux réglages, remplaçable par un faux dans les tests du ViewModel. */
@@ -58,6 +63,9 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
     /** Réglages Chromecast, à fournir au `CastController`. */
     val cast: Flow<CastSettings> = settings.map { it.cast }.distinctUntilChanged()
 
+    /** Thème choisi, appliqué par `KodifinTheme` dès le lancement. */
+    val theme: Flow<ThemeMode> = settings.map { it.theme }.distinctUntilChanged()
+
     override suspend fun update(transform: (AppSettings) -> AppSettings) {
         store.edit { prefs -> write(prefs, transform(read(prefs))) }
     }
@@ -71,6 +79,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
         internal val CAST_AUTO_DISCONNECT = booleanPreferencesKey("cast_auto_disconnect")
         internal val PANE_HIDDEN = booleanPreferencesKey("pane_hidden")
         internal val DETAILS_IN_PANE = booleanPreferencesKey("details_in_pane")
+        internal val THEME_MODE = stringPreferencesKey("theme_mode")
 
         /** Nom du fichier (`preferencesDataStoreFile(FILE_NAME)`). */
         const val FILE_NAME = "kodifin_settings"
@@ -93,6 +102,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
                 ),
                 paneHidden = prefs[PANE_HIDDEN] ?: defaults.paneHidden,
                 detailsInPane = prefs[DETAILS_IN_PANE] ?: defaults.detailsInPane,
+                theme = prefs.enumOr(THEME_MODE, defaults.theme),
             )
         }
 
@@ -105,6 +115,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
             prefs[CAST_AUTO_DISCONNECT] = s.cast.autoDisconnect
             prefs[PANE_HIDDEN] = s.paneHidden
             prefs[DETAILS_IN_PANE] = s.detailsInPane
+            prefs[THEME_MODE] = s.theme.name
         }
 
         /** Magasin DataStore des réglages (un seul par processus), fichier corrompu remplacé. */

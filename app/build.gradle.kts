@@ -29,10 +29,11 @@ val hasReleaseSigning =
 
 android {
     namespace = "io.github.ttbox.kodifin"
-    // Compilation contre le SDK 37.1 (exigé par okhttp-android, mediarouter et Compose 1.13) ; la cible reste Android 16.
+    // Compilation contre le SDK 37.2 (exigé par Compose 1.13, okhttp-android et mediarouter) ;
+    // la cible reste Android 16.
     compileSdk {
         version = release(37) {
-            minorApiLevel = 1
+            minorApiLevel = 2
         }
     }
 
@@ -112,7 +113,8 @@ kotlin {
 }
 
 // Sans traceur : le SDK Cast embarque le transport de télémétrie Google (datatransport /
-// encodeurs Firebase). On l'exclut ; le SDK Cast fonctionne sans (journalisation désactivée).
+// encodeurs Firebase). On l'exclut ; les stubs no-op de :feature:cast satisfont les
+// références du SDK, sans aucun envoi.
 configurations.configureEach {
     exclude(group = "com.google.android.datatransport")
     exclude(group = "com.google.firebase", module = "firebase-encoders")

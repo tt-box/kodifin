@@ -64,6 +64,13 @@ private class FakeTv(private val identity: AdbIdentity) {
 private fun jdkExporterAvailable() =
     runCatching { ExtendedSSLSession::class.java.getMethod("exportKeyingMaterialData", String::class.java, ByteArray::class.java, Int::class.javaPrimitiveType) }.isSuccess
 
+// Réflexion comme AdbTls.jdkExport : l'API n'existe qu'à partir du JDK 25, or la compilation
+// des tests doit rester possible sur les JDK plus anciens (l'appel est protégé par assumeTrue).
+private fun exportKeyingMaterial(session: ExtendedSSLSession, label: String, length: Int): ByteArray =
+    ExtendedSSLSession::class.java
+        .getMethod("exportKeyingMaterialData", String::class.java, ByteArray::class.java, Int::class.javaPrimitiveType)
+        .invoke(session, label, null, length) as ByteArray
+
 private fun tempKeys(): File = Files.createTempDirectory("adbkeys").toFile()
 
 class AdbPairingTest {
@@ -179,7 +186,7 @@ class AdbPairingTest {
         val received = executor.submit(Callable {
             tv.server.accept().use { raw ->
                 val ssl = tv.tls(raw)
-                val ekm = (ssl.session as ExtendedSSLSession).exportKeyingMaterialData(AdbPairingClient.EXPORTED_KEY_LABEL, null, 64)
+                val ekm = exportKeyingMaterial(ssl.session as ExtendedSSLSession, AdbPairingClient.EXPORTED_KEY_LABEL, 64)
                 AdbPairingClient.PairingSession("adb-TV1234-guid", Spake2.Role.BOB)
                     .run("482913".toByteArray() + ekm, ssl.inputStream, ssl.outputStream).deviceGuid
             }
@@ -198,7 +205,7 @@ class AdbPairingTest {
         executor.submit {
             tv.server.accept().use { raw ->
                 val ssl = tv.tls(raw)
-                val ekm = (ssl.session as ExtendedSSLSession).exportKeyingMaterialData(AdbPairingClient.EXPORTED_KEY_LABEL, null, 64)
+                val ekm = exportKeyingMaterial(ssl.session as ExtendedSSLSession, AdbPairingClient.EXPORTED_KEY_LABEL, 64)
                 runCatching {
                     AdbPairingClient.PairingSession("guid", Spake2.Role.BOB).run("111111".toByteArray() + ekm, ssl.inputStream, ssl.outputStream)
                 }

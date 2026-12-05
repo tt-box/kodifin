@@ -16,6 +16,7 @@ cast = "23.0.0"
 mediarouter = "1.9.0"
 dadb = "2.0.0"
 junit = "4.13.2"
+asm = "9.11.1"
 turbine = "1.2.1"
 material-icons = "1.7.8"
 zxing = "3.5.4"
@@ -46,6 +47,7 @@ zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 zxing-android-embedded = { module = "com.journeyapps:zxing-android-embedded", version.ref = "zxing-android-embedded" }
 dadb = { module = "dev.mobile:dadb", version.ref = "dadb" }
 junit = { module = "junit:junit", version.ref = "junit" }
+asm = { module = "org.ow2.asm:asm", version.ref = "asm" }
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
 
 [plugins]

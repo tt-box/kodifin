@@ -10,6 +10,7 @@ import io.github.ttbox.kodifin.cast.SubtitleColor
 import io.github.ttbox.kodifin.cast.SubtitleSize
 import io.github.ttbox.kodifin.data.AppSettings
 import io.github.ttbox.kodifin.data.SettingsStore
+import io.github.ttbox.kodifin.data.ThemeMode
 import io.github.ttbox.kodifin.ui.settings.SettingsViewModel
 import io.github.ttbox.kodifin.text.UiText
 import kotlinx.coroutines.Dispatchers
@@ -79,6 +80,7 @@ class SettingsViewModelTest {
     fun `each setter updates only its field`() = runTest(dispatcher) {
         val vm = vm()
         vm.setKeepScreenOn(true)
+        vm.setTheme(ThemeMode.DARK)
         vm.setMaxBitrate(CastMaxBitrate.P1080)
         vm.setSubtitleSize(SubtitleSize.SMALL)
         vm.setSubtitleColor(SubtitleColor.CYAN)
@@ -87,12 +89,13 @@ class SettingsViewModelTest {
         advanceUntilIdle()
         val s = store.state.value
         assertTrue(s.keepScreenOn)
+        assertEquals(ThemeMode.DARK, s.theme)
         assertEquals(CastMaxBitrate.P1080, s.cast.maxBitrate)
         assertEquals(SubtitleSize.SMALL, s.cast.subtitles.size)
         assertEquals(SubtitleColor.CYAN, s.cast.subtitles.textColor)
         assertEquals(SubtitleBackground.NONE, s.cast.subtitles.background)
         assertFalse(s.cast.autoDisconnect)
-        assertEquals(6, store.writes)
+        assertEquals(7, store.writes)
         assertEquals(s, vm.settings.value)
     }
 

@@ -80,6 +80,10 @@ kover {
                     "io.github.ttbox.kodifin.cast.CastOptionsProvider",
                     "io.github.ttbox.kodifin.cast.CastSdkKt*",
                     "io.github.ttbox.kodifin.cast.SdkCast*",
+                    // Stubs no-op datatransport : API du SDK Cast, sans logique à mesurer.
+                    "com.google.android.datatransport.*",
+                    "com.google.android.datatransport.runtime.*",
+                    "com.google.android.datatransport.cct.*",
                     // Découverte : adaptateurs NsdManager / MulticastLock et fabrique des sources réelles.
                     "io.github.ttbox.kodifin.discovery.AndroidNsdBackend*",
                     "io.github.ttbox.kodifin.discovery.AndroidMulticastLock",

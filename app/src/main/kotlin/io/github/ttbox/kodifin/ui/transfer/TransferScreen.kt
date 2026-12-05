@@ -27,10 +27,11 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -67,7 +68,7 @@ import java.io.IOException
  * stockage), texte (partage, presse-papiers) et QR code (affichage, scan). Les mots de passe
  * et jetons ne sont jamais exportés. [deviceId] : appareil présélectionné pour le QR code.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TransferScreen(deviceId: String? = null, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -123,7 +124,7 @@ fun TransferScreen(deviceId: String? = null, onBack: () -> Unit) {
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (state.busy) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
             Text(
                 stringResource(R.string.transfer_no_secrets),
                 style = MaterialTheme.typography.bodyMedium,

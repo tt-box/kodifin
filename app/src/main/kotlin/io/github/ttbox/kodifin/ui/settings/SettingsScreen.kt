@@ -19,14 +19,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -51,6 +55,7 @@ import io.github.ttbox.kodifin.cast.SubtitleColor
 import io.github.ttbox.kodifin.cast.SubtitleSize
 import io.github.ttbox.kodifin.data.AppSettings
 import io.github.ttbox.kodifin.data.SettingsStore
+import io.github.ttbox.kodifin.data.ThemeMode
 import io.github.ttbox.kodifin.text.UiText
 import io.github.ttbox.kodifin.ui.text.asString
 
@@ -67,6 +72,7 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
         error = error,
         actions = SettingsActions(
             keepScreenOn = vm::setKeepScreenOn,
+            theme = vm::setTheme,
             maxBitrate = vm::setMaxBitrate,
             subtitleSize = vm::setSubtitleSize,
             subtitleColor = vm::setSubtitleColor,
@@ -80,6 +86,7 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
 /** Rappels de l'écran (regroupés pour garder une signature lisible). */
 class SettingsActions(
     val keepScreenOn: (Boolean) -> Unit,
+    val theme: (ThemeMode) -> Unit,
     val maxBitrate: (CastMaxBitrate) -> Unit,
     val subtitleSize: (SubtitleSize) -> Unit,
     val subtitleColor: (SubtitleColor) -> Unit,
@@ -87,7 +94,7 @@ class SettingsActions(
     val castAutoDisconnect: (Boolean) -> Unit,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SettingsContent(settings: AppSettings?, error: UiText?, actions: SettingsActions, onBack: () -> Unit) {
     Scaffold(
@@ -102,7 +109,7 @@ private fun SettingsContent(settings: AppSettings?, error: UiText?, actions: Set
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             if (settings == null) {
-                CircularProgressIndicator(Modifier.padding(32.dp))
+                LoadingIndicator(Modifier.padding(32.dp))
                 return@Box
             }
             Column(
@@ -115,6 +122,10 @@ private fun SettingsContent(settings: AppSettings?, error: UiText?, actions: Set
             ) {
                 error?.let { Text(it.asString(), color = MaterialTheme.colorScheme.error) }
 
+                SectionTitle(stringResource(R.string.settings_section_appearance))
+                ThemeChoice(selected = settings.theme, onSelect = actions.theme)
+
+                HorizontalDivider()
                 SectionTitle(stringResource(R.string.settings_section_remote))
                 SwitchRow(
                     title = stringResource(R.string.settings_keep_screen_on_title),
@@ -170,6 +181,31 @@ private fun SettingsContent(settings: AppSettings?, error: UiText?, actions: Set
 @Composable
 private fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+}
+
+/** Choix d'apparence : trois états explicites, « Système » restant le comportement par défaut. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ThemeChoice(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.settings_theme_title), style = MaterialTheme.typography.bodyLarge)
+        Text(
+            stringResource(R.string.settings_theme_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            ThemeMode.entries.forEachIndexed { index, mode ->
+                SegmentedButton(
+                    selected = mode == selected,
+                    onClick = { onSelect(mode) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = ThemeMode.entries.size),
+                ) {
+                    Text(stringResource(mode.labelRes))
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -265,6 +301,14 @@ private val SubtitleBackground.labelRes: Int
         SubtitleBackground.NONE -> R.string.settings_subtitle_background_none
         SubtitleBackground.TRANSLUCENT -> R.string.settings_subtitle_background_translucent
         SubtitleBackground.OPAQUE -> R.string.settings_subtitle_background_opaque
+    }
+
+@get:StringRes
+private val ThemeMode.labelRes: Int
+    get() = when (this) {
+        ThemeMode.SYSTEM -> R.string.settings_theme_system
+        ThemeMode.LIGHT -> R.string.settings_theme_light
+        ThemeMode.DARK -> R.string.settings_theme_dark
     }
 
 /**

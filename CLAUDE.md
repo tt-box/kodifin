@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Kodifin: an Android remote control (Jetpack Compose, Material 3) for media centers and network players — Kodi, Jellyfin/Emby, Plex, UPnP/DLNA, Chromecast, AirPlay 1, Roku, Fire TV/Android TV (ADB). **Zero trackers** is a hard product requirement. minSdk 26, targetSdk 36, compileSdk 37.1, JDK 17+.
+Kodifin: an Android remote control (Jetpack Compose, Material 3) for media centers and network players — Kodi, Jellyfin/Emby, Plex, UPnP/DLNA, Chromecast, AirPlay 1, Roku, Fire TV/Android TV (ADB). **Zero trackers** is a hard product requirement. minSdk 26, targetSdk 36, compileSdk 37.2, JDK 17+.
 
 Code comments, KDoc, UI strings, README and commit messages are written in **French** — keep that convention. Package root: `io.github.ttbox.kodifin`.
 
@@ -46,7 +46,7 @@ Key design points (spread across several files):
 
 ## Privacy constraints (enforced by CI)
 
-- No analytics, ads or crash-reporting SDKs. `app/build.gradle.kts` excludes `com.google.android.datatransport` and firebase encoders pulled in by the Cast SDK; `scripts/check-no-trackers.sh` must stay green.
+- No analytics, ads or crash-reporting SDKs. `app/build.gradle.kts` excludes `com.google.android.datatransport` and firebase encoders pulled in by the Cast SDK; `feature:cast` ships no-op Java stubs of the full public datatransport 5.0.0 API (`src/main/java/com/google/android/datatransport`, nothing is sent). `Datatransport*Test` guard them: every datatransport reference in the Cast SDK bytecode must resolve in the stubs (catches Dependabot Cast bumps), the stubs match the 5.0.0 API (`src/test/resources/datatransport-api-5.0.0.txt`) and may reference no network/I/O/thread type; `scripts/check-no-trackers.sh` must stay green.
 - Controllers must only talk to the controlled device; the only off-LAN traffic allowed is plex.tv when the user links a Plex account.
 - The OkHttp client only follows redirects to the same host (tokens/passwords must not leak).
 

@@ -26,10 +26,11 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -137,7 +138,7 @@ class DevicesViewModel(private val deps: DevicesDependencies) : ViewModel() {
     fun delete(device: Device) = viewModelScope.launch { deps.delete(device.id) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DevicesScreen(
     sharedUrl: String?,
@@ -216,7 +217,7 @@ fun DevicesScreen(
             }
             item {
                 SectionTitle(stringResource(R.string.devices_section_network))
-                if (state.scanning) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                if (state.scanning) LinearWavyProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
             }
             items(state.discovered, key = { "d-" + it.id }) { device ->
                 DeviceRow(device, onClick = {

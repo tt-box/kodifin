@@ -14,6 +14,7 @@
 
 Télécommande Android pour media centers et lecteurs réseau, **sans aucun traceur**.
 Cible Android 16 (API 36), compatible Android 8+.
+Interface Material 3 Expressive, avec thème clair, sombre ou aligné sur le système.
 
 Kodifin pilote avec une seule application les appareils d'une maison : Kodi, Jellyfin, Emby,
 Plex, les renderers UPnP/DLNA, Chromecast, AirPlay 1, Roku, Fire TV et Android TV. Il les
@@ -44,7 +45,10 @@ Le code a été écrit à partir des spécifications publiques de chaque protoco
 
 - Aucun SDK d'analyse, de publicité ni de rapport de plantage.
 - Le transport de télémétrie Google (`com.google.android.datatransport`), embarqué
-  par le SDK Cast, est **exclu** du build (`app/build.gradle.kts`).
+  par le SDK Cast, est **exclu** du build (`app/build.gradle.kts`). Des stubs no-op
+  (`feature/cast`) satisfont les références du SDK Cast sans aucun envoi ; des tests vérifient
+  à chaque mise à jour que le SDK Cast n'utilise rien d'absent des stubs et que ceux-ci ne
+  peuvent rien émettre.
 - `scripts/check-no-trackers.sh` fait échouer la CI si une bibliothèque de pistage
   apparaît dans le classpath release ou dans l'APK.
 - Seuls échanges hors du réseau local : plex.tv, uniquement si l'utilisateur lie un compte Plex.
@@ -81,7 +85,7 @@ Les modules `protocol/*` sont des bibliothèques Kotlin/JVM pures, testées sans
 
 ## Build
 
-Prérequis : JDK 17+ et SDK Android (plateforme 37 pour la compilation).
+Prérequis : JDK 17+ et SDK Android (plateforme 37.2 pour la compilation).
 
 ```bash
 ./gradlew test testDebugUnitTest lint assembleDebug
