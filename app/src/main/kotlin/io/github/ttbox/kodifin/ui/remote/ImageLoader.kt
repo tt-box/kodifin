@@ -73,7 +73,10 @@ class ImageLoader<T : Any>(
     private val cache = SizedLruCache<String, T>(maxCacheBytes) { decoder.sizeOf(it) }
     private val inFlight = HashMap<String, Request<T>>()
 
-    /** Images introuvables ou illisibles : pas de nouvelle requête pendant la session. */
+    /**
+     * Images introuvables ou illisibles : pas de nouvelle requête pendant la session. Un échec
+     * passager (pas encore connecté, réseau, délai) n'y entre pas : l'image sera redemandée.
+     */
     private val failed = HashSet<String>()
     private val lock = Any()
 
@@ -103,10 +106,13 @@ class ImageLoader<T : Any>(
     }
 
     private suspend fun fetchAndDecode(key: String, imageKey: String, width: Int): T? {
+        var definitive = false
         val image = try {
             withContext(io) {
-                val bytes = fetch(imageKey, width) ?: return@withContext null
-                decoder.decode(bytes, width)
+                val bytes = fetch(imageKey, width)
+                val decoded = bytes?.let { decoder.decode(it, width) }
+                definitive = decoded == null
+                decoded
             }
         } catch (e: CancellationException) {
             throw e
@@ -114,7 +120,7 @@ class ImageLoader<T : Any>(
             null
         }
         synchronized(lock) {
-            if (image == null) failed += key
+            if (image == null && definitive) failed += key
         }
         if (image != null) cache.put(key, image)
         return image

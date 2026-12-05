@@ -151,8 +151,8 @@ fun RemoteScreen(
     val actions = remember(vm) { RemoteActions(vm::press, vm::uiCommand, vm::seekTo, vm::seekBy, vm::setVolume) }
     val playbackActions = remember(vm) {
         PlaybackActions(
-            refresh = vm::refreshDetails, setAudioTrack = vm::setAudioTrack, nextAudioTrack = vm::nextAudioTrack,
-            setSubtitle = vm::setSubtitle, nextSubtitle = vm::nextSubtitle, slower = vm::slower, faster = vm::faster,
+            refresh = vm::refreshDetails, setAudioTrack = vm::setAudioTrack,
+            setSubtitle = vm::setSubtitle, slower = vm::slower, faster = vm::faster,
             subtitleDelay = vm::subtitleDelay, audioDelay = vm::audioDelay, setRepeat = vm::setRepeat,
             setShuffle = vm::setShuffle, previousChapter = vm::previousChapter, nextChapter = vm::nextChapter,
         )
@@ -218,7 +218,7 @@ fun RemoteScreen(
             CompositionLocalProvider(LocalImageLoader provides vm.images.takeIf { state.features.images }) {
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val layout = RemoteLayouts.forSize(maxWidth.value, maxHeight.value)
-                RemoteBackdrop(state.playback)
+                RemoteBackdrop(state.playback, state.connected)
                 when (layout) {
                     RemoteLayout.PHONE -> PhoneLayout(content)
                     RemoteLayout.TABLET_PORTRAIT -> TabletPortraitLayout(content)
