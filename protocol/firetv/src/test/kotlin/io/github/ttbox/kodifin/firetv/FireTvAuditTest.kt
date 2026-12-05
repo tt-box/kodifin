@@ -334,19 +334,91 @@ class DadbShellTest {
     fun `a connection opened while closing is closed at once`() = runBlocking {
         val connecting = CountDownLatch(1)
         val release = CountDownLatch(1)
-        val links = mutableListOf<FakeLink>()
+        val link = BlockingLink { ShellResult("", 0) }
+        // Connecteur qui ignore l'abandon (rien d'enregistré) : il aboutit après la fermeture.
         val shell = DadbShell("tv") {
             connecting.countDown()
             release.await(5, TimeUnit.SECONDS)
-            FakeLink { ShellResult("", 0) }.also { links += it }
+            link
         }
         val pending = async(Dispatchers.IO) { runCatching { shell.shell("echo") }.exceptionOrNull() }
         assertTrue(connecting.await(5, TimeUnit.SECONDS))
         shell.close()
-        release.countDown()
-        val e = withTimeout(5_000) { pending.await() }
+        // La commande est rendue sans attendre la fin de l'ouverture.
+        val e = withTimeout(2_000) { pending.await() }
         assertEquals(RemoteError.Interrupted("tv"), (e as RemoteException).reason)
-        assertTrue(links.single().closed)
+        release.countDown()
+        assertTrue("lien ouvert après la fermeture refermé", link.awaitClosed())
+    }
+
+    @Test
+    fun `close interrupts a connection still opening`() = runBlocking {
+        val connecting = CountDownLatch(1)
+        val socket = AbortableSocket()
+        val shell = DadbShell("tv") {
+            closeOnAbort(socket)
+            connecting.countDown()
+            socket.handshake()
+        }
+        val pending = async(Dispatchers.IO) { runCatching { shell.shell("echo") }.exceptionOrNull() }
+        assertTrue(connecting.await(5, TimeUnit.SECONDS))
+        shell.close()
+        val e = withTimeout(2_000) { pending.await() }
+        assertEquals(RemoteError.Interrupted("tv"), (e as RemoteException).reason)
+        assertTrue("socket de l'ouverture fermé", socket.closed)
+    }
+
+    @Test
+    fun `a cancelled caller interrupts the opening and the next command is not blocked`() = runBlocking {
+        val connecting = CountDownLatch(1)
+        val socket = AbortableSocket()
+        var opened = 0
+        val links = mutableListOf<FakeLink>()
+        val shell = DadbShell("tv") {
+            if (++opened == 1) {
+                closeOnAbort(socket)
+                connecting.countDown()
+                socket.handshake()
+            } else {
+                FakeLink { ShellResult("ok", 0) }.also { links += it }
+            }
+        }
+        val pending = async(Dispatchers.IO) { shell.shell("input keyevent 23") }
+        assertTrue(connecting.await(5, TimeUnit.SECONDS))
+        // Délai du widget écoulé pendant que l'utilisateur n'a pas encore accepté la clé.
+        withTimeout(2_000) { pending.cancelAndJoin() }
+        assertTrue("socket de l'ouverture abandonnée fermé", socket.awaitClosed())
+        assertEquals("ok", withTimeout(2_000) { shell.shell("echo") })
+        assertEquals(2, opened)
+        assertFalse(links.single().closed)
+    }
+
+    @Test
+    fun `an abandoned opening that ignores the abort neither blocks nor leaks`() = runBlocking {
+        val connecting = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val late = BlockingLink { ShellResult("tard", 0) }
+        var opened = 0
+        val shell = DadbShell("tv") {
+            if (++opened == 1) {
+                // Connecteur sourd à l'abandon (résolution DNS…) : bloqué jusqu'à libération.
+                connecting.countDown()
+                release.await(5, TimeUnit.SECONDS)
+                late
+            } else {
+                FakeLink { ShellResult("ok", 0) }
+            }
+        }
+        val pending = async(Dispatchers.IO) { shell.shell("echo") }
+        assertTrue(connecting.await(5, TimeUnit.SECONDS))
+        withTimeout(2_000) { pending.cancelAndJoin() }
+        // La commande suivante n'attend pas l'ouverture abandonnée, toujours bloquée.
+        assertEquals("ok", withTimeout(2_000) { shell.shell("echo") })
+        release.countDown()
+        // Ouverture aboutie trop tard : son lien est fermé, la connexion conservée reste la neuve.
+        assertTrue("lien de l'ouverture abandonnée fermé", late.awaitClosed())
+        assertEquals("ok", shell.shell("echo"))
+        assertEquals(2, opened)
     }
 
     private inline fun failure(block: () -> Unit): RemoteException {
@@ -360,9 +432,27 @@ class DadbShellTest {
     }
 }
 
+/** Socket d'une ouverture en cours : la poignée de main reste bloquée jusqu'à sa fermeture. */
+private class AbortableSocket : AutoCloseable {
+    private val closedLatch = CountDownLatch(1)
+
+    fun handshake(): Nothing {
+        closedLatch.await(5, TimeUnit.SECONDS)
+        throw SocketException("Socket closed")
+    }
+
+    override fun close() = closedLatch.countDown()
+
+    val closed: Boolean get() = closedLatch.count == 0L
+
+    fun awaitClosed(): Boolean = closedLatch.await(5, TimeUnit.SECONDS)
+}
+
 /** Lien dont la commande reste bloquée (réponse `null`) jusqu'à sa fermeture, comme un socket. */
 private class BlockingLink(private val behaviour: () -> ShellResult?) : AdbLink {
     private val closedLatch = CountDownLatch(1)
+
+    fun awaitClosed(): Boolean = closedLatch.await(5, TimeUnit.SECONDS)
     override fun shell(command: String): ShellResult {
         behaviour()?.let { return it }
         closedLatch.await(5, TimeUnit.SECONDS)

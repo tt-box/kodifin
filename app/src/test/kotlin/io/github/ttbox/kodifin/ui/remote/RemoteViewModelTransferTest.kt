@@ -24,6 +24,7 @@ import io.github.ttbox.kodifin.model.SupportsTransferIn
 import io.github.ttbox.kodifin.model.SupportsTransferOut
 import io.github.ttbox.kodifin.model.TransferableMedia
 import io.github.ttbox.kodifin.upnp.UpnpRendererController
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -76,9 +77,12 @@ class RemoteViewModelTransferTest {
         override val supportedKeys = setOf(RemoteKey.STOP)
         val log = mutableListOf<String>()
         var failPlay = false
+        /** Lecture qui ne démarre qu'une fois ce signal donné (transfert en cours). */
+        var playGate: CompletableDeferred<Unit>? = null
         val playback = MutableStateFlow(PlaybackState(title = "Film", durationMs = 0))
         override suspend fun send(key: RemoteKey) { log += "key:$key" }
         override suspend fun playUrl(url: String, title: String?) {
+            playGate?.await()
             if (failPlay) throw RemoteException(RemoteError.DeviceRefused("Format refusé"))
             log += "play:$url|$title"
             playback.value = PlaybackState(title = title, durationMs = 3_600_000)
@@ -129,11 +133,13 @@ class RemoteViewModelTransferTest {
         val created = mutableMapOf<String, Fake>()
         val share = Share()
         var hangOnDisconnect = false
+        var playGate: CompletableDeferred<Unit>? = null
         override suspend fun loadDevice(id: String) = listOf(source, tv, dlna, roku, jelly, homeOnly).firstOrNull { it.id == id }
         override suspend fun createController(device: Device): RemoteController {
             val m = if (device.id == from.id) media else null
             val c = if (device.kind == DeviceKind.JELLYFIN) Server(device, m) else Fake(device, m, seek = device.kind != DeviceKind.ROKU)
             c.hangOnDisconnect = hangOnDisconnect && device.id != from.id
+            if (device.id != from.id) c.playGate = playGate
             return c.also { created[device.id] = it }
         }
         val saved = mutableListOf<Device>()
@@ -278,6 +284,45 @@ class RemoteViewModelTransferTest {
         env.vm.transfer.consumeFollow()
         assertEquals(null, env.vm.state.value.transfer.followDeviceId)
         close(env)
+    }
+
+    @Test
+    fun `switching device during a transfer still stops the source, then releases it`() = runTest(dispatcher) {
+        val env = connected(film)
+        val gate = CompletableDeferred<Unit>()
+        env.deps.playGate = gate
+        val old = env.deps.created.getValue(source.id)
+        env.vm.transfer.open()
+        advanceUntilIdle()
+        env.vm.transfer.transferTo(tv.id, transcode = false, stopHere = true)
+        advanceUntilIdle()
+        // Transfert bloqué sur la destination, la télécommande se reconnecte (nouveau contrôleur).
+        env.vm.retry()
+        advanceUntilIdle()
+        assertTrue(env.vm.state.value.connected)
+        assertTrue(env.deps.created.getValue(source.id) !== old)
+        // Ancienne connexion gardée ouverte tant que le transfert l'utilise.
+        assertFalse("disconnect" in old.log)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        // L'arrêt atteint bien la source, puis sa connexion est fermée.
+        assertEquals(listOf("key:STOP", "disconnect"), old.log.filter { it == "key:STOP" || it == "disconnect" })
+        assertFalse("key:STOP" in env.deps.created.getValue(source.id).log)
+        close(env)
+    }
+
+    @Test
+    fun `a finished transfer does not close the source still driven`() = runTest(dispatcher) {
+        val env = connected(film)
+        env.vm.transfer.open()
+        advanceUntilIdle()
+        env.vm.transfer.transferTo(tv.id, transcode = false, stopHere = true)
+        advanceUntilIdle()
+        val src = env.deps.created.getValue(source.id)
+        assertTrue("key:STOP" in src.log)
+        assertFalse("disconnect" in src.log)
+        close(env)
+        assertTrue("disconnect" in src.log)
     }
 
     @Test

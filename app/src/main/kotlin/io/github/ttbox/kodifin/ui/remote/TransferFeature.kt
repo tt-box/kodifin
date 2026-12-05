@@ -161,8 +161,12 @@ class TransferFeature internal constructor(
         val sessionTarget = listed?.takeIf { it.session != null }
         // Lu sur le thread principal : le contrôleur est remplacé par la connexion, sur ce thread.
         val source = session.controller
+        // Source retenue jusqu'à la fin du transfert : si la télécommande passe entre-temps à un
+        // autre appareil, sa connexion reste ouverte pour que l'arrêt (stopHere) l'atteigne
+        // vraiment, puis elle est fermée (voir RemoteSession.retain).
+        source?.let(session::retain)
         session.update { it.copy(transfer = it.transfer.copy(busy = true)) }
-        session.scope.launch {
+        val job = session.scope.launch {
             try {
                 val outcome = withContext(session.io) {
                     val result = if (sessionTarget?.session != null) {
@@ -225,6 +229,8 @@ class TransferFeature internal constructor(
                 session.message(session.errorMessage(e))
             }
         }
+        // Toujours appelé, même pour un transfert annulé avant d'avoir démarré : pas de fuite.
+        if (source != null) job.invokeOnCompletion { session.releaseRetained(source) }
     }
 
     /**

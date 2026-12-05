@@ -34,7 +34,8 @@ class RemoteSessionTest {
     private class Env(scope: TestScope, dispatcher: TestDispatcher) {
         var current: RemoteController? = Ctrl("ancien")
         val messages = Channel<UiText>(Channel.UNLIMITED)
-        val session = RemoteSession(MutableStateFlow(RemoteUiState(connected = true)), messages, scope, dispatcher) { current }
+        val closed = mutableListOf<RemoteController>()
+        val session = RemoteSession(MutableStateFlow(RemoteUiState(connected = true)), messages, scope, dispatcher, { closed += it }) { current }
     }
 
     @Test
@@ -53,5 +54,41 @@ class RemoteSessionTest {
         env.current = Ctrl("nouveau")
         advanceUntilIdle()
         assertNull(env.messages.tryReceive().getOrNull())
+    }
+
+    @Test
+    fun `a released controller that is not retained is closed at once`() = runTest {
+        val env = Env(this, StandardTestDispatcher(testScheduler))
+        val c = env.current!!
+        env.session.release(c)
+        assertEquals(listOf(c), env.closed)
+    }
+
+    @Test
+    fun `a retained controller is closed only when its last use ends`() = runTest {
+        val env = Env(this, StandardTestDispatcher(testScheduler))
+        val c = env.current!!
+        env.session.retain(c)
+        env.session.retain(c)
+        env.session.release(c)
+        assertEquals(emptyList<RemoteController>(), env.closed)
+        env.session.releaseRetained(c)
+        assertEquals(emptyList<RemoteController>(), env.closed)
+        env.session.releaseRetained(c)
+        assertEquals(listOf(c), env.closed)
+        // Usage terminé en double : sans effet, pas de seconde fermeture.
+        env.session.releaseRetained(c)
+        assertEquals(listOf(c), env.closed)
+    }
+
+    @Test
+    fun `a use ending without release leaves the controller open`() = runTest {
+        val env = Env(this, StandardTestDispatcher(testScheduler))
+        val c = env.current!!
+        env.session.retain(c)
+        env.session.releaseRetained(c)
+        assertEquals(emptyList<RemoteController>(), env.closed)
+        env.session.release(c)
+        assertEquals(listOf(c), env.closed)
     }
 }

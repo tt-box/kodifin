@@ -33,8 +33,16 @@ internal object AdbTlsConnection {
     const val STLS_VERSION = 0x01000000
     private const val MAX_PAYLOAD = 1024 * 1024
 
-    fun open(host: String, port: Int, identity: AdbIdentity, connectTimeoutMs: Int, socketTimeoutMs: Int): Dadb {
-        val socket = AdbTls.connect(host, port, connectTimeoutMs, socketTimeoutMs)
+    /** [onSocket] reçoit le socket avant sa connexion : le fermer d'un autre fil interrompt l'ouverture. */
+    fun open(
+        host: String,
+        port: Int,
+        identity: AdbIdentity,
+        connectTimeoutMs: Int,
+        socketTimeoutMs: Int,
+        onSocket: (Socket) -> Unit = {},
+    ): Dadb {
+        val socket = AdbTls.connect(host, port, connectTimeoutMs, socketTimeoutMs, onSocket)
         try {
             startTls(socket.getInputStream(), socket.getOutputStream())
             val ssl = AdbTls.handshake(socket, host, port, identity, socketTimeoutMs)
@@ -116,6 +124,8 @@ internal object AdbTlsConnection {
  *   d'accepter la clé sur le téléviseur à la première connexion ;
  * - une fois connecté, le délai [readTimeoutMs], court, borne chaque commande : une connexion
  *   morte (téléviseur en veille) est détectée vite au lieu de bloquer le verrou 30 s par commande.
+ *
+ * [onSocket] reçoit le socket avant sa connexion, pour qu'une ouverture abandonnée puisse le fermer.
  */
 internal object AdbClassicConnection {
     fun open(
@@ -125,9 +135,12 @@ internal object AdbClassicConnection {
         connectTimeoutMs: Int,
         handshakeTimeoutMs: Int,
         readTimeoutMs: Int,
+        onSocket: (Socket) -> Unit = {},
     ): Dadb {
         val socket = Socket()
         try {
+            // Enregistré avant la connexion : le fermer d'un autre fil débloque connexion et poignée de main.
+            onSocket(socket)
             socket.soTimeout = handshakeTimeoutMs
             socket.connect(InetSocketAddress(host, port), connectTimeoutMs)
             val connection = DadbBridge.connect(socket, keyPair)
