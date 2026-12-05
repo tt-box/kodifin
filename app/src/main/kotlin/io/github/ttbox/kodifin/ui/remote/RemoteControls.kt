@@ -226,11 +226,6 @@ fun NavigationCluster(
         val diameter = min(min(maxWidth, maxHeight - (sideRow + gap) * 2), maxDiameter).coerceAtLeast(168.dp)
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(gap)) {
             Row(Modifier.width(diameter), horizontalArrangement = Arrangement.SpaceBetween) {
-                KeyButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.remote_back), RemoteKey.BACK, keys, actions.press)
-                KeyButton(Icons.Filled.Home, stringResource(R.string.remote_key_home), RemoteKey.HOME, keys, actions.press)
-            }
-            DPad(diameter, keys, actions.press)
-            Row(Modifier.width(diameter), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 // Menu contextuel : touche MENU, sinon la commande d'interface équivalente.
                 val contextMenu = stringResource(R.string.remote_key_context_menu)
                 if (RemoteKey.MENU !in keys && UiCommand.CONTEXT_MENU in uiCommands) {
@@ -238,6 +233,11 @@ fun NavigationCluster(
                 } else {
                     KeyButton(Icons.Filled.Menu, contextMenu, RemoteKey.MENU, keys, actions.press)
                 }
+                KeyButton(Icons.Filled.Home, stringResource(R.string.remote_key_home), RemoteKey.HOME, keys, actions.press)
+            }
+            DPad(diameter, keys, actions.press)
+            Row(Modifier.width(diameter), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                KeyButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.remote_back), RemoteKey.BACK, keys, actions.press)
                 if (UiCommand.OSD in uiCommands) {
                     RemoteIconButton(Icons.Filled.Tune, stringResource(R.string.remote_key_osd), { actions.uiCommand(UiCommand.OSD) })
                 }

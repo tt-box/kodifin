@@ -128,6 +128,9 @@ fun RemoteScreen(
     // Touches de volume du téléphone : elles pilotent l'appareil tant que la télécommande a le focus.
     val keyFocus = remember { FocusRequester() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { runCatching { keyFocus.requestFocus() } }
+    // Retour depuis l'arrière-plan : reconnexion ou reprise du suivi de lecture (état actuel).
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.onForeground() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.onBackground() }
     var volumeKeyHandled by remember { mutableStateOf(false) }
 
     Scaffold(

@@ -188,6 +188,10 @@ class RemoteViewModel(
     private val searchDebounceMs: Long = SEARCH_DEBOUNCE_MS,
     /** Décodage des images (remplaçable dans les tests JVM). */
     imageDecoder: ImageDecoder<ImageBitmap> = BitmapImageDecoder,
+    /** Absence (ms) au-delà de laquelle le retour au premier plan refait une connexion complète. */
+    private val reconnectAfterBackgroundMs: Long = RECONNECT_AFTER_BACKGROUND_MS,
+    /** Horloge murale (ms), remplaçable dans les tests : mesure la durée passée en arrière-plan. */
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(RemoteUiState())
@@ -202,6 +206,15 @@ class RemoteViewModel(
     private var connectJob: Job? = null
     private var playbackJob: Job? = null
     private var cleared = false
+
+    /** Instant du passage en arrière-plan (null : écran visible). */
+    private var backgroundSince: Long? = null
+
+    /** Dernière déconnexion passagère (perte de liaison, réseau) : reconnexion au retour au premier plan. */
+    private var reconnectOnForeground = false
+
+    /** Suivi relancé au retour au premier plan : la première perte de liaison reconnecte aussitôt. */
+    private var resumedObservation = false
 
     /** Volets affichés à l'écran : seuls ceux-ci sont chargés (pas d'interrogation en tâche de fond). */
     private var visiblePanels: Set<RemotePanel> = emptySet()
@@ -284,7 +297,49 @@ class RemoteViewModel(
         _state.update { it.copy(connecting = false, connected = false, connectAttempt = 0, connectAttempts = 0) }
     }
 
+    /**
+     * Écran passé en arrière-plan : le suivi de lecture s'arrête (pas d'échecs comptés pendant que
+     * le système coupe le réseau de l'appli, ni de batterie consommée). La connexion est gardée.
+     */
+    fun onBackground() {
+        if (cleared || backgroundSince != null) return
+        backgroundSince = clock()
+        playbackJob?.cancel()
+        playbackJob = null
+    }
+
+    /**
+     * Retour au premier plan : après une longue absence (liaison probablement coupée par le
+     * système), reconnexion complète ; sinon le suivi reprend et relit l'état actuel. Une
+     * déconnexion passagère survenue avant (perte de liaison, réseau non autorisé) est retentée.
+     */
+    fun onForeground() {
+        val since = backgroundSince ?: return
+        backgroundSince = null
+        if (cleared || connectJob?.isActive == true) return
+        val c = controller
+        when {
+            c == null || !_state.value.connected -> if (reconnectOnForeground) connect()
+            clock() - since >= reconnectAfterBackgroundMs -> connect()
+            else -> resume(c)
+        }
+    }
+
+    /** Reprise sans reconnexion : suivi relancé, état et volets visibles relus. */
+    private fun resume(c: RemoteController) {
+        refreshAbilities(c)
+        refreshFullscreen(force = true)
+        refreshTargets()
+        visiblePanels.forEach(::refreshPanel)
+        if (Capability.NOW_PLAYING in c.capabilities && playbackJob?.isActive != true) {
+            resumedObservation = true
+            playbackJob = observePlayback(c)
+        }
+    }
+
     private fun connect(afterWake: Boolean = false) {
+        reconnectOnForeground = false
+        resumedObservation = false
         connectJob = viewModelScope.launch {
             // Une seule connexion à la fois : on libère la précédente et sa boucle d'observation.
             playbackJob?.cancel()
@@ -326,6 +381,8 @@ class RemoteViewModel(
                 when (val check = NetworkGuard.check(DeviceOptions.networkPolicy(device), deps.network)) {
                     is NetworkCheck.Blocked -> {
                         _state.update { it.copy(connecting = false, networkBlocked = check.message) }
+                        // Le téléphone peut avoir rejoint un réseau autorisé à son retour.
+                        reconnectOnForeground = true
                         _messages.trySend(check.message)
                         return@launch
                     }
@@ -362,7 +419,8 @@ class RemoteViewModel(
                 refreshFullscreen(force = true)
                 persistCredentials(device, c)
                 consumeSharedUrl()?.let(::playUrl)
-                if (Capability.NOW_PLAYING in c.capabilities) playbackJob = observePlayback(c)
+                // En arrière-plan, le suivi démarrera au retour au premier plan (onForeground).
+                if (Capability.NOW_PLAYING in c.capabilities && backgroundSince == null) playbackJob = observePlayback(c)
                 loadPowerActions(c)
                 refreshTargets()
                 visiblePanels.forEach(::refreshPanel)
@@ -375,6 +433,7 @@ class RemoteViewModel(
                     if (controller === c) controller = null
                     release(c)
                 }
+                reconnectOnForeground = !isDefinitiveConnectError(e)
                 _state.update {
                     it.copy(
                         connecting = false, connected = false, connectAttempt = 0, connectAttempts = 0,
@@ -449,6 +508,7 @@ class RemoteViewModel(
                     c.playbackState().collect { s ->
                         withContext(main) {
                             failures = 0
+                            resumedObservation = false
                             _state.update { it.copy(playback = s) }
                             refreshAbilities(c)
                             onTitle(s.title)
@@ -463,6 +523,13 @@ class RemoteViewModel(
                 // les pertes de liaison (et les refus définitifs) comptent ; une erreur d'état
                 // (rien en lecture, client Jellyfin fermé…) prouve que l'appareil répond.
                 when {
+                    // Liaison morte pendant l'arrière-plan : reconnexion complète sans attendre.
+                    countsAsLostConnection(e) && resumedObservation && c === controller -> {
+                        resumedObservation = false
+                        playbackJob = null
+                        connect()
+                        return@launch
+                    }
                     countsAsLostConnection(e) -> if (++failures >= PLAYBACK_MAX_FAILURES) {
                         connectionLost(c, e)
                         return@launch
@@ -479,6 +546,7 @@ class RemoteViewModel(
         if (c !== controller) return
         controller = null
         playbackJob = null
+        reconnectOnForeground = !isDefinitiveConnectError(e)
         release(c)
         _state.update {
             it.copy(
@@ -785,6 +853,9 @@ class RemoteViewModel(
         // Réveil : jusqu'à 12 tentatives espacées de 5 s (environ une minute de démarrage).
         const val WAKE_ATTEMPTS = 12
         const val WAKE_RETRY_DELAY_MS = 5_000L
+
+        /** Au-delà d'une minute en arrière-plan, la liaison (WebSocket, session) est refaite. */
+        const val RECONNECT_AFTER_BACKGROUND_MS = 60_000L
     }
 }
 
