@@ -1,6 +1,7 @@
 package io.github.ttbox.kodifin.ui.remote
 
 import io.github.ttbox.kodifin.R
+import io.github.ttbox.kodifin.controller.ControllerFactory
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.model.SupportsTargets
@@ -131,6 +132,11 @@ class TransferFeature internal constructor(
      * Reprend le média sur [targetId] (à la même position), puis l'arrête ici si [stopHere].
      * La connexion à la cible est refermée ensuite, sauf pour un Chromecast : fermer sa session
      * pourrait interrompre la lecture qui vient d'y démarrer.
+     *
+     * Lecture arrêtée ici ([stopHere]) : la télécommande suit le transfert. Autre lecteur du même
+     * serveur : il devient la cible pilotée ; autre appareil : [TransferState.followDeviceId]
+     * demande d'ouvrir sa télécommande (un lecteur trouvé sur le réseau est alors enregistré,
+     * s'il ne demande aucun réglage).
      */
     fun transferTo(targetId: String, transcode: Boolean, stopHere: Boolean) {
         val media = session.value.transfer.media ?: return
@@ -139,37 +145,52 @@ class TransferFeature internal constructor(
         session.update { it.copy(transfer = it.transfer.copy(busy = true)) }
         session.scope.launch {
             try {
-                val name = withContext(session.io) {
+                val outcome = withContext(session.io) {
                     val source = session.controller
-                    val targetName = if (sessionTarget?.session != null) {
+                    val result = if (sessionTarget?.session != null) {
                         // Autre client du même serveur : relancé par le serveur source lui-même.
                         val server = source as? SupportsTransferIn ?: throw AppException(RemoteSession.NOT_SUPPORTED)
                         server.resume(media, sessionTarget.session.id)
-                        sessionTarget.name
+                        Outcome(sessionTarget.name, follow = null)
                     } else {
                         // Appareil enregistré (relu : secrets à jour), sinon lecteur trouvé sur le réseau.
-                        val device = deps.loadDevice(targetId) ?: listed?.device ?: return@withContext null
+                        val saved = deps.loadDevice(targetId)
+                        val device = saved ?: listed?.device ?: return@withContext null
                         val target = deps.createController(device)
                         try {
                             transferPlayback(media, target, transcode)
                         } finally {
                             if (device.kind != DeviceKind.CHROMECAST) runCatching { target.disconnect() }
                         }
-                        device.name
+                        val follow = when {
+                            !stopHere -> null
+                            saved != null -> device.id
+                            ControllerFactory.needsSetup(device) -> null
+                            else -> runCatching { deps.saveDevice(device) }.map { device.id }.getOrNull()
+                        }
+                        Outcome(device.name, follow)
                     }
                     if (stopHere && source != null && RemoteKey.STOP in source.supportedKeys) {
                         runCatching { source.send(RemoteKey.STOP) }
                     }
-                    targetName
+                    if (stopHere && sessionTarget?.session != null && source is SupportsTargets) {
+                        // La télécommande pilote désormais le lecteur qui a repris la lecture.
+                        runCatching {
+                            source.selectTarget(sessionTarget.session.id)
+                            val targets = source.targets()
+                            session.update { it.copy(targets = TargetsState(targets, source.currentTargetId)) }
+                        }
+                    }
+                    result
                 }
-                if (name == null) {
+                if (outcome == null) {
                     session.update { it.copy(transfer = it.transfer.copy(busy = false)) }
                     session.message(UiText.Res(R.string.remote_device_not_found))
                     return@launch
                 }
                 scanJob?.cancel()
-                session.update { it.copy(transfer = TransferState()) }
-                session.message(UiText.Res(R.string.remote_transfer_done, name))
+                session.update { it.copy(transfer = TransferState(followDeviceId = outcome.follow)) }
+                session.message(UiText.Res(R.string.remote_transfer_done, outcome.name))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -178,6 +199,12 @@ class TransferFeature internal constructor(
             }
         }
     }
+
+    /** Télécommande de la destination ouverte (ou abandonnée) : la demande est consommée. */
+    fun consumeFollow() = session.update { it.copy(transfer = it.transfer.copy(followDeviceId = null)) }
+
+    /** Destination atteinte : nom affiché et appareil dont ouvrir la télécommande. */
+    private data class Outcome(val name: String, val follow: String?)
 
     companion object {
         /** Durée d'une recherche de lecteurs sur le réseau. */
