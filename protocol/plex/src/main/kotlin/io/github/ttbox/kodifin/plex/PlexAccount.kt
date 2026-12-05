@@ -54,7 +54,8 @@ data class PlexHomeUser(
     val admin: Boolean = false,
     val restricted: Boolean = false,
 ) {
-    val displayName: String get() = title.ifBlank { username }.ifBlank { "Utilisateur $id" }
+    /** Nom affichable (titre, sinon identifiant de connexion) ; `null` si Plex n'en donne aucun : l'interface nomme alors le profil d'après [id]. */
+    val displayName: String? get() = title.ifBlank { username }.takeIf { it.isNotBlank() }
 }
 
 @Serializable

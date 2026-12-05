@@ -47,6 +47,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    // Contrat des capacités (assertHonorsCapabilities) partagé avec les protocoles et l'application.
+    testImplementation(testFixtures(project(":core:model")))
     // Lecture du bytecode du SDK Cast et des stubs datatransport (tests de garde uniquement).
     testImplementation(libs.asm)
 }

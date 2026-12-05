@@ -138,6 +138,7 @@
     <string name="remote_tracks_none">Aucune piste annoncée</string>
     <string name="remote_track_number">Piste %1$d</string>
     <string name="remote_queue_item_number">Élément %1$d</string>
+    <string name="remote_season_number">Saison %1$d</string>
     <string name="remote_audio_next">Piste audio suivante</string>
     <string name="remote_subtitles_next">Sous-titres suivants</string>
     <string name="remote_subtitles_off">Désactivés</string>

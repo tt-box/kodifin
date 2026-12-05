@@ -825,7 +825,7 @@ class RemoteViewModel(
     fun enqueue(entry: MediaEntry, next: Boolean = false) = runOn<SupportsLibrary>(
         after = {
             _messages.trySend(
-                UiText.Res(if (next) R.string.remote_enqueued_next else R.string.remote_enqueued, entry.title),
+                UiText.Res(if (next) R.string.remote_enqueued_next else R.string.remote_enqueued, entry.titleText()),
             )
             if (RemotePanel.QUEUE in visiblePanels) queue.refresh()
         },

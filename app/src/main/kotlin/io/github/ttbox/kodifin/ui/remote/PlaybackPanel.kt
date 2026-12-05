@@ -101,11 +101,11 @@ fun PlaybackDetails(
             }
         }
         if (features.tracks) {
-            val audio = details?.audioTracks?.firstOrNull { it.id == details.currentAudio }?.displayText()?.asString()
+            val audio = details?.audioTracks?.trackText(details.currentAudio)?.asString()
             Section(stringResource(R.string.remote_audio), summary = audio ?: "—") {
                 TrackChips(details?.audioTracks.orEmpty(), details?.currentAudio, offLabel = null, onSelect = { it?.let(actions.setAudioTrack) })            }
             val subtitlesOff = stringResource(R.string.remote_subtitles_off)
-            val subtitle = details?.currentSubtitle?.let { id -> details.subtitles.firstOrNull { it.id == id }?.displayText()?.asString() } ?: subtitlesOff
+            val subtitle = details?.currentSubtitle?.let { id -> details.subtitles.trackText(id)?.asString() } ?: subtitlesOff
             Section(stringResource(R.string.remote_subtitles), summary = subtitle) {
                 TrackChips(details?.subtitles.orEmpty(), details?.currentSubtitle, offLabel = subtitlesOff, onSelect = actions.setSubtitle)            }
         }
@@ -209,12 +209,20 @@ private fun TextAction(label: String, onClick: () -> Unit, enabled: Boolean = tr
 
 /**
  * Libellé d'une piste : nom et langue, ou « Piste N » traduit quand l'appareil n'annonce ni
- * l'un ni l'autre (libellé vide). Partagé par les puces et le résumé de la piste courante.
+ * l'un ni l'autre (libellé vide). [number] : rang de la piste dans sa liste (à partir de 1),
+ * l'identifiant propre au protocole n'ayant pas de sens pour l'utilisateur (Kodi part de 0).
+ * Partagé par les puces et le résumé de la piste courante.
  */
-internal fun MediaTrack.displayText(): UiText {
+internal fun MediaTrack.displayText(number: Int): UiText {
     val text = listOfNotNull(label.takeIf { it.isNotBlank() }, language?.takeIf { it.isNotBlank() })
         .distinct().joinToString(" · ")
-    return if (text.isEmpty()) UiText.Res(R.string.remote_track_number, id) else UiText.Raw(text)
+    return if (text.isEmpty()) UiText.Res(R.string.remote_track_number, number) else UiText.Raw(text)
+}
+
+/** Libellé de la piste [id] de la liste, ou `null` si elle n'y figure pas. */
+internal fun List<MediaTrack>.trackText(id: Int?): UiText? {
+    val index = indexOfFirst { it.id == id }
+    return if (index < 0) null else this[index].displayText(index + 1)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -224,8 +232,8 @@ private fun TrackChips(tracks: List<MediaTrack>, current: Int?, offLabel: String
         if (offLabel != null) {
             FilterChip(selected = current == null, onClick = { onSelect(null) }, label = { Text(offLabel) }, modifier = Modifier.heightIn(min = 48.dp))
         }
-        tracks.forEach { track ->
-            val label = track.displayText().asString()
+        tracks.forEachIndexed { index, track ->
+            val label = track.displayText(index + 1).asString()
             FilterChip(
                 selected = current == track.id,
                 onClick = { onSelect(track.id) },

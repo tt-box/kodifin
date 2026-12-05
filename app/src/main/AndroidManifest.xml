@@ -17,7 +17,8 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <!--
-      Caméra : scan d'un QR code d'import d'appareils (scanner ZXing embarqué, hors ligne).
+      Caméra : scan d'un QR code d'import d'appareils (CameraX et
+      décodage ZXing sur l'appareil, hors ligne, aucune image conservée).
       Demandée à l'exécution, uniquement au moment du scan. Facultative : l'application reste
       installable sur les appareils sans caméra (TV, boîtiers), où le scan est masqué.
     -->

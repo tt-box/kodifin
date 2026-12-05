@@ -3,7 +3,9 @@ package io.github.ttbox.kodifin.text
 import androidx.annotation.StringRes
 import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.model.MediaKind
+import io.github.ttbox.kodifin.model.MediaSection
 import io.github.ttbox.kodifin.model.PowerAction
+import io.github.ttbox.kodifin.model.StandardSection
 import io.github.ttbox.kodifin.model.UiCommand
 
 /*
@@ -63,4 +65,23 @@ val MediaKind.labelRes: Int
         MediaKind.CHANNEL -> R.string.media_kind_channel
         MediaKind.FOLDER -> R.string.media_kind_folder
         MediaKind.OTHER -> R.string.media_kind_other
+    }
+
+@get:StringRes
+val StandardSection.labelRes: Int
+    get() = when (this) {
+        StandardSection.MOVIES -> R.string.section_movies
+        StandardSection.TV_SHOWS -> R.string.section_tv_shows
+        StandardSection.MUSIC_ARTISTS -> R.string.section_music_artists
+        StandardSection.MUSIC_ALBUMS -> R.string.section_music_albums
+        StandardSection.TV_CHANNELS -> R.string.section_tv_channels
+        StandardSection.FAVOURITES -> R.string.section_favourites
+        StandardSection.VIDEO_ADDONS -> R.string.section_video_addons
+    }
+
+/** Nom d'une rubrique : celui du serveur, sinon le libellé traduit de son rôle ([MediaSection.standard]). */
+val MediaSection.text: UiText
+    get() {
+        val standard = standard
+        return if (title.isBlank() && standard != null) UiText.Res(standard.labelRes) else UiText.Raw(title)
     }

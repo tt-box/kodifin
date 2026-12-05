@@ -9,7 +9,9 @@ import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,25 +40,30 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.journeyapps.barcodescanner.ScanContract
-import com.journeyapps.barcodescanner.ScanOptions
 import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.container
 import io.github.ttbox.kodifin.ui.text.asString
@@ -79,7 +86,6 @@ fun TransferScreen(deviceId: String? = null, onBack: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val resolver = context.contentResolver
-    val scanPrompt = stringResource(R.string.transfer_scan_prompt)
     // Nom proposé pour le fichier d'export (Storage Access Framework), dans la langue de l'utilisateur.
     val exportFileName = stringResource(R.string.transfer_export_file_name)
 
@@ -101,12 +107,24 @@ fun TransferScreen(deviceId: String? = null, onBack: () -> Unit) {
             }
         }
     }
-    val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
-        result.contents?.let(vm::importText)
-    }
+    // Scanner CameraX ouvert par-dessus l'écran (conservé à la rotation).
+    var scanning by rememberSaveable { mutableStateOf(false) }
     // CAMERA n'est demandée qu'ici, au moment du scan.
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) scan.launch(scanOptions(scanPrompt)) else toast(context, resources.getString(R.string.transfer_camera_denied))
+        if (granted) scanning = true else toast(context, resources.getString(R.string.transfer_camera_denied))
+    }
+    if (scanning) {
+        QrScanDialog(
+            onResult = { text ->
+                scanning = false
+                vm.importText(text)
+            },
+            onError = {
+                scanning = false
+                toast(context, resources.getString(R.string.transfer_camera_unavailable))
+            },
+            onDismiss = { scanning = false },
+        )
     }
     val hasCamera = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
 
@@ -181,7 +199,7 @@ fun TransferScreen(deviceId: String? = null, onBack: () -> Unit) {
                 OutlinedButton(
                     onClick = {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                            scan.launch(scanOptions(scanPrompt))
+                            scanning = true
                         } else {
                             cameraPermission.launch(Manifest.permission.CAMERA)
                         }
@@ -233,11 +251,22 @@ private fun DeviceChoice(label: String, selected: Boolean, onClick: () -> Unit) 
     }
 }
 
-/** Scanner ZXing embarqué : QR code seulement, sans bip, entièrement hors ligne. */
-private fun scanOptions(prompt: String): ScanOptions = ScanOptions()
-    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-    .setPrompt(prompt)
-    .setBeepEnabled(false)
+/** Scanner plein écran : aperçu de la caméra, consigne et bouton d'annulation. QR code seulement, hors ligne. */
+@Composable
+private fun QrScanDialog(onResult: (String) -> Unit, onError: () -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            QrCameraScanner(onResult = onResult, onError = onError, modifier = Modifier.fillMaxSize())
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.6f)).padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(stringResource(R.string.transfer_scan_prompt), color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.transfer_scan_cancel), color = Color.White) }
+            }
+        }
+    }
+}
 
 private fun clipboardText(context: Context): String? {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return null

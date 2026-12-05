@@ -13,6 +13,7 @@ import io.github.ttbox.kodifin.ui.plex.PlexLinkDependencies
 import io.github.ttbox.kodifin.ui.plex.PlexLinkState
 import io.github.ttbox.kodifin.ui.plex.PlexLinkViewModel
 import io.github.ttbox.kodifin.ui.plex.PlexPinRequest
+import io.github.ttbox.kodifin.ui.plex.nameText
 import io.github.ttbox.kodifin.text.UiText
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -196,6 +197,13 @@ class PlexLinkViewModelTest {
     private val child = PlexHomeUser(2, "u-enfant", "Enfant", restricted = true)
     private val locked = PlexHomeUser(3, "u-verrou", "Verrou", isProtected = true)
 
+    @Test
+    fun `unnamed home user is numbered by the app`() {
+        assertEquals(UiText.Raw("Verrou"), locked.nameText())
+        assertEquals(UiText.Raw("papa"), PlexHomeUser(4, "u4", username = "papa").nameText())
+        assertEquals(UiText.Res(R.string.plex_user_number, 12L), PlexHomeUser(12, "u12").nameText())
+    }
+
     /** Lie le compte (jeton « tok ») et attend l'écran de choix. */
     private fun kotlinx.coroutines.test.TestScope.linkedHome(deps: Deps): PlexLinkViewModel {
         deps.answer = { "tok" }
@@ -253,7 +261,7 @@ class PlexLinkViewModelTest {
             vm.chooseUser(locked, bad)
             advanceUntilIdle()
             assertEquals(
-                PlexLinkState.ChoosingUser(listOf(parent, child, locked), error = UiText.Res(R.string.plex_pin_required_for, "Verrou")),
+                PlexLinkState.ChoosingUser(listOf(parent, child, locked), error = UiText.Res(R.string.plex_pin_required_for, UiText.Raw("Verrou"))),
                 vm.state.value,
             )
         }

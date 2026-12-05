@@ -9,7 +9,11 @@ package io.github.ttbox.kodifin.model
 /** Chapitre du média en cours : début (ms depuis le début du média) et nom éventuel. */
 data class Chapter(val startMs: Long, val name: String? = null)
 
-/** Piste audio ou de sous-titres du média en cours. [id] : identifiant propre au protocole. */
+/**
+ * Piste audio ou de sous-titres du média en cours. [id] : identifiant propre au protocole.
+ * [label] : nom annoncé par l'appareil, vide s'il n'en annonce aucun (l'interface affiche alors
+ * un libellé traduit) ; jamais de texte rédigé par le protocole.
+ */
 data class MediaTrack(val id: Int, val label: String, val language: String? = null)
 
 enum class RepeatMode { OFF, ONE, ALL }
@@ -167,6 +171,10 @@ data class MediaEntry(
     val watched: Boolean? = null,
     /** Résumé (épisode, film), si le serveur le fournit dans la liste. */
     val overview: String? = null,
+    /** Durée (ms), si le serveur la publie ; l'interface la formate. */
+    val durationMs: Long? = null,
+    /** Numéro de piste d'un titre musical dans son album, si connu. */
+    val trackNumber: Int? = null,
 )
 
 /** Série du média en cours : ses saisons (navigables via [SupportsLibrary.browse]) et la position courante. */
@@ -251,8 +259,15 @@ interface DeclaresAvailability {
     fun isAvailable(feature: ControlFeature): Boolean
 }
 
-/** Rubrique racine de la bibliothèque (films, séries, musique, chaînes TV, favoris, add-ons…). */
-data class MediaSection(val id: String, val title: String)
+/** Rubriques racines fixes, nommées par l'application (Kodi) plutôt que par le serveur. */
+enum class StandardSection { MOVIES, TV_SHOWS, MUSIC_ARTISTS, MUSIC_ALBUMS, TV_CHANNELS, FAVOURITES, VIDEO_ADDONS }
+
+/**
+ * Rubrique racine de la bibliothèque (films, séries, musique, chaînes TV, favoris, add-ons…).
+ * [title] : nom donné par le serveur (Jellyfin, Plex) ; vide quand [standard] la désigne, et
+ * l'interface affiche alors son libellé traduit.
+ */
+data class MediaSection(val id: String, val title: String = "", val standard: StandardSection? = null)
 
 /** Parcours de la bibliothèque et lancement d'un élément. */
 interface SupportsLibrary {

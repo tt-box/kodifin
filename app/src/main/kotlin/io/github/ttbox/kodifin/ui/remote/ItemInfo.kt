@@ -175,7 +175,7 @@ fun ItemInfoSheet(
             if (info != null) {
                 ItemInfoContent(info)
             } else if (!state.loading) {
-                Text(entry.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(entry.titleText().asString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 Text(entry.overview ?: stringResource(R.string.remote_info_none), style = MaterialTheme.typography.bodyMedium)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

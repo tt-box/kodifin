@@ -68,6 +68,7 @@ import androidx.compose.ui.res.stringResource
 import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.ui.text.asString
 import io.github.ttbox.kodifin.text.text
+import io.github.ttbox.kodifin.text.UiText
 
 // --- Logique pure (testée sur JVM) ------------------------------------------------------------
 
@@ -103,11 +104,37 @@ fun groupByKind(entries: List<MediaEntry>): List<Pair<MediaKind?, List<MediaEntr
     return order.map { it to groups.getValue(it) }
 }
 
-/** Ligne de détail d'une affiche : année puis sous-titre, ou le code d'épisode. */
-fun MediaEntry.posterCaption(): String? =
-    listOfNotNull(episodeLabel(), year?.toString(), subtitle?.takeIf { it.isNotBlank() })
-        .joinToString(" · ")
-        .ifEmpty { null }
+/** Titre d'un élément : celui du serveur, sinon « Saison N » traduit pour une saison sans nom. */
+fun MediaEntry.titleText(): UiText {
+    val season = season
+    return if (title.isBlank() && kind == MediaKind.SEASON && season != null) {
+        UiText.Res(R.string.remote_season_number, season)
+    } else {
+        UiText.Raw(title)
+    }
+}
+
+/** Repères formatés par l'application (numéro de piste, durée) : les protocoles ne publient que les valeurs. */
+private fun MediaEntry.formattedFacts(): List<UiText> = listOfNotNull(
+    trackNumber?.let { UiText.Res(R.string.remote_track_number, it) },
+    durationMs?.let(::durationLabel),
+)
+
+private fun rawFacts(vararg values: String?): List<UiText> =
+    values.filterNotNull().filter { it.isNotBlank() }.distinct().map(UiText::Raw)
+
+/** Ligne de détail d'une affiche : code d'épisode, année, sous-titre, piste, durée (sans doublon). */
+fun MediaEntry.posterCaption(): List<UiText> = rawFacts(episodeLabel(), year?.toString(), subtitle) + formattedFacts()
+
+/** Ligne de détail d'une liste : « Série · S01E03 · 42 min », « 2010 », « Piste 3 »… */
+fun MediaEntry.listCaption(): List<UiText> = rawFacts(subtitle, episodeLabel()) + formattedFacts()
+
+/** Détail d'un épisode dont le code est affiché à part (vue « Série ») : sous-titre et durée. */
+fun MediaEntry.seriesCaption(): List<UiText> = rawFacts(subtitle) + formattedFacts()
+
+/** Repères joints par « · », ou `null` s'il n'y en a aucun. */
+@Composable
+fun List<UiText>.joinedText(): String? = if (isEmpty()) null else map { it.asString() }.joinToString(" · ")
 
 /** Proportions de l'image : vignette 16:9 (épisode, chaîne), carré (musique), affiche 2:3. */
 fun posterAspect(kind: MediaKind?): Float = when (kind) {
@@ -229,13 +256,13 @@ fun PosterCard(entry: MediaEntry, onClick: () -> Unit, onLongClick: (() -> Unit)
             if (entry.watched == true) WatchedBadge(Modifier.align(Alignment.TopEnd).padding(4.dp))
         }
         Text(
-            entry.title,
+            entry.titleText().asString(),
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 4.dp),
         )
-        entry.posterCaption()?.let {
+        entry.posterCaption().joinedText()?.let {
             Text(
                 it,
                 style = MaterialTheme.typography.labelSmall,
@@ -330,8 +357,8 @@ fun EntryActionsSheet(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
             ListItem(
-                headlineContent = { Text(frozen.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                supportingContent = frozen.posterCaption()?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                headlineContent = { Text(frozen.titleText().asString(), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                supportingContent = frozen.posterCaption().joinedText()?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
                 leadingContent = {
                     MediaImage(frozen, Modifier.size(width = 56.dp, height = 56.dp / posterAspect(frozen.kind)), iconSize = 24.dp)
                 },

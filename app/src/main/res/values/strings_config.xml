@@ -139,6 +139,7 @@
     <string name="plex_user_restricted">Profil restreint</string>
     <string name="plex_user_pin_protected">Protégé par un PIN</string>
     <string name="plex_user_profile">Profil</string>
+    <string name="plex_user_number">Utilisateur %1$d</string>
     <string name="plex_pin_of">PIN de %1$s</string>
     <string name="plex_validate">Valider</string>
     <string name="plex_keep_main_account">Garder le compte principal</string>

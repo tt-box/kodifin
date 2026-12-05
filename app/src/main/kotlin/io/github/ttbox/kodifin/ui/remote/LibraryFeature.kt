@@ -3,6 +3,8 @@ package io.github.ttbox.kodifin.ui.remote
 import io.github.ttbox.kodifin.model.MediaEntry
 import io.github.ttbox.kodifin.model.MediaSection
 import io.github.ttbox.kodifin.model.SupportsLibrary
+import io.github.ttbox.kodifin.text.UiText
+import io.github.ttbox.kodifin.text.text
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -37,14 +39,14 @@ class LibraryFeature internal constructor(
         }
     }
 
-    fun openSection(section: MediaSection) = pushFolder(section.id, section.title)
+    fun openSection(section: MediaSection) = pushFolder(section.id, section.text)
 
     /** Ouvre un dossier, ou lance la lecture d'un élément jouable. */
     fun openEntry(entry: MediaEntry) {
-        if (entry.browsable) pushFolder(entry.id, entry.title) else play(entry)
+        if (entry.browsable) pushFolder(entry.id, entry.titleText()) else play(entry)
     }
 
-    private fun pushFolder(id: String, title: String) {
+    private fun pushFolder(id: String, title: UiText) {
         session.connectedAs<SupportsLibrary>() ?: return
         job?.cancel()
         session.update {

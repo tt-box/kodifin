@@ -1092,28 +1092,18 @@ class MediaServerController(
         internal fun MediaStreamDto.toTrack() = MediaTrack(
             id = index,
             label = displayTitle?.takeIf { it.isNotBlank() } ?: title?.takeIf { it.isNotBlank() }
-                ?: language?.takeIf { it.isNotBlank() } ?: "Piste $index",
+                ?: language?.takeIf { it.isNotBlank() }.orEmpty(), // vide : l'interface numérote la piste
             language = language?.takeIf { it.isNotBlank() },
         )
 
         /**
-         * Entrée de bibliothèque enrichie (nature, année, saison/épisode, vu, image). Sous-titre
-         * d'un épisode : « Série · S01E03 · 24 min » ([withSeriesName]) ou « S01E03 · 24 min ».
+         * Entrée de bibliothèque enrichie (nature, année, saison/épisode, durée, vu, image). Sous-titre
+         * d'un épisode : la série ([withSeriesName]) ; code et durée sont formatés par l'interface.
          */
         internal fun ItemDto.toEntry(withSeriesName: Boolean = true): MediaEntry {
             val isEpisode = type == "Episode"
             val subtitle = if (isEpisode) {
-                val code = when {
-                    parentIndexNumber != null && indexNumber != null -> "S%02dE%02d".format(parentIndexNumber, indexNumber)
-                    indexNumber != null -> "E%02d".format(indexNumber)
-                    else -> null
-                }
-                val minutes = runTimeTicks?.takeIf { it > 0 }?.let { ((it + TICKS_PER_MINUTE / 2) / TICKS_PER_MINUTE).coerceAtLeast(1) }
-                listOfNotNull(
-                    seriesName?.takeIf { withSeriesName && it.isNotBlank() },
-                    code,
-                    minutes?.let { "$it min" },
-                ).joinToString(" · ")
+                seriesName?.takeIf { withSeriesName }
             } else {
                 productionYear?.toString()
             }?.takeIf { it.isNotBlank() }
@@ -1129,6 +1119,7 @@ class MediaServerController(
                 episode = if (isEpisode) indexNumber else null,
                 watched = userData?.played,
                 overview = overview?.trim()?.takeIf { it.isNotEmpty() },
+                durationMs = if (isEpisode) runTimeTicks?.takeIf { it > 0 }?.div(TICKS_PER_MS) else null,
             )
         }
 
@@ -1228,7 +1219,6 @@ class MediaServerController(
         private const val IMAGE_QUALITY = 85
         private const val MIN_IMAGE_WIDTH = 16
         private const val MAX_IMAGE_WIDTH = 3_840
-        private const val TICKS_PER_MINUTE = 60_000L * TICKS_PER_MS
         private val IMAGE_TYPES = setOf("Primary", "Thumb", "Backdrop", "Banner", "Logo", "Art", "Disc")
         private val IMAGE_ID = Regex("^[A-Za-z0-9-]{1,128}$")
 

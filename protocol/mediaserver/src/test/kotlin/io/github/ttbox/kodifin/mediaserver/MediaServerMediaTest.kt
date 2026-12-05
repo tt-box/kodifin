@@ -117,8 +117,11 @@ class MediaServerMediaTest {
         val episodes = c.browse("sa2", offset = 0, limit = 50)
         assertEquals(
             listOf(
-                MediaEntry("e5", "Le Retour", "S02E05", kind = MediaKind.EPISODE, imageKey = "se1/Primary/st", season = 2, episode = 5, watched = true),
-                MediaEntry("e6", "Six", "S02E06 · 24 min", kind = MediaKind.EPISODE, imageKey = "e6/Primary/p6", season = 2, episode = 6, watched = false),
+                MediaEntry("e5", "Le Retour", null, kind = MediaKind.EPISODE, imageKey = "se1/Primary/st", season = 2, episode = 5, watched = true),
+                MediaEntry(
+                    "e6", "Six", null, kind = MediaKind.EPISODE, imageKey = "e6/Primary/p6", season = 2, episode = 6, watched = false,
+                    durationMs = 1_440_000,
+                ),
             ),
             episodes,
         )
