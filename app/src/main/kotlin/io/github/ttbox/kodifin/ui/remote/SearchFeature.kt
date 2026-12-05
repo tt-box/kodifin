@@ -35,6 +35,13 @@ class SearchFeature internal constructor(
         }
     }
 
+    /** Ouvre la recherche avec [query] déjà saisie et lancée (commande vocale « cherche … »). */
+    fun openWith(query: String) {
+        if (!session.value.features.search) return
+        session.update { it.copy(search = it.search.copy(open = true, query = query)) }
+        schedule(0)
+    }
+
     /** Recherche au fil de la frappe, après [debounceMs] sans nouvelle saisie. */
     fun setQuery(query: String) {
         if (query == session.value.search.query) return

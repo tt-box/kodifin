@@ -5,6 +5,7 @@ import io.github.ttbox.kodifin.model.MediaItemInfo
 import io.github.ttbox.kodifin.model.DeclaresAvailability
 import io.github.ttbox.kodifin.model.ControlFeature
 import io.github.ttbox.kodifin.model.TransferableMedia
+import io.github.ttbox.kodifin.model.SupportsTransferIn
 import io.github.ttbox.kodifin.model.SupportsTransferOut
 import io.github.ttbox.kodifin.model.Chapter
 import io.github.ttbox.kodifin.model.Capability
@@ -77,7 +78,8 @@ class MediaServerController(
 ) : RemoteController, PersistsCredentials, DescribesServer,
     SupportsTargets, SupportsTracks, SupportsSeekStep, SupportsSpeed, SupportsPlayMode, SupportsChapters,
     SupportsUiCommands, SupportsNotify, SupportsLibraryMaintenance, SupportsLibrary, SupportsQueue,
-    SupportsSeries, SupportsSearch, SupportsImages, SupportsTransferOut, SupportsItemInfo, DeclaresAvailability {
+    SupportsSeries, SupportsSearch, SupportsImages, SupportsTransferOut, SupportsTransferIn, SupportsItemInfo,
+    DeclaresAvailability {
 
     /**
      * Fonctions masquées quand le client piloté ne les accepte pas (`SupportedCommands`), et
@@ -144,7 +146,19 @@ class MediaServerController(
             title = item.name.ifBlank { null },
             positionMs = position / TICKS_PER_MS,
             transcodedUrl = transcoded.toString(),
+            itemId = id,
         )
+    }
+
+    /**
+     * Relance l'élément sur une autre session du serveur (`PlayNow` + `startPositionTicks`) : le
+     * client cible lit lui-même depuis le serveur, sans adresse ni jeton à lui transmettre.
+     */
+    override suspend fun resume(media: TransferableMedia, targetId: String) {
+        val itemId = requireNotNull(media.itemId?.takeIf { it.isNotBlank() }) { "élément du serveur inconnu" }
+        withAuth { client.sessions(userId) }.firstOrNull { it.id == targetId && it.isControllable() }
+            ?: throw RemoteException(RemoteError.NoControllableClient)
+        withAuth { client.play(targetId, "PlayNow", listOf(itemId), startPositionTicks = media.positionMs * TICKS_PER_MS) }
     }
 
     override fun persistableExtras(): Map<String, String> = buildMap {

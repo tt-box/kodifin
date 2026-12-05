@@ -1,5 +1,6 @@
 package io.github.ttbox.kodifin
 
+import io.github.ttbox.kodifin.data.VoiceSettings
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -86,6 +87,9 @@ class SettingsViewModelTest {
         vm.setSubtitleColor(SubtitleColor.CYAN)
         vm.setSubtitleBackground(SubtitleBackground.NONE)
         vm.setCastAutoDisconnect(false)
+        vm.setVoiceEnabled(true)
+        vm.setVoiceAllowCloud(true)
+        vm.setAssistant(true)
         advanceUntilIdle()
         val s = store.state.value
         assertTrue(s.keepScreenOn)
@@ -95,7 +99,9 @@ class SettingsViewModelTest {
         assertEquals(SubtitleColor.CYAN, s.cast.subtitles.textColor)
         assertEquals(SubtitleBackground.NONE, s.cast.subtitles.background)
         assertFalse(s.cast.autoDisconnect)
-        assertEquals(7, store.writes)
+        assertEquals(VoiceSettings(enabled = true, allowCloud = true), s.voice)
+        assertTrue(s.assistant)
+        assertEquals(10, store.writes)
         assertEquals(s, vm.settings.value)
     }
 

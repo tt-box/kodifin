@@ -1,5 +1,10 @@
 package io.github.ttbox.kodifin.ui.remote
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import androidx.compose.runtime.rememberCoroutineScope
+import io.github.ttbox.kodifin.data.VoiceSettings
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import android.view.KeyEvent as AndroidKeyEvent
@@ -69,6 +74,8 @@ fun RemoteScreen(
     onSwitch: (String) -> Unit = {},
     /** Réglage global « Garder l'écran allumé » sur la télécommande (fourni par l'appelant). */
     keepScreenOn: Boolean = false,
+    /** Réglages de la commande vocale (bouton micro, repli en ligne autorisé). */
+    voice: VoiceSettings = VoiceSettings(),
 ) {
     val context = LocalContext.current
     val vm: RemoteViewModel = viewModel(
@@ -90,12 +97,45 @@ fun RemoteScreen(
     val stateHolder = vm.state.collectAsStateWithLifecycle()
     val state by stateHolder
     val saved by context.container.devices.saved.collectAsStateWithLifecycle(emptyList())
-    val switchable = remember(saved, deviceId) { RemoteSwitcher.entries(saved, deviceId) }
+    val players = state.targets.takeIf { state.features.targets && state.connected }
+    val switchMenu = remember(saved, deviceId, state.device, players) {
+        RemoteSwitcher.menu(saved, state.device, deviceId, players?.items.orEmpty(), players?.currentId)
+    }
     val snackbar = remember { SnackbarHostState() }
     // Survivent à la rotation (énumérations sérialisables dans le Bundle).
     var dialog by rememberSaveable { mutableStateOf<RemoteDialog?>(null) }
     var powerConfirm by rememberSaveable { mutableStateOf<PowerAction?>(null) }
     var sheet by rememberSaveable { mutableStateOf(false) }
+    var voiceDisclosure by rememberSaveable { mutableStateOf(false) }
+    val micDenied = stringResource(R.string.voice_error_permission)
+    val voiceScope = rememberCoroutineScope()
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            vm.voice.start(voice.allowCloud)
+        } else {
+            voiceScope.launch { snackbar.showSnackbar(micDenied) }
+        }
+    }
+    val onVoice: () -> Unit = {
+        when {
+            vm.state.value.voice.listening -> vm.voice.stop()
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ->
+                vm.voice.start(voice.allowCloud)
+            else -> voiceDisclosure = true
+        }
+    }
+    // Réglage désactivé pendant une écoute : on coupe le micro.
+    LaunchedEffect(voice.enabled) { if (!voice.enabled) vm.voice.stop() }
+    if (voiceDisclosure) {
+        VoicePermissionDialog(
+            allowCloud = voice.allowCloud,
+            onContinue = {
+                voiceDisclosure = false
+                micPermission.launch(Manifest.permission.RECORD_AUDIO)
+            },
+            onDismiss = { voiceDisclosure = false },
+        )
+    }
 
     val resources = LocalResources.current
     // Messages lus seulement écran visible : ceux émis en arrière-plan restent dans le canal
@@ -159,8 +199,11 @@ fun RemoteScreen(
                 onOpenTargets = vm::refreshTargets,
                 onSelectTarget = vm::selectTarget,
                 onMore = { sheet = true },
-                switchable = switchable,
+                switchMenu = switchMenu,
                 onSwitch = onSwitch,
+                voiceEnabled = voice.enabled,
+                onVoice = onVoice,
+                onTransfer = vm.transfer::open,
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -171,6 +214,7 @@ fun RemoteScreen(
             state.connectionError?.let { error ->
                 ConnectionErrorCard(error.title.asString(), error.advice?.asString(), onRetry = vm::retry)
             }
+            if (state.voice.listening) VoiceListeningBar(state.voice, onStop = vm.voice::stop)
             CompositionLocalProvider(LocalImageLoader provides vm.images.takeIf { state.features.images }) {
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val layout = RemoteLayouts.forSize(maxWidth.value, maxHeight.value)
@@ -241,6 +285,8 @@ fun RemoteScreen(
             sourceName = state.device?.name ?: stringResource(R.string.remote_this_device),
             onDismiss = vm.transfer::close,
             onTransfer = vm.transfer::transferTo,
+            playback = state.playback,
+            onScan = vm.transfer::scan,
         )
     }
 

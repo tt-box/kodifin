@@ -1,14 +1,13 @@
 package io.github.ttbox.kodifin.ui.remote
 
 import io.github.ttbox.kodifin.ui.devices.deviceIcon
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.automirrored.filled.StopScreenShare
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -18,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Message
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CleaningServices
@@ -25,10 +25,14 @@ import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -78,8 +82,14 @@ internal fun RemoteTopBar(
     onOpenTargets: () -> Unit,
     onSelectTarget: (String) -> Unit,
     onMore: () -> Unit,
-    switchable: List<SwitchEntry> = emptyList(),
+    /** Menu « Changer d'appareil ou de lecteur » ([RemoteSwitcher.menu]) ; vide : pas de menu. */
+    switchMenu: List<SwitchItem> = emptyList(),
     onSwitch: (String) -> Unit = {},
+    /** Bouton micro affiché (commande vocale activée dans les réglages). */
+    voiceEnabled: Boolean = false,
+    onVoice: () -> Unit = {},
+    /** Raccourci « Transférer la lecture vers… » (même boîte que dans le menu Plus). */
+    onTransfer: () -> Unit = {},
 ) {
     val status = when {
         state.connecting && state.connectAttempts > 1 ->
@@ -90,15 +100,24 @@ internal fun RemoteTopBar(
     }
     TopAppBar(
         title = {
-            DeviceSwitcher(state.device?.name ?: stringResource(R.string.remote_title_default), status, switchable, onSwitch)
+            RemoteTitle(state.device?.name ?: stringResource(R.string.remote_title_default), status)
         },
         navigationIcon = {
+          Row(verticalAlignment = Alignment.CenterVertically) {
             WithTooltip(stringResource(R.string.remote_back_home)) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.remote_back)) }
             }
+            if (switchMenu.isNotEmpty()) {
+                SwitchMenu(
+                    switchMenu,
+                    onOpen = { if (state.features.targets && state.connected) onOpenTargets() },
+                    onSwitch = onSwitch,
+                    onSelectTarget = onSelectTarget,
+                )
+            }
+          }
         },
         actions = {
-            if (state.features.targets && state.connected) TargetsMenu(state.targets, onOpenTargets, onSelectTarget)
             val canWake = DeviceOptions.wakeTarget(state.device) != null
             if (canWake || state.features.powerActions.isNotEmpty()) {
                 PowerMenu(canWake, state.features.powerActions, onWake, onPower)
@@ -115,6 +134,21 @@ internal fun RemoteTopBar(
                     IconButton(onClick = onRetry) { Icon(Icons.Filled.Refresh, contentDescription = reconnect) }
                 }
             }
+            if (state.showsTransferShortcut()) {
+                val transfer = stringResource(R.string.remote_transfer_title)
+                WithTooltip(transfer) {
+                    IconButton(onClick = onTransfer) { Icon(Icons.Filled.Cast, contentDescription = transfer) }
+                }
+            }
+            if (voiceEnabled && state.connected) {
+                val listening = state.voice.listening
+                val label = stringResource(if (listening) R.string.voice_mic_stop else R.string.voice_mic)
+                WithTooltip(label) {
+                    IconButton(onClick = onVoice) {
+                        Icon(if (listening) Icons.Filled.MicOff else Icons.Filled.Mic, contentDescription = label)
+                    }
+                }
+            }
             val more = stringResource(R.string.remote_more_actions)
             WithTooltip(more) {
                 IconButton(onClick = onMore) { Icon(Icons.Filled.MoreVert, contentDescription = more) }
@@ -123,92 +157,83 @@ internal fun RemoteTopBar(
     )
 }
 
+/** Titre de la barre : nom de l'appareil et état de la connexion (ou lecteur piloté). */
+@Composable
+private fun RemoteTitle(name: String, status: String?) {
+    Column {
+        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        status?.let {
+            Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+    }
+}
+
 /**
- * Titre de la barre : nom de l'appareil et, s'il y en a d'autres, menu des télécommandes
- * enregistrées pour passer de l'une à l'autre sans revenir à l'accueil.
+ * Menu unique, à gauche, pour changer d'appareil ou de lecteur : serveurs Jellyfin/Emby avec,
+ * sous la télécommande actuelle, les lecteurs (sessions) du serveur, puis les autres lecteurs.
+ * Les sessions sont relues à chaque ouverture ([onOpen]).
  */
 @Composable
-private fun DeviceSwitcher(name: String, status: String?, entries: List<SwitchEntry>, onSwitch: (String) -> Unit) {
+private fun SwitchMenu(items: List<SwitchItem>, onOpen: () -> Unit, onSwitch: (String) -> Unit, onSelectTarget: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val others = entries.count { !it.current }
-    val switchLabel = stringResource(R.string.remote_switch_remote)
+    val label = stringResource(R.string.remote_switch_remote)
     Box {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = if (others > 0) {
-                Modifier.clip(MaterialTheme.shapes.small)
-                    .clickable(onClickLabel = switchLabel) { open = true }
-                    .padding(end = 4.dp)
-            } else {
-                Modifier
-            },
-        ) {
-            Column(Modifier.weight(1f, fill = false)) {
-                Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                status?.let {
-                    Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-            }
-            if (others > 0) Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+        WithTooltip(label) {
+            IconButton(onClick = { open = true; onOpen() }) { Icon(Icons.Filled.Menu, contentDescription = label) }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Text(
-                stringResource(R.string.remote_switch_header),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            entries.forEach { entry ->
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(entry.device.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                entry.detail,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                    },
-                    leadingIcon = { Icon(deviceIcon(entry.device.kind), contentDescription = null) },
-                    trailingIcon = if (entry.current) ({ Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.remote_switch_current)) }) else null,
-                    enabled = !entry.current,
-                    onClick = { open = false; onSwitch(entry.device.id) },
-                )
+            items.forEach { item ->
+                val indent = PaddingValues(start = 12.dp + 20.dp * item.depth, end = 12.dp)
+                when (item) {
+                    is SwitchItem.Header -> Text(
+                        if (item.kind == null) {
+                            stringResource(R.string.remote_switch_others)
+                        } else {
+                            listOf(item.kind.label, item.host.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp + 20.dp * item.depth, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                    )
+                    is SwitchItem.Remote -> DropdownMenuItem(
+                        modifier = Modifier.widthIn(min = MENU_MIN_WIDTH),
+                        text = { SwitchText(item.entry.device.name, item.entry.detail) },
+                        leadingIcon = { Icon(deviceIcon(item.entry.device.kind), contentDescription = null) },
+                        trailingIcon = if (item.checked) {
+                            { Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.remote_switch_current)) }
+                        } else {
+                            null
+                        },
+                        contentPadding = indent,
+                        onClick = { open = false; if (!item.entry.current) onSwitch(item.entry.device.id) },
+                    )
+                    is SwitchItem.Player -> DropdownMenuItem(
+                        modifier = Modifier.widthIn(min = MENU_MIN_WIDTH),
+                        text = { SwitchText(item.target.name, item.target.detail) },
+                        leadingIcon = { Icon(Icons.Filled.Tv, contentDescription = null) },
+                        trailingIcon = if (item.current) {
+                            { Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.remote_target_current)) }
+                        } else {
+                            null
+                        },
+                        contentPadding = indent,
+                        onClick = { open = false; if (!item.current) onSelectTarget(item.target.id) },
+                    )
+                }
             }
         }
     }
 }
 
+/** Largeur minimale du menu : noms de session et adresses lisibles (le menu M3 plafonne à 280 dp). */
+private val MENU_MIN_WIDTH = 360.dp
+
 @Composable
-private fun TargetsMenu(targets: TargetsState, onOpen: () -> Unit, onSelect: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        val targetLabel = stringResource(R.string.remote_target)
-        WithTooltip(targetLabel) {
-            IconButton(onClick = { open = true; onOpen() }) { Icon(Icons.Filled.Devices, contentDescription = targetLabel) }
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            if (targets.items.isEmpty()) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.remote_target_none)) }, onClick = { open = false }, enabled = false)
-            }
-            targets.items.forEach { target ->
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(target.name)
-                            target.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        }
-                    },
-                    leadingIcon = if (target.id == targets.currentId) {
-                        { Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.remote_target_current)) }
-                    } else {
-                        null
-                    },
-                    onClick = { open = false; onSelect(target.id) },
-                )
-            }
+private fun SwitchText(name: String, detail: String?) {
+    Column {
+        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        detail?.takeIf { it.isNotBlank() }?.let {
+            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
     }
 }

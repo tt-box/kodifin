@@ -97,6 +97,13 @@ class RemoteActions(
 const val SEEK_STEP_MS = 30_000L
 
 /**
+ * Touches −30 s / +30 s : seulement sans flèches gauche/droite, qui font déjà le saut relatif
+ * pendant la lecture (Jellyfin, Kodi…) ; sinon elles feraient doublon.
+ */
+fun showsSeekButtons(seekStep: Boolean, keys: Set<RemoteKey>): Boolean =
+    seekStep && (RemoteKey.LEFT !in keys || RemoteKey.RIGHT !in keys)
+
+/**
  * Info-bulle [text] sur [content] : au survol (souris, stylet) ou à l'appui long au doigt, pour
  * connaître la fonction d'un bouton à icône.
  */
@@ -119,7 +126,7 @@ fun RemoteIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    size: Dp = 56.dp,
+    size: Dp = 64.dp,
     emphasized: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -135,7 +142,7 @@ fun RemoteIconButton(
             }
         } else {
             FilledTonalIconButton(onClick = click, enabled = enabled, modifier = buttonModifier) {
-                Icon(icon, contentDescription = label)
+                Icon(icon, contentDescription = label, modifier = Modifier.size((size * 0.45f).coerceAtLeast(24.dp)))
             }
         }
     }
@@ -150,7 +157,7 @@ fun KeyButton(
     keys: Set<RemoteKey>,
     press: (RemoteKey) -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 56.dp,
+    size: Dp = 64.dp,
     emphasized: Boolean = false,
 ) {
     RemoteIconButton(icon, label, { press(key) }, modifier, enabled = key in keys, size = size, emphasized = emphasized)
@@ -209,8 +216,10 @@ fun NowPlayingBanner(
 // --- Pavé directionnel ------------------------------------------------------------------------
 
 /**
- * Pavé directionnel circulaire (OK au centre) entouré des touches Retour / Accueil en haut
- * et Menu contextuel / OSD / Plein écran / Info en bas. Sa taille s'adapte à la place disponible.
+ * Pavé directionnel circulaire (OK au centre), avec Menu / Accueil dans les coins du haut et
+ * Retour / Info dans les coins du bas : les coins laissés libres par le cercle accueillent ces
+ * touches, ce qui permet une roue aussi large que l'écran. OSD et Plein écran, s'il y en a,
+ * vont sur une ligne en dessous. La taille s'adapte à la place disponible.
  */
 @Composable
 fun NavigationCluster(
@@ -218,45 +227,66 @@ fun NavigationCluster(
     uiCommands: Set<UiCommand>,
     actions: RemoteActions,
     modifier: Modifier = Modifier,
-    maxDiameter: Dp = 380.dp,
+    maxDiameter: Dp = 420.dp,
 ) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        val sideRow = 56.dp
+        val corner = CORNER_BUTTON
         val gap = 8.dp
-        val diameter = min(min(maxWidth, maxHeight - (sideRow + gap) * 2), maxDiameter).coerceAtLeast(168.dp)
+        val extras = UiCommand.OSD in uiCommands || UiCommand.FULLSCREEN in uiCommands
+        val height = maxHeight - if (extras) corner + gap else 0.dp
+        val diameter = min(min(maxWidth, height), min(maxDiameter, cornerFitDiameter(maxWidth, corner))).coerceAtLeast(168.dp)
+        // Pas plus large que la roue et ses deux colonnes de coins (tablette) : les touches
+        // restent près de la roue.
+        val width = min(maxWidth, diameter + corner * 2)
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(gap)) {
-            Row(Modifier.width(diameter), horizontalArrangement = Arrangement.SpaceBetween) {
+            Box(Modifier.size(width, diameter)) {
+                DPad(diameter, keys, actions.press, Modifier.align(Alignment.Center))
+                // Chaque touche dans son Box aligné : TooltipBox ne transmet pas Modifier.align.
                 // Menu contextuel : touche MENU, sinon la commande d'interface équivalente.
                 val contextMenu = stringResource(R.string.remote_key_context_menu)
                 if (RemoteKey.MENU !in keys && UiCommand.CONTEXT_MENU in uiCommands) {
-                    RemoteIconButton(Icons.Filled.Menu, contextMenu, { actions.uiCommand(UiCommand.CONTEXT_MENU) })
+                    Box(Modifier.align(Alignment.TopStart)) { RemoteIconButton(Icons.Filled.Menu, contextMenu, { actions.uiCommand(UiCommand.CONTEXT_MENU) }, size = corner) }
                 } else {
-                    KeyButton(Icons.Filled.Menu, contextMenu, RemoteKey.MENU, keys, actions.press)
+                    Box(Modifier.align(Alignment.TopStart)) { KeyButton(Icons.Filled.Menu, contextMenu, RemoteKey.MENU, keys, actions.press, size = corner) }
                 }
-                KeyButton(Icons.Filled.Home, stringResource(R.string.remote_key_home), RemoteKey.HOME, keys, actions.press)
+                Box(Modifier.align(Alignment.TopEnd)) { KeyButton(Icons.Filled.Home, stringResource(R.string.remote_key_home), RemoteKey.HOME, keys, actions.press, size = corner) }
+                Box(Modifier.align(Alignment.BottomStart)) { KeyButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.remote_back), RemoteKey.BACK, keys, actions.press, size = corner) }
+                Box(Modifier.align(Alignment.BottomEnd)) { KeyButton(Icons.Filled.Info, stringResource(R.string.remote_key_info), RemoteKey.INFO, keys, actions.press, size = corner) }
             }
-            DPad(diameter, keys, actions.press)
-            Row(Modifier.width(diameter), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                KeyButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.remote_back), RemoteKey.BACK, keys, actions.press)
-                if (UiCommand.OSD in uiCommands) {
-                    RemoteIconButton(Icons.Filled.Tune, stringResource(R.string.remote_key_osd), { actions.uiCommand(UiCommand.OSD) })
+            if (extras) {
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (UiCommand.OSD in uiCommands) {
+                        RemoteIconButton(Icons.Filled.Tune, stringResource(R.string.remote_key_osd), { actions.uiCommand(UiCommand.OSD) }, size = corner)
+                    }
+                    // Bascule plein écran, comme le bouton de l'OSD de Jellyfin (touche F).
+                    if (UiCommand.FULLSCREEN in uiCommands) {
+                        RemoteIconButton(Icons.Filled.Fullscreen, stringResource(R.string.ui_command_fullscreen), { actions.uiCommand(UiCommand.FULLSCREEN) }, size = corner)
+                    }
                 }
-                // Bascule plein écran, comme le bouton de l'OSD de Jellyfin (touche F).
-                if (UiCommand.FULLSCREEN in uiCommands) {
-                    RemoteIconButton(Icons.Filled.Fullscreen, stringResource(R.string.ui_command_fullscreen), { actions.uiCommand(UiCommand.FULLSCREEN) })
-                }
-                KeyButton(Icons.Filled.Info, stringResource(R.string.remote_key_info), RemoteKey.INFO, keys, actions.press)
             }
         }
     }
 }
 
+/** Taille des touches placées dans les coins de la roue. */
+private val CORNER_BUTTON = 64.dp
+
+/**
+ * Plus grand diamètre de roue, dans une zone de largeur [width] et de hauteur égale au diamètre,
+ * qui laisse dans chaque coin une touche ronde de taille [button] sans chevauchement :
+ * (width − b)² / 4 + (d − b)² / 4 ≥ (d + b)² / 4, soit d ≤ (width − b)² / (4·b).
+ */
+internal fun cornerFitDiameter(width: Dp, button: Dp): Dp {
+    val free = (width - button).value.coerceAtLeast(0f)
+    return (free * free / (4f * button.value)).dp
+}
+
 @Composable
-private fun DPad(diameter: Dp, keys: Set<RemoteKey>, press: (RemoteKey) -> Unit) {
+private fun DPad(diameter: Dp, keys: Set<RemoteKey>, press: (RemoteKey) -> Unit, modifier: Modifier = Modifier) {
     val arrow = (diameter * 0.28f).coerceAtLeast(48.dp)
     val inset = diameter * 0.03f
     Box(
-        Modifier.size(diameter).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
+        modifier.size(diameter).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         DPadArrow(Icons.Filled.KeyboardArrowUp, stringResource(R.string.remote_key_up), RemoteKey.UP, keys, press, arrow, Modifier.align(Alignment.TopCenter).padding(top = inset))
@@ -320,6 +350,7 @@ private fun DPadArrow(
 /**
  * Transport en grille (colonne de gauche libérée, tablette en paysage) : précédent,
  * lecture/pause en grand, suivant ; puis −30 s (ou retour rapide), stop, +30 s (ou avance).
+ * Les sauts de 30 s disparaissent quand les flèches du pavé les font déjà ([showsSeekButtons]).
  */
 @Composable
 fun TransportGrid(
@@ -331,25 +362,26 @@ fun TransportGrid(
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            KeyButton(Icons.Filled.SkipPrevious, stringResource(R.string.remote_key_previous), RemoteKey.PREVIOUS, keys, actions.press, size = 64.dp)
+            KeyButton(Icons.Filled.SkipPrevious, stringResource(R.string.remote_key_previous), RemoteKey.PREVIOUS, keys, actions.press, size = 72.dp)
             KeyButton(
                 if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                 stringResource(if (isPlaying) R.string.remote_key_pause else R.string.remote_key_play),
-                RemoteKey.PLAY_PAUSE, keys, actions.press, size = 88.dp, emphasized = true,
+                RemoteKey.PLAY_PAUSE, keys, actions.press, size = 96.dp, emphasized = true,
             )
-            KeyButton(Icons.Filled.SkipNext, stringResource(R.string.remote_key_next), RemoteKey.NEXT, keys, actions.press, size = 64.dp)
+            KeyButton(Icons.Filled.SkipNext, stringResource(R.string.remote_key_next), RemoteKey.NEXT, keys, actions.press, size = 72.dp)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            if (seekStep) {
-                RemoteIconButton(Icons.Filled.Replay30, stringResource(R.string.remote_key_back_30), { actions.seekBy(-SEEK_STEP_MS) }, size = 64.dp)
-            } else {
-                KeyButton(Icons.Filled.FastRewind, stringResource(R.string.remote_key_rewind), RemoteKey.REWIND, keys, actions.press, size = 64.dp)
+            val seekButtons = showsSeekButtons(seekStep, keys)
+            if (seekButtons) {
+                RemoteIconButton(Icons.Filled.Replay30, stringResource(R.string.remote_key_back_30), { actions.seekBy(-SEEK_STEP_MS) }, size = 72.dp)
+            } else if (!seekStep) {
+                KeyButton(Icons.Filled.FastRewind, stringResource(R.string.remote_key_rewind), RemoteKey.REWIND, keys, actions.press, size = 72.dp)
             }
-            KeyButton(Icons.Filled.Stop, stringResource(R.string.remote_key_stop), RemoteKey.STOP, keys, actions.press, size = 64.dp)
-            if (seekStep) {
-                RemoteIconButton(Icons.Filled.Forward30, stringResource(R.string.remote_key_forward_30), { actions.seekBy(SEEK_STEP_MS) }, size = 64.dp)
-            } else {
-                KeyButton(Icons.Filled.FastForward, stringResource(R.string.remote_key_fast_forward), RemoteKey.FAST_FORWARD, keys, actions.press, size = 64.dp)
+            KeyButton(Icons.Filled.Stop, stringResource(R.string.remote_key_stop), RemoteKey.STOP, keys, actions.press, size = 72.dp)
+            if (seekButtons) {
+                RemoteIconButton(Icons.Filled.Forward30, stringResource(R.string.remote_key_forward_30), { actions.seekBy(SEEK_STEP_MS) }, size = 72.dp)
+            } else if (!seekStep) {
+                KeyButton(Icons.Filled.FastForward, stringResource(R.string.remote_key_fast_forward), RemoteKey.FAST_FORWARD, keys, actions.press, size = 72.dp)
             }
         }
     }
@@ -357,7 +389,9 @@ fun TransportGrid(
 
 /**
  * Précédent, −30 s, lecture/pause, +30 s, suivant, stop. Sans saut relatif, −30/+30 cèdent la
- * place au retour / à l'avance rapides de l'appareil.
+ * place au retour / à l'avance rapides de l'appareil ; avec les flèches gauche/droite (qui font
+ * déjà le saut), ils disparaissent ([showsSeekButtons]). Moins il y a de touches, plus elles
+ * sont grandes, pour rester faciles à viser.
  */
 @Composable
 fun TransportRow(
@@ -367,29 +401,32 @@ fun TransportRow(
     actions: RemoteActions,
     modifier: Modifier = Modifier,
 ) {
+    val seekButtons = showsSeekButtons(seekStep, keys)
+    val sideButtons = seekButtons || !seekStep
+    val size = if (sideButtons) 52.dp else 64.dp
     Row(
         modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        KeyButton(Icons.Filled.SkipPrevious, stringResource(R.string.remote_key_previous), RemoteKey.PREVIOUS, keys, actions.press, size = 48.dp)
-        if (seekStep) {
-            RemoteIconButton(Icons.Filled.Replay30, stringResource(R.string.remote_key_back_30), { actions.seekBy(-SEEK_STEP_MS) }, size = 48.dp)
-        } else {
-            KeyButton(Icons.Filled.FastRewind, stringResource(R.string.remote_key_rewind), RemoteKey.REWIND, keys, actions.press, size = 48.dp)
+        KeyButton(Icons.Filled.SkipPrevious, stringResource(R.string.remote_key_previous), RemoteKey.PREVIOUS, keys, actions.press, size = size)
+        if (seekButtons) {
+            RemoteIconButton(Icons.Filled.Replay30, stringResource(R.string.remote_key_back_30), { actions.seekBy(-SEEK_STEP_MS) }, size = size)
+        } else if (!seekStep) {
+            KeyButton(Icons.Filled.FastRewind, stringResource(R.string.remote_key_rewind), RemoteKey.REWIND, keys, actions.press, size = size)
         }
         KeyButton(
             if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
             stringResource(if (isPlaying) R.string.remote_key_pause else R.string.remote_key_play),
-            RemoteKey.PLAY_PAUSE, keys, actions.press, size = 64.dp, emphasized = true,
+            RemoteKey.PLAY_PAUSE, keys, actions.press, size = if (sideButtons) 68.dp else 80.dp, emphasized = true,
         )
-        if (seekStep) {
-            RemoteIconButton(Icons.Filled.Forward30, stringResource(R.string.remote_key_forward_30), { actions.seekBy(SEEK_STEP_MS) }, size = 48.dp)
-        } else {
-            KeyButton(Icons.Filled.FastForward, stringResource(R.string.remote_key_fast_forward), RemoteKey.FAST_FORWARD, keys, actions.press, size = 48.dp)
+        if (seekButtons) {
+            RemoteIconButton(Icons.Filled.Forward30, stringResource(R.string.remote_key_forward_30), { actions.seekBy(SEEK_STEP_MS) }, size = size)
+        } else if (!seekStep) {
+            KeyButton(Icons.Filled.FastForward, stringResource(R.string.remote_key_fast_forward), RemoteKey.FAST_FORWARD, keys, actions.press, size = size)
         }
-        KeyButton(Icons.Filled.SkipNext, stringResource(R.string.remote_key_next), RemoteKey.NEXT, keys, actions.press, size = 48.dp)
-        KeyButton(Icons.Filled.Stop, stringResource(R.string.remote_key_stop), RemoteKey.STOP, keys, actions.press, size = 48.dp)
+        KeyButton(Icons.Filled.SkipNext, stringResource(R.string.remote_key_next), RemoteKey.NEXT, keys, actions.press, size = size)
+        KeyButton(Icons.Filled.Stop, stringResource(R.string.remote_key_stop), RemoteKey.STOP, keys, actions.press, size = size)
     }
 }
 
@@ -411,7 +448,7 @@ fun VolumeRow(
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val volumeDown = stringResource(R.string.remote_key_volume_down)
         val volumeUp = stringResource(R.string.remote_key_volume_up)
-        if (RemoteKey.MUTE in keys) KeyButton(Icons.AutoMirrored.Filled.VolumeOff, stringResource(R.string.remote_key_mute), RemoteKey.MUTE, keys, actions.press, size = 48.dp)
+        if (RemoteKey.MUTE in keys) KeyButton(Icons.AutoMirrored.Filled.VolumeOff, stringResource(R.string.remote_key_mute), RemoteKey.MUTE, keys, actions.press, size = 56.dp)
         if (slider) {
             VolumeSlider(volumePercent, actions.setVolume, Modifier.weight(1f))
         } else {
@@ -440,14 +477,14 @@ fun VolumeColumn(
     if (!slider && !anyKey) return
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!slider && RemoteKey.VOLUME_UP in keys) {
-            KeyButton(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.remote_key_volume_up), RemoteKey.VOLUME_UP, keys, actions.press, size = 48.dp)
+            KeyButton(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.remote_key_volume_up), RemoteKey.VOLUME_UP, keys, actions.press, size = 56.dp)
         }
         if (slider) VolumeSlider(volumePercent, actions.setVolume, Modifier.weight(1f), vertical = true) else Spacer(Modifier.weight(1f))
         if (!slider && RemoteKey.VOLUME_DOWN in keys) {
-            KeyButton(Icons.AutoMirrored.Filled.VolumeDown, stringResource(R.string.remote_key_volume_down), RemoteKey.VOLUME_DOWN, keys, actions.press, size = 48.dp)
+            KeyButton(Icons.AutoMirrored.Filled.VolumeDown, stringResource(R.string.remote_key_volume_down), RemoteKey.VOLUME_DOWN, keys, actions.press, size = 56.dp)
         }
         if (RemoteKey.MUTE in keys) {
-            KeyButton(Icons.AutoMirrored.Filled.VolumeOff, stringResource(R.string.remote_key_mute), RemoteKey.MUTE, keys, actions.press, size = 48.dp)
+            KeyButton(Icons.AutoMirrored.Filled.VolumeOff, stringResource(R.string.remote_key_mute), RemoteKey.MUTE, keys, actions.press, size = 56.dp)
         }
     }
 }

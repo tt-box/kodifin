@@ -17,6 +17,9 @@ import io.github.ttbox.kodifin.model.RemoteController
 import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.RemoteKey
+import io.github.ttbox.kodifin.model.PlaybackTarget
+import io.github.ttbox.kodifin.model.SupportsTargets
+import io.github.ttbox.kodifin.model.SupportsTransferIn
 import io.github.ttbox.kodifin.model.SupportsTransferOut
 import io.github.ttbox.kodifin.model.TransferableMedia
 import io.github.ttbox.kodifin.upnp.UpnpRendererController
@@ -25,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -51,7 +55,7 @@ class RemoteViewModelTransferTest {
     private val jelly = Device("j", "Thor", DeviceKind.JELLYFIN, "10.0.0.3")
 
     /** Appareil factice : source (transférable) ou cible (lit les adresses, saute). */
-    private class Fake(override val device: Device, var media: TransferableMedia?, val seek: Boolean = true) :
+    private open class Fake(override val device: Device, var media: TransferableMedia?, val seek: Boolean = true) :
         RemoteController, SupportsTransferOut {
         override val capabilities = buildSet {
             add(Capability.PLAYBACK); add(Capability.PLAY_URL)
@@ -77,6 +81,17 @@ class RemoteViewModelTransferTest {
         }
     }
 
+    /** Serveur Jellyfin factice : sessions (cibles) et reprise d'un élément sur l'une d'elles. */
+    private class Server(device: Device, media: TransferableMedia?) : Fake(device, media), SupportsTargets, SupportsTransferIn {
+        override suspend fun targets() = listOf(
+            PlaybackTarget("phone", "Jellyfin Android – Pixel"),
+            PlaybackTarget("tv", "Jellyfin Tizen – TV"),
+        )
+        override val currentTargetId = "phone"
+        override suspend fun selectTarget(id: String) {}
+        override suspend fun resume(media: TransferableMedia, targetId: String) { log += "resume:${media.itemId}@${media.positionMs}>$targetId" }
+    }
+
     private class Share : LocalShare {
         val shared = mutableListOf<String>()
         override var isSharing = false
@@ -88,16 +103,20 @@ class RemoteViewModelTransferTest {
         override fun stop() { isSharing = false }
     }
 
-    private inner class Deps(private val scope: CoroutineScope, val media: TransferableMedia?) : RemoteDependencies {
+    private inner class Deps(private val scope: CoroutineScope, val media: TransferableMedia?, val from: Device = source) : RemoteDependencies {
         val created = mutableMapOf<String, Fake>()
         val share = Share()
         override suspend fun loadDevice(id: String) = listOf(source, tv, dlna, roku, jelly).firstOrNull { it.id == id }
-        override suspend fun createController(device: Device): RemoteController =
-            Fake(device, if (device.id == source.id) media else null, seek = device.kind != DeviceKind.ROKU).also { created[device.id] = it }
+        override suspend fun createController(device: Device): RemoteController {
+            val m = if (device.id == from.id) media else null
+            val c = if (device.kind == DeviceKind.JELLYFIN) Server(device, m) else Fake(device, m, seek = device.kind != DeviceKind.ROKU)
+            return c.also { created[device.id] = it }
+        }
         override suspend fun saveDevice(device: Device) {}
         override val backgroundScope: CoroutineScope get() = scope
         override suspend fun allDevices() = listOf(source, tv, dlna, roku, jelly)
         override val localShare: LocalShare get() = share
+        override fun discover() = flowOf(listOf(Device("cc-new", "Nouveau", DeviceKind.CHROMECAST, "10.0.0.80"), tv))
     }
 
     @Before
@@ -108,12 +127,12 @@ class RemoteViewModelTransferTest {
 
     private class Env(val vm: RemoteViewModel, val deps: RemoteViewModelTransferTest.Deps, val store: ViewModelStore, val messages: List<UiText>)
 
-    private fun TestScope.connected(media: TransferableMedia?): Env {
-        val deps = Deps(this, media)
+    private fun TestScope.connected(media: TransferableMedia?, from: Device = source): Env {
+        val deps = Deps(this, media, from)
         val store = ViewModelStore()
         val vm = ViewModelProvider.create(
             store,
-            viewModelFactory { initializer { RemoteViewModel(deps, source.id, null, SavedStateHandle(), dispatcher) } },
+            viewModelFactory { initializer { RemoteViewModel(deps, from.id, null, SavedStateHandle(), dispatcher) } },
         )[RemoteViewModel::class]
         val messages = mutableListOf<UiText>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.messages.collect { messages += it } }
@@ -134,6 +153,63 @@ class RemoteViewModelTransferTest {
         assertEquals(listOf("dlna", "r", "tv"), targets.map { it.device.id })
         assertTrue(targets.first().bubble)
         assertFalse(targets[1].bubble || targets[2].bubble)
+    }
+
+    @Test
+    fun `other sessions of the source server come first, named after the saved remote that pins them`() {
+        val pinned = Device("j2", "TV salon", DeviceKind.JELLYFIN, "10.0.0.3", extras = mapOf("sessionId" to "tv"))
+        val other = Device("j3", "Ailleurs", DeviceKind.JELLYFIN, "10.0.0.99", extras = mapOf("sessionId" to "web"))
+        val sessions = listOf(PlaybackTarget("phone", "Pixel"), PlaybackTarget("web", "Firefox"), PlaybackTarget("tv", "Tizen"))
+        val targets = sessionTargets(jelly, sessions, "phone", listOf(jelly, pinned, other))
+        assertEquals(listOf("Firefox", "TV salon"), targets.map { it.name })
+        assertEquals(listOf("session:web", "session:tv"), targets.map { it.key })
+        assertTrue(targets.all { it.device == jelly })
+    }
+
+    @Test
+    fun `jellyfin playback is resumed on another session of the same server`() = runTest(dispatcher) {
+        val env = connected(film.copy(itemId = "i1"), from = jelly)
+        env.vm.transfer.open()
+        advanceUntilIdle()
+        val targets = env.vm.state.value.transfer.targets
+        assertEquals("session:tv", targets.first().key)
+        // La session de la TV, puis les 4 appareils qui lisent une adresse (dont le Kodi).
+        assertEquals(5, targets.size)
+        env.vm.transfer.transferTo("session:tv", transcode = false, stopHere = true)
+        advanceUntilIdle()
+        assertEquals(listOf("resume:i1@600000>tv", "key:STOP"), env.deps.created.getValue(jelly.id).log)
+        assertTrue(UiText.Res(R.string.remote_transfer_done, "Jellyfin Tizen – TV") in env.messages)
+        close(env)
+    }
+
+    @Test
+    fun `discovered players exclude the source, listed devices and devices that cannot play urls`() {
+        val listed = transferTargets(listOf(source, tv, dlna, roku, jelly), source.id)
+        val found = listOf(
+            Device("cc-salon", "Salon TV", DeviceKind.CHROMECAST, "10.0.0.50"),
+            tv.copy(id = "autre-id"), // même Chromecast que l'enregistré (même hôte)
+            source.copy(id = "kodi-mdns"),
+            Device("jf", "Autre serveur", DeviceKind.JELLYFIN, "10.0.0.60"),
+        )
+        assertEquals(listOf("cc-salon"), discoveredTargets(found, listed, source.id, source).map { it.device.id })
+    }
+
+    @Test
+    fun `network search adds players that can then receive the transfer`() = runTest(dispatcher) {
+        val env = connected(film)
+        env.vm.transfer.open()
+        advanceUntilIdle()
+        env.vm.transfer.scan()
+        advanceUntilIdle()
+        val transfer = env.vm.state.value.transfer
+        assertFalse(transfer.scanning)
+        assertTrue(transfer.scanned)
+        assertEquals(listOf("cc-new"), transfer.discovered.map { it.device.id })
+        env.vm.transfer.transferTo("cc-new", transcode = false, stopHere = false)
+        advanceUntilIdle()
+        assertEquals("play:http://kodi/vfs/film.mkv|Film", env.deps.created.getValue("cc-new").log.first())
+        assertTrue(UiText.Res(R.string.remote_transfer_done, "Nouveau") in env.messages)
+        close(env)
     }
 
     @Test

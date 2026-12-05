@@ -62,11 +62,9 @@
     <string name="remote_back">Retour</string>
     <string name="remote_reconnect">Reconnecter</string>
     <string name="remote_more_actions">Plus d\'actions</string>
-    <string name="remote_switch_remote">Changer de télécommande</string>
-    <string name="remote_switch_header">Télécommandes</string>
+    <string name="remote_switch_remote">Changer d\'appareil ou de lecteur</string>
+    <string name="remote_switch_others">Autres lecteurs</string>
     <string name="remote_switch_current">Télécommande actuelle</string>
-    <string name="remote_target">Cible de lecture</string>
-    <string name="remote_target_none">Aucune session active</string>
     <string name="remote_target_current">Cible actuelle</string>
     <string name="remote_power">Alimentation</string>
     <string name="remote_power_wake">Allumer (Wake-on-LAN)</string>
@@ -220,7 +218,6 @@
     <!-- Transfert de lecture -->
     <string name="remote_transfer_title">Transférer la lecture</string>
     <string name="remote_transfer_current_media">Média en cours</string>
-    <string name="remote_transfer_resume_at">%1$s · reprise à %2$s</string>
     <string name="remote_transfer_no_target">Aucun autre appareil enregistré ne sait lire un média (Kodi, Chromecast, DLNA, AirPlay…).</string>
     <string name="remote_transfer_bubble">%1$s · conversion par BubbleUPnP Server</string>
     <string name="remote_transfer_transcode">Conversion par le serveur (H.264 / AAC)</string>
@@ -228,6 +225,14 @@
     <string name="remote_transfer_credentials_warning">L\'adresse envoyée au lecteur choisi contient l\'identifiant et le mot de passe de ce Kodi : il pourra les conserver. Préférez un compte Kodi dédié.</string>
     <string name="remote_transfer_stop_here">Arrêter la lecture sur %1$s</string>
     <string name="remote_transfer_confirm">Transférer</string>
+    <string name="remote_transfer_resume">Reprise à %1$s</string>
+    <string name="remote_transfer_section_server">Autres lecteurs de %1$s</string>
+    <string name="remote_transfer_section_saved">Mes appareils</string>
+    <string name="remote_transfer_section_network">Sur le réseau</string>
+    <string name="remote_transfer_scan">Rechercher sur le réseau</string>
+    <string name="remote_transfer_scan_again">Relancer la recherche</string>
+    <string name="remote_transfer_scanning">Recherche des lecteurs sur le réseau…</string>
+    <string name="remote_transfer_scan_none">Aucun autre lecteur trouvé sur le réseau.</string>
 
     <!-- Messages (snackbars) du ViewModel -->
     <string name="remote_wake_sent">Signal de réveil envoyé à %1$s</string>

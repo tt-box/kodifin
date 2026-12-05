@@ -1,5 +1,6 @@
 package io.github.ttbox.kodifin.ui.remote
 
+import io.github.ttbox.kodifin.voice.SpeechRecognizerPort
 import io.github.ttbox.kodifin.model.SupportsFullscreen
 import io.github.ttbox.kodifin.model.SupportsItemInfo
 import io.github.ttbox.kodifin.model.MediaItemInfo
@@ -68,6 +69,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -99,6 +101,8 @@ data class RemoteUiState(
     val series: SeriesState = SeriesState(),
     val search: SearchState = SearchState(),
     val transfer: TransferState = TransferState(),
+    /** Commande vocale en cours d'écoute. */
+    val voice: VoiceState = VoiceState(),
     /**
      * Dernier échec de connexion (ou connexion perdue) : titre et conseil, affichés en carte
      * jusqu'à la tentative suivante. `null` : aucun échec en cours.
@@ -153,8 +157,14 @@ interface RemoteDependencies {
     /** Appareils enregistrés (destinations d'un transfert de lecture). */
     suspend fun allDevices(): List<Device> = emptyList()
 
+    /** Découverte réseau (celle de l'accueil) : lecteurs non enregistrés vers lesquels transférer. */
+    fun discover(): Flow<List<Device>> = emptyFlow()
+
     /** Partage des fichiers du téléphone ; `null` : indisponible. */
     val localShare: LocalShare? get() = null
+
+    /** Reconnaissance vocale (commande vocale) ; aucune par défaut. */
+    val speech: SpeechRecognizerPort get() = SpeechRecognizerPort.None
 }
 
 fun AppContainer.remoteDependencies(networkInfo: NetworkInfo? = null): RemoteDependencies = object : RemoteDependencies {
@@ -169,7 +179,9 @@ fun AppContainer.remoteDependencies(networkInfo: NetworkInfo? = null): RemoteDep
     }
     override val backgroundScope: CoroutineScope get() = appScope
     override suspend fun allDevices(): List<Device> = devices.saved.first()
+    override fun discover(): Flow<List<Device>> = discovery.scan()
     override val localShare: LocalShare get() = this@remoteDependencies.localShare
+    override val speech: SpeechRecognizerPort get() = this@remoteDependencies.speech
 }
 
 class RemoteViewModel(
@@ -229,6 +241,7 @@ class RemoteViewModel(
     val series = SeriesFeature(session)
     val search = SearchFeature(session, searchDebounceMs)
     val transfer = TransferFeature(session, deps, deviceId)
+    val voice = VoiceFeature(session, deps.speech, search, ::playEntry)
 
     /** Affiches et vignettes, récupérées par le contrôleur courant et gardées en mémoire. */
     val images: ImageLoader<ImageBitmap> = ImageLoader(
@@ -304,6 +317,7 @@ class RemoteViewModel(
     fun onBackground() {
         if (cleared || backgroundSince != null) return
         backgroundSince = clock()
+        voice.stop()
         playbackJob?.cancel()
         playbackJob = null
     }

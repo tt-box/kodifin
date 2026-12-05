@@ -14,6 +14,13 @@ import io.github.ttbox.kodifin.data.SecretStore
 import io.github.ttbox.kodifin.discovery.androidDiscoveryManager
 import io.github.ttbox.kodifin.model.kodifinHttpClient
 import io.github.ttbox.kodifin.ui.remote.PanePreferences
+import io.github.ttbox.kodifin.assistant.AndroidAppFunctionsToggle
+import io.github.ttbox.kodifin.assistant.AssistantCommands
+import io.github.ttbox.kodifin.assistant.AssistantGate
+import io.github.ttbox.kodifin.ui.remote.remoteDependencies
+import io.github.ttbox.kodifin.voice.AndroidSpeechRecognizer
+import kotlinx.coroutines.flow.first
+import io.github.ttbox.kodifin.voice.SpeechRecognizerPort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -53,6 +60,14 @@ class AppContainer(context: Context) {
 
     /** Partage de fichiers du téléphone vers les lecteurs du réseau local (serveur HTTP local). */
     val localShare: LocalShare by lazy { AndroidLocalShare(appContext) }
+
+    /** Reconnaissance vocale : locale, ou service système si l'utilisateur l'a autorisé. */
+    val speech: SpeechRecognizerPort by lazy { AndroidSpeechRecognizer(appContext) }
+
+    /** Commandes appelables par l'assistant du système (AppFunctions), si l'utilisateur l'autorise. */
+    val assistant: AssistantCommands by lazy {
+        AssistantCommands(enabled = { settings.settings.first().assistant }, deps = remoteDependencies())
+    }
 }
 
 class KodifinApp : Application() {
@@ -64,6 +79,8 @@ class KodifinApp : Application() {
         container = AppContainer(this)
         // Disposition tablette (volet masqué, détails à droite) conservée d'un lancement à l'autre.
         PanePreferences.bind(container.settings, container.appScope)
+        // Fonctions de l'assistant (AppFunctions) visibles seulement si l'utilisateur l'a autorisé.
+        AssistantGate.bind(container.settings.assistant, AndroidAppFunctionsToggle(this), container.appScope)
     }
 }
 

@@ -31,6 +31,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.kotlin.serialization) apply false
+    alias(libs.plugins.ksp) apply false
     alias(libs.plugins.cyclonedx)
     alias(libs.plugins.kover)
 }
@@ -98,6 +99,17 @@ kover {
                     "io.github.ttbox.kodifin.firetv.DadbShell\$Companion\$dadbLink\$1",
                     // Profil Bluetooth HID Device d'Android (pile Bluetooth réelle).
                     "io.github.ttbox.kodifin.bluetooth.AndroidHidKeyboard*",
+                    "io.github.ttbox.kodifin.voice.AndroidSpeechRecognizer*",
+                    // AppFunctions : service (traduction vers l'API du système), son code généré
+                    // par KSP et l'adaptateur AppFunctionManager. La logique (AssistantCommands,
+                    // AssistantGate) reste mesurée.
+                    "io.github.ttbox.kodifin.assistant.BaseKodifinAppFunctionService*",
+                    "io.github.ttbox.kodifin.assistant.KodifinAppFunctionService*",
+                    "io.github.ttbox.kodifin.assistant.\$*",
+                    "io.github.ttbox.kodifin.assistant.RemoteDevice*",
+                    "io.github.ttbox.kodifin.assistant.NowPlaying*",
+                    "io.github.ttbox.kodifin.assistant.AndroidAppFunctionsToggle*",
+                    "appfunctions_aggregated_deps.*",
                     // Résolution des textes via les Resources Android (UiText lui-même reste mesuré).
                     "io.github.ttbox.kodifin.text.AndroidTextResources",
                     "io.github.ttbox.kodifin.text.AndroidTextResourcesKt",
