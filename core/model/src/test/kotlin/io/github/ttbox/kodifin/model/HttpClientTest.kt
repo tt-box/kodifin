@@ -47,7 +47,6 @@ class HttpClientTest {
     private fun redirect(code: Int, location: String) =
         MockResponse.Builder().code(code).setHeader("Location", location).build()
 
-    /** Requête authentifiée avec les jetons propres aux protocoles et un corps sensible. */
     private fun sensitivePost() = Request.Builder()
         .url(a.url("/Users/AuthenticateByName"))
         .header("X-Plex-Token", "plex-secret")

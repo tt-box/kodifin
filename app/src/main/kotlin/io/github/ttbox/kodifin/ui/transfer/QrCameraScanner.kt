@@ -17,6 +17,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Aperçu de la caméra (CameraX, PreviewView) qui lit un QR code, entièrement sur l'appareil :
@@ -38,12 +39,15 @@ fun QrCameraScanner(onResult: (String) -> Unit, onError: () -> Unit, modifier: M
         val mainExecutor = ContextCompat.getMainExecutor(context)
         val analysisExecutor = Executors.newSingleThreadExecutor()
         val decoder = QrFrameDecoder()
+        // Un résultat déjà posté sur le fil principal peut y arriver après Annuler : ignoré.
+        val disposed = AtomicBoolean(false)
         controller.setEnabledUseCases(CameraController.IMAGE_ANALYSIS)
         controller.imageAnalysisBackpressureStrategy = ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
         controller.setImageAnalysisAnalyzer(analysisExecutor, QrCameraAnalyzer(decoder) { text ->
-            mainExecutor.execute { currentOnResult(text) }
+            mainExecutor.execute { if (!disposed.get()) currentOnResult(text) }
         })
         controller.initializationFuture.addListener({
+            if (disposed.get()) return@addListener
             // Caméra arrière de préférence ; caméra avant si l'appareil n'a qu'elle (tablettes).
             val selector = when {
                 runCatching { controller.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) }.getOrDefault(false) ->
@@ -56,6 +60,7 @@ fun QrCameraScanner(onResult: (String) -> Unit, onError: () -> Unit, modifier: M
         }, mainExecutor)
         controller.bindToLifecycle(lifecycleOwner)
         onDispose {
+            disposed.set(true)
             controller.clearImageAnalysisAnalyzer()
             controller.unbind()
             analysisExecutor.shutdown()
@@ -73,7 +78,6 @@ fun QrCameraScanner(onResult: (String) -> Unit, onError: () -> Unit, modifier: M
     )
 }
 
-/** Passe le plan de luminance (Y) de chaque image YUV_420_888 au décodeur. */
 private class QrCameraAnalyzer(
     private val decoder: QrFrameDecoder,
     private val onDecoded: (String) -> Unit,

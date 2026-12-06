@@ -24,7 +24,6 @@ internal object PanePreferences {
     @Volatile private var hiddenChanged = false
     @Volatile private var detailsInPaneChanged = false
 
-    /** Volet de droite masqué (la télécommande reprend la place). */
     var hidden: Boolean
         get() = hiddenState
         set(value) {
@@ -65,7 +64,6 @@ internal object PanePreferences {
         }
     }
 
-    /** Remet l'état initial (tests). */
     internal fun reset() {
         hiddenState = false
         detailsInPaneState = false

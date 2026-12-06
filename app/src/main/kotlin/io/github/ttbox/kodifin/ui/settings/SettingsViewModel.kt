@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.IOException
 
-/** Écran des réglages globaux : lecture en continu et écritures atomiques. */
 class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
 
     /** `null` tant que les réglages n'ont pas été lus (évite d'afficher des valeurs par défaut fugaces). */

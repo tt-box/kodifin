@@ -28,7 +28,6 @@ import java.util.concurrent.TimeUnit
 import org.junit.Test
 import kotlin.test.assertEquals
 
-/** Transport factice qui pousse des notifications (comme le WebSocket). */
 private class PushTransport : KodiTransport {
     val events = MutableSharedFlow<KodiNotification>(extraBufferCapacity = 16)
     override val notifications = events
@@ -140,7 +139,6 @@ class KodiPushTest {
                 },
             ).build(),
         )
-        // Seconde connexion : répond normalement.
         server.enqueue(
             MockResponse.Builder().webSocketUpgrade(
                 object : WebSocketListener() {
@@ -169,6 +167,51 @@ class KodiPushTest {
                 }
                 assertEquals("pong", transport.call(KodiMethod.PING).jsonPrimitive.contentOrNull)
             }
+            // Première réponse reçue : la prochaine perte repartira du premier délai.
+            assertEquals(0, transport.reconnectAttempts)
+        } finally {
+            transport.close()
+            http.release()
+            server.close()
+        }
+    }
+
+    @Test
+    fun `a server that accepts then closes at once does not reset the reconnect delay`() = runBlocking {
+        val server = MockWebServer()
+        val thirdClosed = CompletableDeferred<Unit>()
+        repeat(3) { index ->
+            server.enqueue(
+                MockResponse.Builder().webSocketUpgrade(
+                    object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: Response) {
+                            webSocket.close(1001, "refus")
+                        }
+
+                        // Le client a déjà constaté la perte (et programmé la suite) quand il répond.
+                        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                            if (index == 2) thirdClosed.complete(Unit)
+                        }
+
+                        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                            if (index == 2) thirdClosed.complete(Unit)
+                        }
+                    },
+                ).build(),
+            )
+        }
+        server.start()
+        val http = OkHttpClient()
+        val url = server.url("/jsonrpc").toString().replaceFirst("http", "ws")
+        // Deux reconnexions immédiates, puis un délai bien plus long que le test.
+        val transport = KodiWebSocketTransport(http, url, 2_000, reconnectDelaysMs = listOf(0, 0, 60_000))
+        try {
+            withTimeout(5_000) {
+                transport.open()
+                thirdClosed.await()
+            }
+            assertEquals(3, transport.reconnectAttempts)
+            assertEquals(3, server.requestCount)
         } finally {
             transport.close()
             http.release()

@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -71,7 +73,6 @@ import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.text.UiText
 import io.github.ttbox.kodifin.ui.text.asString
 
-/** Touches proposées à l'essai, par groupe : ressource du libellé et touche HID. */
 private val MEDIA_KEYS = listOf(
     R.string.bt_keyboard_key_play_pause to RemoteKey.PLAY_PAUSE, R.string.bt_keyboard_key_stop to RemoteKey.STOP,
     R.string.bt_keyboard_key_previous to RemoteKey.PREVIOUS, R.string.bt_keyboard_key_next to RemoteKey.NEXT,
@@ -124,7 +125,8 @@ fun BluetoothKeyboardScreen(onBack: () -> Unit) {
         },
     ) { padding ->
         Column(
-            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()
+                .verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(

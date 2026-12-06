@@ -13,17 +13,13 @@ import io.github.ttbox.kodifin.model.UnsupportedActionException
 import io.github.ttbox.kodifin.model.requireKey
 import java.text.Normalizer
 
-/** Exécution de commandes shell sur l'appareil (ADB). Abstraite pour les tests. */
+/** Abstraite pour les tests. */
 interface AdbShell {
     suspend fun shell(command: String): String
     suspend fun close() {}
 }
 
-/**
- * Fire TV (et Android TV / Google TV) via le débogage ADB réseau (port 5555).
- * Prérequis côté téléviseur : options développeur → débogage ADB activé, puis
- * acceptation de la clé de Kodifin à la première connexion.
- */
+/** Port 5555 ; prérequis : débogage ADB activé et clé de Kodifin acceptée à la première connexion. */
 class FireTvController(
     override val device: Device,
     private val shell: AdbShell,
@@ -36,12 +32,12 @@ class FireTvController(
     )
     override val supportedKeys = KEYCODES.keys
 
-    /** Android 5.x : le script `input` réinterprète son argument (voir [textCommands]). */
+    /** Voir [textCommands]. */
     @Volatile
     private var legacyInput = false
 
     override suspend fun connect() {
-        // Vérifie la connexion et repère la version d'Android pour la saisie de texte.
+        // Version d'Android lue pour la saisie de texte.
         val sdk = shell.shell("getprop ro.build.version.sdk").trim().toIntOrNull()
         legacyInput = sdk != null && sdk <= LEGACY_INPUT_MAX_SDK
     }
@@ -66,21 +62,9 @@ class FireTvController(
         }
     }
 
-    /**
-     * Lance l'application [packageName]. Un nom de paquet invalide (qui pourrait injecter une
-     * commande shell) est refusé par une erreur typée, traduisible par l'application.
-     */
-    suspend fun launchApp(packageName: String) {
-        if (!PACKAGE_NAME.matches(packageName)) throw RemoteException(RemoteError.InvalidAddress(packageName))
-        shell.shell("monkey -p $packageName -c android.intent.category.LAUNCHER 1")
-    }
-
     override suspend fun disconnect() = shell.close()
 
     companion object {
-        private val PACKAGE_NAME = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
-
-        /** Codes `KeyEvent` Android. */
         val KEYCODES: Map<RemoteKey, Int> = mapOf(
             RemoteKey.UP to 19,
             RemoteKey.DOWN to 20,
@@ -104,7 +88,7 @@ class FireTvController(
 
         private const val KEYCODE_ENTER = 66
 
-        /** Protège un argument pour `sh` : entoure de quotes simples et échappe celles du texte. */
+        /** Quotes simples ; celles du texte sont échappées. */
         fun shellQuote(value: String): String {
             require('\u0000' !in value) { "Caractère nul interdit" }
             return "'" + value.replace("'", "'\\''") + "'"
@@ -114,27 +98,17 @@ class FireTvController(
         const val LEGACY_INPUT_MAX_SDK = 22
 
         /**
-         * Sous Android 5.x, `/system/bin/input` relance la classe Java avec `$*` non protégé :
-         * l'argument subit un second découpage et un développement des jokers (`*`, `?`, `[`),
-         * « ? » devenant par exemple le nom d'un fichier de la racine. On appelle alors la
-         * classe directement, comme le fait ce script, avec un argument correctement protégé.
+         * Sous Android 5.x, `/system/bin/input` relance la classe Java avec `$*` non protégé (redécoupage et jokers) :
+         * on appelle la classe directement avec un argument protégé.
          */
         private const val LEGACY_INPUT =
             "CLASSPATH=/system/framework/input.jar app_process /system/bin com.android.commands.input.Input"
 
         /**
-         * Traduit un texte en commandes `input text`. Deux niveaux d'interprétation :
-         * - le shell `sh -c` de l'appareil : chaque morceau est entouré de quotes simples
-         *   ([shellQuote]), ce qui neutralise espaces, `&`, `;`, `|`, `<`, `>`, `(`, `)`, `$`,
-         *   `` ` ``, `\`, `"`, `*`, `?`… ; la quote simple elle-même s'écrit `'\''` ;
-         * - `input text` (InputShellCommand, AOSP) : seule la séquence `%s` est spéciale et
-         *   devient un espace ; un `%` suivi d'autre chose reste littéral. L'espace (et la
-         *   tabulation) s'écrit donc `%s`, et une séquence « %s » réellement tapée est coupée
-         *   entre `%` et `s` en deux commandes, sans quoi elle deviendrait un espace.
-         *
-         * Seul l'ASCII imprimable est accepté : les accents sont retirés (« télé » → « tele »),
-         * les autres caractères sont refusés plutôt que d'être perdus silencieusement ; un
-         * retour à la ligne devient la touche Entrée. [kind] : type d'appareil porté par l'erreur.
+         * Deux niveaux : `sh -c` (chaque morceau entre quotes simples via [shellQuote], la quote s'écrit `'\''`), puis
+         * `input text` où seul `%s` est spécial (devient un espace) : l'espace s'écrit `%s` et un « %s » tapé est coupé
+         * entre `%` et `s`. ASCII imprimable seulement : accents retirés, autres caractères refusés plutôt que perdus ;
+         * un retour à la ligne devient Entrée.
          */
         fun textCommands(text: String, legacyInput: Boolean = false, kind: DeviceKind? = null): List<String> {
             val ascii = Normalizer.normalize(text, Normalizer.Form.NFD).replace(COMBINING_MARKS, "")
@@ -154,10 +128,7 @@ class FireTvController(
             return commands
         }
 
-        /**
-         * Découpe une ligne en arguments pour `input text` : espaces encodés `%s`, et nouvel
-         * argument chaque fois qu'un `%` littéral précède un `s` littéral.
-         */
+        /** Nouvel argument chaque fois qu'un `%` littéral précède un `s` littéral. */
         internal fun inputTextChunks(line: String): List<String> {
             val chunks = mutableListOf<String>()
             val chunk = StringBuilder()
@@ -176,7 +147,7 @@ class FireTvController(
 
         private val COMBINING_MARKS = Regex("\\p{Mn}+")
 
-        // Type générique (audio, image ou vidéo, sous-type joker) attendu par l'intention VIEW.
+        // Sous-type joker, attendu par l'intention VIEW.
         fun mimeFor(url: String): String {
             val mime = MediaTypes.forUrl(url)
             return when {

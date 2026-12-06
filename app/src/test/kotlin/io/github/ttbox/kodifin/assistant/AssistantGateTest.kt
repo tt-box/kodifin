@@ -33,7 +33,6 @@ class AssistantGateTest {
         job.cancel()
     }
 
-    /** Les identifiants doivent couvrir exactement les fonctions générées (schéma KSP). */
     @Test
     fun `identifiants alignes sur le schema genere`() {
         val schema = File("build/generated/ksp/debug/resources/assets/kodifin_app_function_service.xml")

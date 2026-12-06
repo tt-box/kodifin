@@ -87,8 +87,6 @@ private fun EmptyText(text: String) {
     }
 }
 
-// --- File d'attente ---------------------------------------------------------------------------
-
 @Composable
 fun QueuePanel(
     queue: QueueState,
@@ -115,7 +113,6 @@ fun QueuePanel(
         if (queue.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (queue.loaded && queue.items.isEmpty()) EmptyText(stringResource(R.string.remote_queue_empty))
         val listState = rememberLazyListState()
-        // Amène l'élément en cours à l'écran à l'ouverture et à chaque changement.
         LaunchedEffect(queue.position) { queue.position?.let { listState.scrollToItem((it - 1).coerceAtLeast(0)) } }
         LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
             itemsIndexed(queue.items, key = { index, item -> "$index:${item.id}" }) { index, item ->
@@ -150,8 +147,6 @@ fun QueuePanel(
     }
 }
 
-// --- Bibliothèque -----------------------------------------------------------------------------
-
 @Composable
 fun LibraryPanel(
     library: LibraryState,
@@ -162,7 +157,6 @@ fun LibraryPanel(
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Recherche plein écran disponible : champ « Rechercher » en tête du volet. */
     onSearch: (() -> Unit)? = null,
     /** Affiches disponibles : grille au lieu de la liste dès qu'un élément a une image. */
     images: Boolean = false,
@@ -253,7 +247,6 @@ fun LibraryPanel(
     }
 }
 
-/** Faux champ de saisie : ouvre la recherche plein écran. */
 @Composable
 private fun SearchLauncher(onSearch: () -> Unit) {
     Surface(

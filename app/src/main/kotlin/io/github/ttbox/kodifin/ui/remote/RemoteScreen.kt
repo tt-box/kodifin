@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
@@ -46,10 +47,12 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.withResumed
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.ttbox.kodifin.connection.AndroidNetworkChanges
 import io.github.ttbox.kodifin.connection.AndroidNetworkInfo
 import io.github.ttbox.kodifin.container
 import io.github.ttbox.kodifin.model.Capability
@@ -70,11 +73,8 @@ fun RemoteScreen(
     sharedUrl: String?,
     onBack: () -> Unit,
     onEdit: () -> Unit = {},
-    /** Ouvre directement la télécommande d'un autre appareil enregistré. */
     onSwitch: (String) -> Unit = {},
-    /** Réglage global « Garder l'écran allumé » sur la télécommande (fourni par l'appelant). */
     keepScreenOn: Boolean = false,
-    /** Réglages de la commande vocale (bouton micro, repli en ligne autorisé). */
     voice: VoiceSettings = VoiceSettings(),
 ) {
     val context = LocalContext.current
@@ -82,8 +82,9 @@ fun RemoteScreen(
         key = deviceId,
         factory = viewModelFactory {
             initializer {
-                val network = AndroidNetworkInfo(context.applicationContext)
-                RemoteViewModel(context.container.remoteDependencies(network), deviceId, sharedUrl, createSavedStateHandle())
+                val app = context.applicationContext
+                val deps = context.container.remoteDependencies(AndroidNetworkInfo(app), AndroidNetworkChanges(app))
+                RemoteViewModel(deps, deviceId, sharedUrl, createSavedStateHandle())
             }
         },
     )
@@ -172,6 +173,7 @@ fun RemoteScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.onForeground() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.onBackground() }
     var volumeKeyHandled by remember { mutableStateOf(false) }
+    val compactBar = compactTopBar(LocalConfiguration.current.screenWidthDp)
 
     Scaffold(
         modifier = Modifier
@@ -204,6 +206,7 @@ fun RemoteScreen(
                 voiceEnabled = voice.enabled,
                 onVoice = onVoice,
                 onTransfer = vm.transfer::open,
+                compact = compactBar,
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -268,6 +271,11 @@ fun RemoteScreen(
             onSendFile = { sheet = false; pickFile.launch(arrayOf("video/*", "audio/*", "image/*")) },
             onTransfer = { sheet = false; vm.transfer.open() },
             onStopSharing = { sheet = false; vm.transfer.stopSharing() },
+            onVoice = if (compactBar && voice.enabled && state.connected) {
+                { sheet = false; onVoice() }
+            } else {
+                null
+            },
         )
     }
 
@@ -280,12 +288,16 @@ fun RemoteScreen(
         )
     }
 
-    // Transfert avec arrêt de la lecture ici : la télécommande suit la destination.
+    // Transfert avec arrêt de la lecture ici : la télécommande suit la destination. La navigation
+    // refuse un écran qui n'est pas RESUMED (transition, dialogue système) : la demande n'est
+    // consommée qu'une fois l'écran au premier plan, sinon le suivi serait perdu.
     val follow = state.transfer.followDeviceId
-    LaunchedEffect(follow) {
+    LaunchedEffect(follow, lifecycleOwner) {
         if (follow != null) {
-            vm.transfer.consumeFollow()
-            onSwitch(follow)
+            lifecycleOwner.lifecycle.withResumed {
+                onSwitch(follow)
+                vm.transfer.consumeFollow()
+            }
         }
     }
     if (state.transfer.open) {

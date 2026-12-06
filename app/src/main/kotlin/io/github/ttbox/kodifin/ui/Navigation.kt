@@ -48,7 +48,6 @@ data class RemoteRoute(val deviceId: String, val sharedUrl: String? = null)
 @Serializable
 object PlexLinkRoute
 
-/** Appairage ADB en débogage sans fil (Android 11+). */
 @Serializable
 object AdbPairingRoute
 
@@ -56,11 +55,10 @@ object AdbPairingRoute
 @Serializable
 object BluetoothKeyboardRoute
 
-/** Réglages globaux (écran allumé, Chromecast). */
 @Serializable
 object SettingsRoute
 
-/** Export / import des appareils ; [deviceId] : appareil présélectionné pour le QR code. */
+/** [deviceId] : appareil présélectionné pour le QR code. */
 @Serializable
 data class TransferRoute(val deviceId: String? = null)
 
@@ -72,7 +70,6 @@ data class TransferRoute(val deviceId: String? = null)
 private val NavBackStackEntry.isResumed: Boolean
     get() = lifecycle.currentState == Lifecycle.State.RESUMED
 
-/** Vrai si cette entrée est la télécommande de l'appareil [deviceId]. */
 private fun NavBackStackEntry?.isRemoteOf(deviceId: String): Boolean =
     this != null && destination.hasRoute<RemoteRoute>() && toRoute<RemoteRoute>().deviceId == deviceId
 

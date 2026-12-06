@@ -26,6 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      # actions: write : relance des workflows sur main après la fusion (voir plus bas).
+      actions: write
       contents: write
       pull-requests: write
     concurrency:
@@ -71,3 +73,8 @@ jobs:
           # --match-head-commit : échoue si la branche a bougé depuis la CI verte.
           gh pr merge "$pr" -R "$REPO" --squash --delete-branch --match-head-commit "$HEAD_SHA"
           echo "PR #$pr fusionnée."
+          # Le push de cette fusion (GITHUB_TOKEN) ne déclenche aucun workflow : sans relance
+          # explicite, ni la CI (badges, scan) ni le graphe de dépendances ne tourneraient sur le
+          # nouveau main. workflow_dispatch est l'exception admise pour ce jeton.
+          gh workflow run ci.yml -R "$REPO" --ref main
+          gh workflow run dependency-graph.yml -R "$REPO" --ref main

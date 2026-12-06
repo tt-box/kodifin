@@ -4,7 +4,6 @@ import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.model.PlaybackTarget
 
-/** Ligne du sélecteur de télécommandes : appareil enregistré, détail affiché, appareil actuel. */
 data class SwitchEntry(val device: Device, val detail: String, val current: Boolean)
 
 /**
@@ -23,7 +22,6 @@ sealed interface SwitchItem {
     data class Player(val target: PlaybackTarget, val current: Boolean, override val depth: Int) : SwitchItem
 }
 
-/** Passage direct d'une télécommande enregistrée à une autre (logique pure, testée sur JVM). */
 object RemoteSwitcher {
     /** Serveurs multimédia dont les lecteurs (sessions) se pilotent à travers le serveur. */
     private val SERVER_KINDS = setOf(DeviceKind.JELLYFIN, DeviceKind.EMBY)

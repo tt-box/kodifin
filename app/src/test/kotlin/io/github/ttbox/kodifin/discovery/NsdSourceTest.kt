@@ -17,7 +17,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetAddress
 
-/** Faux NsdManager : le test déclenche lui-même les rappels. */
 private class FakeNsd : NsdBackend {
     lateinit var events: NsdBackend.Events
     var stopped = 0

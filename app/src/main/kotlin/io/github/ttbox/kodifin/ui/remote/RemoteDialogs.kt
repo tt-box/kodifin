@@ -56,7 +56,6 @@ fun TextInputDialog(
     )
 }
 
-/** Message à afficher sur l'écran piloté : titre et texte. */
 @Composable
 fun NotifyDialog(onDismiss: () -> Unit, onConfirm: (title: String, text: String) -> Unit) {
     var title by rememberSaveable { mutableStateOf("Kodifin") }
@@ -84,7 +83,6 @@ fun NotifyDialog(onDismiss: () -> Unit, onConfirm: (title: String, text: String)
     )
 }
 
-/** Confirmation d'une action irréversible ou dérangeante (alimentation, vidage de file). */
 @Composable
 fun ConfirmDialog(title: String, text: String, confirmLabel: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     val haptic = LocalHapticFeedback.current

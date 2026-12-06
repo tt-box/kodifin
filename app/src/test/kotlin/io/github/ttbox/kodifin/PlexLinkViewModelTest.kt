@@ -46,14 +46,14 @@ class PlexLinkViewModelTest {
         var checks = 0
         var pinFailure: Exception? = null
 
-        /** Réponse de chaque vérification ; une valeur non complétée simule une requête en cours. */
+        /** Une valeur non complétée simule une requête en cours. */
         var answer: suspend () -> String? = { null }
 
         var users: List<PlexHomeUser> = emptyList()
         var usersFailure: Exception? = null
         val homeRequests = mutableListOf<String>()
 
-        /** Appels de bascule : (jeton du compte, uuid, PIN). */
+        /** (jeton du compte, uuid, PIN) */
         val switches = mutableListOf<Triple<String, String, String?>>()
         var switchAnswer: suspend (PlexHomeUser, String?) -> String = { user, _ -> "tok-${user.uuid}" }
 
@@ -191,7 +191,7 @@ class PlexLinkViewModelTest {
         assertEquals(PlexLinkState.WaitingForCode("ABCD"), vm.state.value)
     }
 
-    // --- Plex Home : choix du profil après liaison.
+    // Plex Home : choix du profil après liaison.
 
     private val parent = PlexHomeUser(1, "u-parent", "Parent", admin = true)
     private val child = PlexHomeUser(2, "u-enfant", "Enfant", restricted = true)
@@ -204,7 +204,6 @@ class PlexLinkViewModelTest {
         assertEquals(UiText.Res(R.string.plex_user_number, 12L), PlexHomeUser(12, "u12").nameText())
     }
 
-    /** Lie le compte (jeton « tok ») et attend l'écran de choix. */
     private fun kotlinx.coroutines.test.TestScope.linkedHome(deps: Deps): PlexLinkViewModel {
         deps.answer = { "tok" }
         deps.users = listOf(parent, child, locked)

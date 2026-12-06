@@ -21,7 +21,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Disposition tablette : relue au démarrage, enregistrée à chaque changement. */
 class PanePreferencesTest {
     private val scope = CoroutineScope(Dispatchers.Default + Job())
 

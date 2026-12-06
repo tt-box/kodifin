@@ -17,7 +17,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** Export / import à travers le dépôt réel (DataStore sur dossier temporaire). */
 class DeviceRepositoryTransferTest {
     @get:Rule
     val tmp = TemporaryFolder()

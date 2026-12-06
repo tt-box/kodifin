@@ -57,10 +57,14 @@ class BuildDeviceTest {
     fun `new credentials drop the previous secret and token`() {
         val saved = Device(
             "j", "Jelly", DeviceKind.JELLYFIN, "10.0.0.2", 8096,
-            mapOf("username" to "old", "token" to "t", "userId" to "42", "sessionId" to "s", "password" to "leak"),
+            mapOf(
+                "username" to "old", "token" to "t", "userId" to "42", "sessionId" to "s", "sessionDeviceId" to "tv",
+                "password" to "leak",
+            ),
         )
+        // La session imposée appartient à l'ancien compte : elle n'est pas gardée.
         val draft = form(prefill = saved, kind = DeviceKind.JELLYFIN, username = "new", password = "pw")
-        assertEquals(mapOf("username" to "new", "sessionId" to "s"), draft.device.extras)
+        assertEquals(mapOf("username" to "new"), draft.device.extras)
         assertEquals("pw", draft.password)
     }
 
@@ -86,9 +90,17 @@ class BuildDeviceTest {
         val downgraded = buildDevice(https, DeviceKind.KODI, "", "10.0.0.2", "8080", "", "kodi", "", DeviceOptions.read(saved))
         assertFalse(DeviceSecrets.ENCRYPTED_PASSWORD in downgraded.device.extras)
         // Jetons (Jellyfin) : même règle.
-        val jelly = Device("j", "J", DeviceKind.JELLYFIN, "10.0.0.2", 8096, mapOf("username" to "u", "token_enc" to "enc:t", "userId" to "1"))
+        val jelly = Device(
+            "j", "J", DeviceKind.JELLYFIN, "10.0.0.2", 8096,
+            mapOf("username" to "u", "token_enc" to "enc:t", "userId" to "1", "sessionId" to "s", "sessionDeviceId" to "tv"),
+        )
         val movedJelly = form(prefill = jelly, kind = DeviceKind.JELLYFIN, username = "u", host = "10.0.0.9")
+        // Session imposée : retirée aussi, la machine n'existe pas forcément sur la nouvelle cible.
         assertEquals(mapOf("username" to "u", "userId" to "1"), movedJelly.device.extras)
+        // Même cible, même compte : conservée.
+        val kept = form(prefill = jelly, kind = DeviceKind.JELLYFIN, username = "u", host = "10.0.0.2").device.extras
+        assertEquals("s", kept["sessionId"])
+        assertEquals("tv", kept["sessionDeviceId"])
     }
 
     @Test

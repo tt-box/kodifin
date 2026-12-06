@@ -28,16 +28,13 @@ data class BluetoothKeyboardUiState(
     /** Appareils déjà appairés avec la tablette (la TV y figure après le premier appairage). */
     val hosts: List<HidHost> = emptyList(),
     val layout: KeyboardLayout = KeyboardLayout.AZERTY_FR,
-    /** Retour de la dernière touche : « Envoyé : Haut » ou l'échec. */
     val feedback: UiText? = null,
 ) {
     val canSend: Boolean get() = link.connected != null
 }
 
-/** Écran de test du clavier Bluetooth : déclaration, connexion à la TV, envoi de touches et de texte. */
 class BluetoothKeyboardViewModel(
     private val port: HidKeyboardPort,
-    /** Durée d'appui simulée entre l'appui et le relâchement. */
     private val holdMs: Long = KEY_HOLD_MS,
 ) : ViewModel() {
     private val local = MutableStateFlow(BluetoothKeyboardUiState())
@@ -48,7 +45,6 @@ class BluetoothKeyboardViewModel(
     /** Une séquence de touches à la fois : deux saisies ne s'entremêlent pas. */
     private val sending = Mutex()
 
-    /** Relit la disponibilité (permission, Bluetooth activé) et déclare le clavier si possible. */
     fun refresh() {
         val availability = port.availability()
         val ready = availability == HidAvailability.READY

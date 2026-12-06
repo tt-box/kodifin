@@ -27,7 +27,6 @@ import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.TimeUnit
 
-/** Séries, recherche, images et enrichissement des entrées de bibliothèque. */
 class MediaServerMediaTest {
     private lateinit var server: MockWebServer
 

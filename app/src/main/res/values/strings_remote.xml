@@ -154,9 +154,6 @@
     <string name="remote_repeat_all">Tout répéter</string>
     <string name="remote_shuffle_summary">aléatoire</string>
     <string name="remote_shuffle">Lecture aléatoire</string>
-    <string name="remote_speed_paused">En pause</string>
-    <string name="remote_speed_normal">Normale</string>
-    <string name="remote_speed_factor">×%1$s</string>
     <string name="remote_fullscreen_on">Plein écran (activé)&#160;:</string>
     <string name="remote_fullscreen_off">Plein écran (désactivé)&#160;:</string>
     <string name="remote_fullscreen_unknown">Plein écran&#160;:</string>

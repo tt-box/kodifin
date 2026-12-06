@@ -67,7 +67,6 @@ private class FakeSession(
     override var isMute = false
 }
 
-/** Faux SDK : routes, session courante et SessionManager. */
 private class FakePlatform : CastPlatform {
     val routes = mutableListOf(
         CastRoute("route-salon", "192.168.1.20", "cast-salon"),
@@ -79,10 +78,9 @@ private class FakePlatform : CastPlatform {
     val listeners = mutableListOf<CastSessionEvents>()
     var readyFailure: Exception? = null
 
-    /** SDK bloqué à l'initialisation tant qu'il n'est pas complété. */
     var readyGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
-    /** Réaction à la sélection d'une route ; par défaut la session s'ouvre aussitôt. */
+    /** Par défaut la session s'ouvre aussitôt. */
     var onSelect: (CastRoute) -> Unit = { route ->
         val session = FakeSession(route.deviceId)
         current = session
@@ -439,7 +437,6 @@ class CastControllerTest {
     }
 }
 
-/** Application des réglages Chromecast (sous-titres, débit, déconnexion automatique). */
 class CastSettingsControllerTest {
     private val platform = FakePlatform()
     private var settings = CastSettings()
@@ -508,6 +505,22 @@ class CastSettingsControllerTest {
         settings = CastSettings(autoDisconnect = true)
         controller().disconnect()
         assertEquals(1, platform.ended)
+    }
+
+    @Test
+    fun `replacing the connection keeps the cast session for the next controller`() = runTest {
+        val media = FakeMedia()
+        platform.current = FakeSession("cast-salon", media = media)
+        val autoDisconnect = { CastSettings(autoDisconnect = true) }
+        val old = CastController(chromecast(), platform, EmptyCoroutineContext, settings = autoDisconnect)
+        old.connect()
+        old.detach()
+        val fresh = CastController(chromecast(), platform, EmptyCoroutineContext, settings = autoDisconnect)
+        fresh.connect()
+        fresh.send(RemoteKey.PLAY_PAUSE)
+        assertEquals(0, platform.ended)
+        assertTrue(platform.selected.isEmpty())
+        assertEquals(listOf("toggle"), media.calls)
     }
 
     @Test

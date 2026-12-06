@@ -18,14 +18,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
-import java.io.File
 import java.io.IOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -125,32 +123,6 @@ class FireTvUrlTest {
     }
 }
 
-class AdbIdentityLockTest {
-    @Test
-    fun `identity loads concurrently with key regeneration under the same lock`() {
-        val dir = Files.createTempDirectory("adbid").toFile()
-        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
-        try {
-            AdbKeys.load(dir)
-            val tasks = (1..8).map { i ->
-                pool.submit<Unit> {
-                    if (i % 2 == 0) {
-                        // Régénération forcée (paire corrompue) pendant les lectures de l'identité.
-                        AdbKeys.locked(dir) { File(dir, "adbkey").writeText("corrompu"); AdbKeys.load(dir) }
-                    } else {
-                        val identity = AdbIdentity.load(dir)
-                        assertTrue(identity.adbPublicKey.isNotBlank())
-                    }
-                }
-            }
-            tasks.forEach { it.get(60, TimeUnit.SECONDS) }
-        } finally {
-            pool.shutdownNow()
-            dir.deleteRecursively()
-        }
-    }
-}
-
 class DadbShellTest {
     @Test
     fun `an idle kept connection is probed and replaced before the command is sent`() = runTest {
@@ -201,7 +173,6 @@ class DadbShellTest {
         // La commande a pu être exécutée avant la coupure : pas de second envoi.
         assertEquals(listOf("echo", "input text a"), commands)
         assertTrue(links.single().closed)
-        // La commande suivante ouvre une connexion neuve.
         shell.shell("echo")
         assertEquals(2, links.size)
     }
@@ -325,7 +296,6 @@ class DadbShellTest {
         // Délai du widget écoulé : l'appelant est rendu sans attendre les délais de lecture d'ADB.
         withTimeout(2_000) { pending.cancelAndJoin() }
         assertTrue("lien de la commande abandonnée fermé", links.first().closed)
-        // La commande suivante rouvre une connexion.
         shell.shell("echo")
         assertEquals(2, links.size)
     }
@@ -462,24 +432,4 @@ private class BlockingLink(private val behaviour: () -> ShellResult?) : AdbLink 
     override fun close() = closedLatch.countDown()
 
     val closed: Boolean get() = closedLatch.count == 0L
-}
-
-class AdbKeysTest {
-    @Test
-    fun `key pair is generated once then reused, and regenerated when corrupt`() {
-        val dir = Files.createTempDirectory("adbkeys").toFile()
-        try {
-            AdbKeys.load(dir)
-            val private = File(dir, "adbkey")
-            val first = private.readText()
-            AdbKeys.load(dir)
-            assertEquals(first, private.readText())
-            private.writeText("corrompu")
-            AdbKeys.load(dir)
-            assertTrue(private.readText().contains("PRIVATE KEY"))
-            assertFalse(File(dir, "adbkey.tmp").exists())
-        } finally {
-            dir.deleteRecursively()
-        }
-    }
 }

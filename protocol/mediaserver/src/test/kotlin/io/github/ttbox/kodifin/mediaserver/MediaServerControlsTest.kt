@@ -28,7 +28,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** Contrôles avancés : pistes, sauts, modes, interface, bibliothèque, file, cibles. */
 class MediaServerControlsTest {
     private lateinit var server: MockWebServer
 
@@ -512,7 +511,6 @@ class MediaServerControlsTest {
         )
         server.next()
 
-        // Sélection automatique : la session en lecture.
         json(sessions)
         c.connect()
         server.next()

@@ -23,54 +23,42 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Redessine un widget après un changement de son contenu (implémentation Glance : [GlanceWidgetUpdater]). */
 fun interface WidgetUpdater {
     suspend fun update(widgetId: Int)
 
     /**
-     * Redessine [widgetId] vers l'instant [atMillis] (horloge murale), sans le réveil de l'appareil :
-     * l'état « périmé » ([WidgetUiModel.isStale]) n'est évalué qu'au rendu, rien d'autre ne le
-     * relancerait. Remplace le rendu déjà programmé pour ce widget. Sans effet par défaut.
+     * Rendu programmé sans réveil de l'appareil : l'état « périmé » ([WidgetUiModel.isStale]) n'est
+     * évalué qu'au rendu. Remplace le rendu déjà programmé pour ce widget.
      */
     fun scheduleRender(widgetId: Int, atMillis: Long) = Unit
 }
 
 /**
- * Logique des widgets, sans Android : chaque appui ouvre une connexion ponctuelle
- * ([OneShotRemote] : restriction réseau, jetons, Chromecast laissé ouvert), envoie la commande,
- * relit l'état puis enregistre le nouveau contenu. Aucune interrogation périodique.
- *
- * Chaque commande est bornée par [commandTimeoutMs] (au-delà : « Injoignable ») et les commandes
- * d'un même widget s'exécutent l'une après l'autre, sans bloquer les autres widgets.
+ * Chaque appui ouvre une connexion ponctuelle ([OneShotRemote]), envoie la commande, relit l'état et
+ * l'enregistre ; aucune interrogation périodique. Commandes bornées par [commandTimeoutMs] et
+ * sérialisées par widget, sans bloquer les autres widgets.
  */
 class WidgetCommands(
     private val store: WidgetStore,
     private val deps: RemoteDependencies,
     private val remote: OneShotRemote,
     private val updater: WidgetUpdater,
-    /** Délai laissé à l'appareil pour appliquer une commande avant de relire son état. */
+    /** Délai avant de relire l'état, le temps que l'appareil applique la commande. */
     private val settleMs: Long = SETTLE_MS,
-    /** Durée maximale d'une commande (connexion, envoi, relecture de l'état). */
     private val commandTimeoutMs: Long = COMMAND_TIMEOUT_MS,
-    /** Horloge (ms depuis l'époque) : horodatage de l'état lu, pour signaler un état périmé. */
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    /** Un verrou par widget : les appuis rapides d'un widget restent dans l'ordre, les autres widgets ne les attendent pas. */
+    /** Un verrou par widget : appuis rapides dans l'ordre, sans faire attendre les autres widgets. */
     private val locks = ConcurrentHashMap<Int, Mutex>()
 
-    /** Touches du pavé en cours ou en attente, par widget ([MAX_PENDING_KEYS] au plus). */
     private val pendingKeys = ConcurrentHashMap<Int, AtomicInteger>()
 
     private suspend fun <T> locked(widgetId: Int, block: suspend () -> T): T =
         locks.computeIfAbsent(widgetId) { Mutex() }.withLock { block() }
 
-    /** Associe [widgetId] à l'appareil [deviceId] et affiche l'attente ; [refresh] lit ensuite l'état. */
     suspend fun bind(widgetId: Int, deviceId: String) = locked(widgetId) { doBind(widgetId, deviceId) }
 
-    /**
-     * Configuration d'un widget (choix de l'appareil) : association puis, sans laisser d'autre
-     * commande s'intercaler, lecture de l'état ([readState]) ou simple description.
-     */
+    /** Sans laisser d'autre commande s'intercaler entre l'association et la lecture. */
     suspend fun configure(widgetId: Int, deviceId: String, readState: Boolean) = locked(widgetId) {
         doBind(widgetId, deviceId)
         if (readState) doAct(widgetId, WidgetAction.REFRESH) else doDescribe(widgetId)
@@ -81,13 +69,12 @@ class WidgetCommands(
     suspend fun act(widgetId: Int, action: WidgetAction) = locked(widgetId) { doAct(widgetId, action) }
 
     /**
-     * Contenu d'un widget sans état de lecture (raccourci, pavé directionnel) : nom de l'appareil
-     * et réveil, sans connexion. Une erreur passée n'est pas conservée (seuls « non configuré » et
-     * « appareil supprimé » restent affichés, par [deviceOf]).
+     * Sans connexion. Une erreur passée n'est pas conservée (seuls « non configuré » et « appareil
+     * supprimé » restent affichés, par [deviceOf]).
      */
     suspend fun describe(widgetId: Int) = locked(widgetId) { doDescribe(widgetId) }
 
-    /** Envoie le signal de réveil de l'appareil (hors réseaux autorisés : rien n'est envoyé). */
+    /** Hors réseaux autorisés : rien n'est envoyé. */
     suspend fun wake(widgetId: Int) = locked(widgetId) {
         val device = deviceOf(widgetId) ?: return@locked
         val previous = store.model(widgetId)
@@ -109,10 +96,8 @@ class WidgetCommands(
     }
 
     /**
-     * Touche du pavé directionnel : connexion gardée quelques secondes entre deux appuis, widget
-     * redessiné seulement si son contenu change (état, capacités). Au-delà de [MAX_PENDING_KEYS]
-     * appuis en cours ou en attente sur ce widget (appareil lent ou injoignable), les suivants sont
-     * abandonnés plutôt qu'empilés.
+     * Connexion gardée quelques secondes entre deux appuis. Au-delà de [MAX_PENDING_KEYS] appuis en
+     * attente (appareil lent ou injoignable), les suivants sont abandonnés plutôt qu'empilés.
      */
     suspend fun key(widgetId: Int, key: RemoteKey) {
         val pending = pendingKeys.computeIfAbsent(widgetId) { AtomicInteger() }
@@ -127,10 +112,7 @@ class WidgetCommands(
         }
     }
 
-    /**
-     * Répercute sur les widgets les appareils enregistrés [devices] (renommage, suppression,
-     * réveil configuré), sans connexion ; un widget n'est redessiné que si son contenu change.
-     */
+    /** Sans connexion ; un widget n'est redessiné que si son contenu change. */
     suspend fun syncDevices(devices: List<Device>) {
         val byId = devices.associateBy { it.id }
         store.bindings().forEach { (widgetId, deviceId) ->
@@ -143,9 +125,8 @@ class WidgetCommands(
     }
 
     /**
-     * Suit les appareils enregistrés et met les widgets à jour à chaque renommage, suppression ou
-     * changement du réveil (les autres modifications sont ignorées). `null` : fichier des appareils
-     * illisible, ignoré (une lecture en échec ne fait pas passer les widgets pour « appareil supprimé »).
+     * Seuls renommage, suppression et réveil comptent. `null` (fichier illisible) est ignoré : un échec
+     * de lecture ne fait pas passer les widgets pour « appareil supprimé ».
      */
     fun followDevices(devices: Flow<List<Device>?>, scope: CoroutineScope): Job = scope.launch {
         devices
@@ -162,12 +143,12 @@ class WidgetCommands(
             }
     }
 
-    /** Widgets supprimés de l'écran d'accueil. */
+    /** Sous le verrou de chaque widget : une commande en cours se termine avant l'oubli, et celles qui suivent ne publient plus rien. */
     suspend fun forget(widgetIds: Collection<Int>) {
-        store.forget(widgetIds)
-        widgetIds.forEach {
-            locks.remove(it)
-            pendingKeys.remove(it)
+        widgetIds.forEach { id ->
+            locked(id) { store.forget(listOf(id)) }
+            locks.remove(id)
+            pendingKeys.remove(id)
         }
     }
 
@@ -217,7 +198,6 @@ class WidgetCommands(
         if (model != previous) publish(widgetId, model)
     }
 
-    /** Exécute [block] dans le délai imparti ; échec ou dépassement traduits en état du widget. */
     private suspend fun connected(device: Device, previous: WidgetUiModel?, block: suspend () -> WidgetUiModel): WidgetUiModel =
         try {
             withTimeoutOrNull(commandTimeoutMs) { block() }
@@ -232,7 +212,7 @@ class WidgetCommands(
             WidgetUiModel.placeholder(device, WidgetStatus.ERROR, previous)
         }
 
-    /** Appareil du widget ; à défaut, publie « non configuré » ou « appareil supprimé ». */
+    /** À défaut, publie « non configuré » ou « appareil supprimé ». */
     private suspend fun deviceOf(widgetId: Int): Device? {
         val deviceId = store.deviceFor(widgetId) ?: run {
             publish(widgetId, WidgetUiModel())
@@ -268,7 +248,9 @@ class WidgetCommands(
         }
     }
 
+    /** Seulement pour un widget associé : un widget oublié ne doit laisser ni contenu orphelin ni rendu programmé. */
     private suspend fun publish(widgetId: Int, model: WidgetUiModel) {
+        if (store.deviceFor(widgetId) == null) return
         store.save(widgetId, model)
         updater.update(widgetId)
         // État de lecture horodaté : nouveau rendu à son échéance, pour remplacer lecture/pause
@@ -282,30 +264,22 @@ class WidgetCommands(
     companion object {
         const val SETTLE_MS = 600L
 
-        /** Marge après l'échéance de l'état ([WidgetUiModel.isStale] est strict). */
+        /** [WidgetUiModel.isStale] est strict. */
         const val STALE_RENDER_MARGIN_MS = 1_000L
         const val VOLUME_STEP = 5
 
-        /** Durée maximale d'une commande de widget (connexion comprise). */
         const val COMMAND_TIMEOUT_MS = 15_000L
 
-        /**
-         * Durée maximale d'un appui traité dans le récepteur du widget (attente du verrou
-         * comprise) : le système garde le processus actif jusque-là, bien en deçà de sa limite.
-         */
+        /** Attente du verrou comprise : le système garde le processus actif jusque-là, bien en deçà de sa limite. */
         const val ACTION_BUDGET_MS = 25_000L
 
-        /** Touches du pavé en cours ou en attente par widget ; au-delà, les appuis sont abandonnés. */
         const val MAX_PENDING_KEYS = 2
 
-        /** Ce qui, d'un appareil, est affiché par les widgets (nom, réveil). */
         private fun syncKey(d: Device) = Triple(d.id, d.name, DeviceOptions.wakeTarget(d) != null)
 
         /**
-         * Contenu d'un widget après une modification des appareils enregistrés : « appareil
-         * supprimé » si [device] a disparu, sinon nom et réveil à jour. Les états transitoires ou
-         * devenus faux (attente, réveil envoyé, supprimé, non configuré) reviennent à « prêt » ;
-         * les titres et l'horodatage sont conservés.
+         * Les états transitoires ou devenus faux (attente, réveil envoyé, supprimé, non configuré) reviennent
+         * à « prêt » ; titres et horodatage conservés.
          */
         internal fun synced(previous: WidgetUiModel?, deviceId: String, device: Device?): WidgetUiModel = when {
             device == null -> WidgetUiModel(deviceId = deviceId, deviceName = previous?.deviceName.orEmpty(), status = WidgetStatus.DEVICE_MISSING)

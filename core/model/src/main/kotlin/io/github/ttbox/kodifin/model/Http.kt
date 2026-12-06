@@ -25,7 +25,6 @@ import kotlin.coroutines.resumeWithException
 val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 val XML_MEDIA_TYPE = "text/xml; charset=\"utf-8\"".toMediaType()
 
-/** Exécute l'appel de façon suspendue et annulable. */
 suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
     cont.invokeOnCancellation { runCatching { cancel() } }
     enqueue(object : Callback {
@@ -41,13 +40,12 @@ suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
     })
 }
 
-/** Taille maximale par défaut d'un corps de réponse lu en mémoire (4 Mio). */
+/** Corps de réponse lu en mémoire : 4 Mio. */
 const val DEFAULT_MAX_BODY_BYTES: Long = 4L * 1024 * 1024
 
 /**
- * Exécute la requête et renvoie le corps ; lève [RemoteException] si le statut n'est pas 2xx,
- * si la connexion échoue ou si le corps dépasse [maxBodyBytes] (lu au plus `maxBodyBytes + 1`
- * octets, jamais en entier).
+ * Lève [RemoteException] si le statut n'est pas 2xx, si la connexion échoue ou si le corps
+ * dépasse [maxBodyBytes] (lu au plus `maxBodyBytes + 1` octets, jamais en entier).
  */
 suspend fun OkHttpClient.fetchString(request: Request, maxBodyBytes: Long = DEFAULT_MAX_BODY_BYTES): String {
     require(maxBodyBytes >= 0) { "maxBodyBytes doit être positif ou nul" }
@@ -64,7 +62,6 @@ suspend fun OkHttpClient.fetchString(request: Request, maxBodyBytes: Long = DEFA
         }
         val tooLarge = { RemoteException(RemoteError.ResponseTooLarge(request.url.host, maxBodyBytes)) }
         val body = it.body
-        // Taille annoncée : refus immédiat, sans rien lire.
         if (body.contentLength() > maxBodyBytes) throw tooLarge()
         // La lecture du corps peut elle aussi échouer (connexion coupée, délai dépassé).
         return try {
@@ -84,19 +81,13 @@ suspend fun OkHttpClient.fetchString(request: Request, maxBodyBytes: Long = DEFA
 }
 
 /**
- * Télécharge une image (pochette, affiche) à l'adresse [url], sans cookie ni authentification,
- * en respectant la règle « on ne parle qu'à l'appareil contrôlé et au réseau local ».
- *
- * Politique d'hôte (voir [imageHostAddresses]) : seul est contacté [deviceHost] (l'appareil
- * contrôlé) ou un hôte dont TOUTES les adresses sont locales (RFC 1918, lien local, IPv6 ULA ;
- * boucle locale exclue). Un hôte public (CDN d'une application, par exemple `i.ytimg.com`) est
- * refusé sans aucune requête vers lui : seule la résolution DNS locale via [resolve] a lieu.
- * Les adresses vérifiées sont épinglées pour la connexion (pas de second DNS, donc pas de
- * rebinding) ; les redirections restent limitées au même hôte par [kodifinHttpClient].
- *
- * `null` si l'hôte est refusé, si l'adresse n'est pas http(s), si le statut n'est pas 2xx, si
- * le type n'est pas une image, si le corps dépasse [maxBytes] (jamais lu en entier) ou si le
- * réseau échoue : l'interface affiche simplement « pas d'image ».
+ * Sans cookie ni authentification. Seul est contacté [deviceHost] ou un hôte dont TOUTES les
+ * adresses sont locales (RFC 1918, lien local, IPv6 ULA ; boucle exclue) : un hôte public (CDN,
+ * `i.ytimg.com`) est refusé sans requête, seule la résolution DNS via [resolve] a lieu. Les
+ * adresses vérifiées sont épinglées (pas de second DNS, donc pas de rebinding).
+ * 
+ * `null` en cas de refus, de statut non 2xx, de type non image, de corps > [maxBytes] ou
+ * d'échec réseau.
  */
 suspend fun OkHttpClient.fetchImage(
     url: String,
@@ -106,10 +97,9 @@ suspend fun OkHttpClient.fetchImage(
 ): ByteArray? = fetchVettedImage(url, maxBytes) { host -> imageHostAddresses(host, deviceHost, resolve) }
 
 /**
- * Adresses autorisées pour télécharger une image sur [host] : liste vide si [host] est
- * l'appareil contrôlé [deviceHost] (résolution ordinaire du client) ; adresses toutes locales
- * (boucle exclue) sinon ; `null` si l'hôte est refusé (public, mixte, irrésolu, forme numérique
- * ambiguë). Peut bloquer (DNS) : appeler hors du fil principal.
+ * Liste vide si [host] est [deviceHost] (résolution ordinaire du client) ; adresses toutes
+ * locales sinon ; `null` si l'hôte est refusé (public, mixte, irrésolu, forme numérique ambiguë).
+ * Peut bloquer (DNS) : appeler hors du fil principal.
  */
 fun imageHostAddresses(host: String, deviceHost: String, resolve: HostResolver): List<InetAddress>? {
     val h = LocalNetwork.normalize(host)
@@ -118,10 +108,7 @@ fun imageHostAddresses(host: String, deviceHost: String, resolve: HostResolver):
     return LocalNetwork.lanAddresses(h, resolve, allowLoopback = false)
 }
 
-/**
- * Télécharge l'image si [vet] autorise l'hôte : `null` → refus sans requête ; liste vide →
- * client tel quel ; sinon connexion épinglée sur ces adresses.
- */
+/** [vet] : `null` → refus sans requête ; liste vide → client tel quel ; sinon connexion épinglée. */
 internal suspend fun OkHttpClient.fetchVettedImage(
     url: String,
     maxBytes: Long,
@@ -153,10 +140,8 @@ internal suspend fun OkHttpClient.fetchVettedImage(
 }
 
 /**
- * DNS figé : [host] → [addresses] déjà vérifiées ; tout autre nom est refusé. Empêche OkHttp de
- * résoudre à nouveau le nom au moment de la connexion (DNS rebinding : une première réponse
- * privée validée, puis une adresse publique). Classe de données : deux clients épinglés sur les
- * mêmes adresses partagent les connexions du pool (l'égalité du DNS fait partie de l'adresse OkHttp).
+ * Empêche OkHttp de résoudre à nouveau le nom à la connexion (DNS rebinding). Classe de données :
+ * deux clients épinglés sur les mêmes adresses partagent le pool (le DNS fait partie de l'adresse OkHttp).
  */
 data class PinnedDns(private val host: String, private val addresses: List<InetAddress>) : Dns {
     override fun lookup(hostname: String): List<InetAddress> =
@@ -164,12 +149,9 @@ data class PinnedDns(private val host: String, private val addresses: List<InetA
 }
 
 /**
- * Raison d'un échec avant toute réponse : poignée de main TLS refusée (certificat inconnu,
- * empreinte épinglée différente, port non TLS) → [RemoteError.TlsFailed] ; délai dépassé
- * (connexion, lecture, ou délai d'appel OkHttp qui lève `InterruptedIOException("timeout")`)
- * → [RemoteError.Timeout] ; sinon [RemoteError.Unreachable]. La cause reste attachée pour le
- * diagnostic. Public : les protocoles qui exécutent eux-mêmes leurs appels (lecture d'image
- * bornée, flux) classent leurs échecs de la même façon que [fetchString].
+ * TLS refusé (certificat inconnu, empreinte différente, port non TLS) → [RemoteError.TlsFailed] ;
+ * délai dépassé (y compris `InterruptedIOException("timeout")` d'OkHttp) → [RemoteError.Timeout] ;
+ * sinon [RemoteError.Unreachable].
  */
 fun connectionFailure(e: IOException, host: String): RemoteError = when {
     e is SSLException -> RemoteError.TlsFailed(host)
@@ -180,7 +162,7 @@ fun connectionFailure(e: IOException, host: String): RemoteError = when {
 
 private val UTF8_BOM =okio.ByteString.of(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
 
-/** Statut HTTP d'échec ; [code] reste accessible pour les décisions (401, 404…). */
+/** [code] reste accessible pour les décisions (401, 404…). */
 class HttpStatusException(val code: Int, cause: Throwable? = null) : RemoteException(RemoteError.Http(code), cause)
 
 val EMPTY_BODY: RequestBody = ByteArray(0).toRequestBody(null)

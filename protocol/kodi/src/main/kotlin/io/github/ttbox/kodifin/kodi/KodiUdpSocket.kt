@@ -15,11 +15,8 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
 /**
- * Sockets UDP « connectés » pour l'Event Server : l'hôte est résolu une seule fois (IPv4 de
- * préférence, voir [preferIpv4]) puis le socket est lié à cette adresse. Un socket connecté
- * remonte les erreurs ICMP : un Event Server désactivé (port fermé) se traduit par une
- * [java.net.PortUnreachableException] à l'envoi ou à la réception suivante, au lieu de touches
- * perdues en silence. [resolve] est injectable pour les tests.
+ * L'hôte est résolu une fois ([preferIpv4]) et le socket connecté : il remonte les erreurs ICMP, un port fermé
+ * donne [java.net.PortUnreachableException] au lieu de touches perdues en silence.
  */
 internal class ConnectedUdpSocketFactory(
     private val resolve: (String) -> List<InetAddress> = { InetAddress.getAllByName(it).toList() },
@@ -27,14 +24,11 @@ internal class ConnectedUdpSocketFactory(
     override fun open(options: UdpOptions): UdpSocket = ConnectedUdpSocket(resolve)
 }
 
-/**
- * Première adresse IPv4 de [addresses], sinon la première tout court : Kodi n'écoute souvent
- * qu'en IPv4 sur le port de l'Event Server, alors qu'un nom peut aussi résoudre en IPv6.
- */
+/** Kodi n'écoute souvent qu'en IPv4 sur ce port, alors qu'un nom peut aussi résoudre en IPv6. */
 internal fun preferIpv4(addresses: List<InetAddress>): InetAddress? =
     addresses.firstOrNull { it is Inet4Address } ?: addresses.firstOrNull()
 
-/** Socket connecté à la première destination utilisée ; les envois suivants y vont directement. */
+/** Les envois suivants vont directement à la première destination. */
 private class ConnectedUdpSocket(private val resolve: (String) -> List<InetAddress>) : UdpSocket {
     private val socket = DatagramSocket()
     private val buffer = ByteArray(MAX_DATAGRAM)
@@ -55,7 +49,6 @@ private class ConnectedUdpSocket(private val resolve: (String) -> List<InetAddre
 
     override fun send(data: ByteArray, destination: UdpDestination) {
         connectTo(destination)
-        // Socket connecté : ni adresse ni résolution par paquet.
         socket.send(DatagramPacket(data, data.size))
     }
 

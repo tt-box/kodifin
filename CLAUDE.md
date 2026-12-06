@@ -20,9 +20,10 @@ On Windows use `gradlew.bat` (or `./gradlew` from Git Bash).
 ./gradlew koverHtmlReport                                  # aggregated coverage → build/reports/kover/html/index.html
 ./gradlew koverVerify                                      # fails under 80 % line coverage (run by CI, not wired to `check`)
 bash scripts/check-no-trackers.sh                          # fails if a tracking lib is in the release classpath/APK (CI runs it)
+bash scripts/check-dead-code.sh                            # dead code the compiler misses: unused imports, private/internal declarations (CI runs it; unused locals/lambda params fail compilation, unused resources fail lint)
 ```
 
-CI (`.github/workflows/ci.yml`) runs: `test testDebugUnitTest lint assembleDebug assembleRelease koverXmlReport koverHtmlReport koverVerify`, then the tracker check, CycloneDX + OSV-Scanner CVE scan (also weekly by cron), and regenerates `.github/badges/coverage.svg` and `.github/badges/cve.svg` on `main`. The dependency graph is submitted by `dependency-graph.yml` (Gradle file changes + weekly).
+CI (`.github/workflows/ci.yml`) runs: `test testDebugUnitTest lint assembleDebug assembleRelease koverXmlReport koverHtmlReport koverVerify`, then the tracker and dead-code checks, CycloneDX + OSV-Scanner CVE scan (also weekly by cron), and regenerates `.github/badges/coverage.svg` and `.github/badges/cve.svg` on `main`. The dependency graph is submitted by `dependency-graph.yml` (Gradle file changes + weekly).
 
 Note: `test` covers the pure-JVM modules; Android modules (`:app`, `:feature:cast`) need `testDebugUnitTest`.
 

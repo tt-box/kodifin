@@ -35,7 +35,7 @@ class ControllerPoolTest {
     private class Ctrl(override val device: Device) : RemoteController {
         var connects = 0
         var disconnects = 0
-        /** Panne simulée de la connexion gardée (appareil en veille…), levée à l'envoi. */
+        /** Levée à l'envoi. */
         var broken: Exception? = null
         override val supportedKeys: Set<RemoteKey> = setOf(RemoteKey.UP)
         override val capabilities: Set<Capability> = emptySet()
@@ -64,7 +64,7 @@ class ControllerPoolTest {
     @Test
     fun `connexion reutilisee entre deux appuis puis refermee apres inactivite`() = runTest(dispatcher) {
         val deps = Deps(kodi)
-        val remote = OneShotRemote(deps, dispatcher, keepAliveScope = backgroundScope, keepAliveMs = 1_000)
+        val remote = OneShotRemote(deps, dispatcher, keepAliveScope = backgroundScope, keepAliveMs = 1_000, keepAliveClock = { testScheduler.currentTime })
         remote.use(kodi) { _, c -> c.send(RemoteKey.UP) }
         advanceTimeBy(500)
         remote.use(kodi) { _, c -> c.send(RemoteKey.UP) }
@@ -74,7 +74,6 @@ class ControllerPoolTest {
         advanceTimeBy(1_500)
         runCurrent()
         assertEquals(1, c.disconnects)
-        // Nouvel appui : nouvelle connexion.
         remote.use(kodi) { _, _ -> }
         assertEquals(2, deps.created.size)
         remote.close()
@@ -84,10 +83,10 @@ class ControllerPoolTest {
     @Test
     fun `refus garde la connexion, erreur la referme, appareil modifie en ouvre une autre`() = runTest(dispatcher) {
         val deps = Deps(kodi)
-        val remote = OneShotRemote(deps, dispatcher, keepAliveScope = backgroundScope, keepAliveMs = 10_000)
+        val remote = OneShotRemote(deps, dispatcher, keepAliveScope = backgroundScope, keepAliveMs = 10_000, keepAliveClock = { testScheduler.currentTime })
         runCatching { remote.use(kodi) { _, c -> c.send(RemoteKey.HOME) } }
         assertEquals(0, deps.created.single().disconnects)
-        // Réglages modifiés : l'ancienne connexion est refermée, une nouvelle est ouverte.
+        // Réglages modifiés : la connexion gardée est refermée, une autre est ouverte.
         val renamed = kodi.copy(name = "panne")
         deps.device = renamed
         runCatching { remote.use(renamed) { _, c -> c.send(RemoteKey.UP) } }
@@ -101,7 +100,7 @@ class ControllerPoolTest {
     @Test
     fun `pool vide ou appareil different`() = runTest {
         val released = mutableListOf<String>()
-        val pool = ControllerPool(backgroundScope, 1_000) { d, _ -> released += d.name }
+        val pool = ControllerPool(backgroundScope, 1_000, { testScheduler.currentTime }) { d, _ -> released += d.name }
         assertNull(pool.take(kodi))
         val c = Ctrl(kodi)
         pool.give(kodi, c)
@@ -119,7 +118,7 @@ class ControllerPoolTest {
     @Test
     fun `connexion reprise rompue avant envoi - refermee et commande rejouee une fois sur une connexion neuve`() = runTest(dispatcher) {
         val deps = Deps(kodi)
-        val remote = OneShotRemote(deps, dispatcher, keepAliveScope = backgroundScope, keepAliveMs = 10_000)
+        val remote = OneShotRemote(deps, dispatcher, keepAliveScope = backgroundScope, keepAliveMs = 10_000, keepAliveClock = { testScheduler.currentTime })
         remote.use(kodi) { _, c -> c.send(RemoteKey.UP) }
         // Appareil devenu injoignable : rien n'a pu lui parvenir, le rejeu est sans risque.
         deps.created.single().broken = RemoteException(RemoteError.Unreachable("10.0.0.2"))
@@ -151,7 +150,7 @@ class ControllerPoolTest {
     @Test
     fun `delai depasse sur une connexion reprise - commande non rejouee, sauf simple lecture`() = runTest(dispatcher) {
         val deps = Deps(kodi)
-        val remote = OneShotRemote(deps, dispatcher, keepAliveScope = backgroundScope, keepAliveMs = 10_000)
+        val remote = OneShotRemote(deps, dispatcher, keepAliveScope = backgroundScope, keepAliveMs = 10_000, keepAliveClock = { testScheduler.currentTime })
         remote.use(kodi) { _, _ -> }
         // Réponse jamais arrivée : la commande a pu être appliquée (lecture/pause rejouée l'annulerait).
         deps.created.single().broken = RemoteException(RemoteError.Timeout)
@@ -175,7 +174,7 @@ class ControllerPoolTest {
     fun `jeton reecrit apres la connexion - la connexion est reutilisee`() = runTest(dispatcher) {
         val jelly = Device("j", "Jellyfin", DeviceKind.JELLYFIN, "10.0.0.4", extras = mapOf("token_enc" to "a"))
         val deps = Deps(jelly)
-        val remote = OneShotRemote(deps, dispatcher, keepAliveScope = backgroundScope, keepAliveMs = 10_000)
+        val remote = OneShotRemote(deps, dispatcher, keepAliveScope = backgroundScope, keepAliveMs = 10_000, keepAliveClock = { testScheduler.currentTime })
         remote.use(jelly) { _, _ -> }
         // Jeton renouvelé et chiffré à nouveau : même cible, mêmes réglages.
         deps.device = jelly.copy(extras = mapOf("token_enc" to "b", "token" to "t"))
@@ -195,10 +194,27 @@ class ControllerPoolTest {
     }
 
     @Test
+    fun `echeance depassee sans minuteur - connexion perimee refermee a la reprise`() = runTest {
+        // Processus gelé ou veille profonde : le minuteur n'a pas tourné, seule l'horloge a avancé.
+        var now = 0L
+        val released = mutableListOf<String>()
+        val pool = ControllerPool(backgroundScope, 1_000, { now }) { d, _ -> released += d.name }
+        val c = Ctrl(kodi)
+        pool.give(kodi, c)
+        now = 999
+        assertSame(c, pool.take(kodi))
+        pool.give(kodi, c)
+        now += 1_000
+        assertNull(pool.take(kodi))
+        assertEquals(listOf("Kodi"), released)
+        assertEquals(0, pool.size())
+    }
+
+    @Test
     fun `portee terminee - connexion rendue refermee aussitot`() = runTest {
         val released = mutableListOf<String>()
         val scope = CoroutineScope(kotlinx.coroutines.Job().apply { cancel() })
-        val pool = ControllerPool(scope, 1_000) { d, _ -> released += d.name }
+        val pool = ControllerPool(scope, 1_000, { 0L }) { d, _ -> released += d.name }
         pool.give(kodi, Ctrl(kodi))
         assertEquals(listOf("Kodi"), released)
         assertEquals(0, pool.size())

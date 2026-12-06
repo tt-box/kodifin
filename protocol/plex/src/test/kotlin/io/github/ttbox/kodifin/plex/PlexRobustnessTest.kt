@@ -18,7 +18,6 @@ import org.junit.Before
 import org.junit.Test
 import kotlin.time.TestTimeSource
 
-/** Cas limites Plex : paramètres requis, volume, jeton, identifiant du lecteur, réponses invalides. */
 class PlexRobustnessTest {
     private lateinit var server: MockWebServer
     private val identity = PlexIdentity("kodifin-test")

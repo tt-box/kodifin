@@ -44,7 +44,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** Série en cours, recherche et images, avec un faux contrôleur Jellyfin/Kodi. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RemoteViewModelMediaTest {
     private val dispatcher = StandardTestDispatcher()

@@ -18,12 +18,11 @@ import java.net.SocketTimeoutException
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.TimeSource
 
-/** Datagramme reçu : contenu et adresse littérale de l'émetteur (`null` si inconnue). */
+/** [sourceAddress] : adresse littérale, `null` si inconnue. */
 class UdpDatagram(val payload: ByteArray, val sourceAddress: String?) {
     fun text(): String = String(payload, Charsets.UTF_8)
 }
 
-/** Destination d'un datagramme. */
 data class UdpDestination(val host: String, val port: Int)
 
 /**
@@ -38,28 +37,21 @@ data class UdpOptions(
 
 /** Socket UDP minimal, remplaçable en test par un faux rejouant des datagrammes. */
 interface UdpSocket : Closeable {
-    /** Envoie [data] ; lève [IOException] en cas d'échec. */
     fun send(data: ByteArray, destination: UdpDestination)
 
-    /** Attend un datagramme au plus [timeoutMs] ms ; `null` si le délai est écoulé. */
+    /** `null` si le délai est écoulé. */
     fun receive(timeoutMs: Int): UdpDatagram?
 }
 
-/** Fabrique de sockets UDP injectable. */
 fun interface UdpSocketFactory {
     fun open(options: UdpOptions): UdpSocket
 
     companion object {
-        /** Fabrique réelle basée sur [DatagramSocket] / [MulticastSocket]. */
         val Default: UdpSocketFactory = UdpSocketFactory { JavaUdpSocket(it) }
     }
 }
 
-/**
- * Crée le socket par [create] (multicast ou non) et le règle ; si un réglage échoue (interface
- * disparue, TTL refusé, diffusion interdite), le socket déjà ouvert est fermé avant de propager
- * l'erreur, pour ne pas le laisser fuir.
- */
+/** Si un réglage échoue, le socket déjà ouvert est fermé avant de propager l'erreur. */
 internal fun openDatagramSocket(
     options: UdpOptions,
     create: (multicast: Boolean) -> DatagramSocket = { if (it) MulticastSocket(null) else DatagramSocket() },
@@ -111,11 +103,9 @@ private class JavaUdpSocket(options: UdpOptions) : UdpSocket {
 const val UDP_RECEIVE_SLICE_MS = 250
 
 /**
- * Découverte UDP générique : envoie [payload] à chaque destination de [destinations]
- * (un échec d'envoi n'empêche pas les suivants ; si tous échouent, la dernière erreur est levée),
- * puis collecte les réponses jusqu'à l'échéance globale [timeoutMs], mesurée sur [timeSource].
+ * Un échec d'envoi n'empêche pas les suivants (si tous échouent, la dernière erreur est levée).
  * [parse] renvoie une clé de dédoublonnage et une valeur (la plus récente l'emporte), ou `null`
- * pour ignorer le datagramme. L'annulation ferme le socket, ce qui débloque la réception en cours.
+ * pour ignorer. L'annulation ferme le socket, ce qui débloque la réception en cours.
  */
 suspend fun <T> UdpSocketFactory.discover(
     options: UdpOptions,

@@ -7,7 +7,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Sélecteur des télécommandes enregistrées dans la barre du haut. */
 class RemoteSwitcherTest {
     private val thor = Device("j", "thor", DeviceKind.JELLYFIN, "192.168.30.30")
     private val ko = Device("k", "ko", DeviceKind.KODI, "bragi.home.loc")

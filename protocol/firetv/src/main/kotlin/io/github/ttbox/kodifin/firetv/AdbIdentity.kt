@@ -1,7 +1,6 @@
 package io.github.ttbox.kodifin.firetv
 
 import java.io.ByteArrayOutputStream
-import java.io.File
 import java.io.IOException
 import java.math.BigInteger
 import java.security.KeyFactory
@@ -19,30 +18,23 @@ import java.time.format.DateTimeFormatter
 import java.util.Base64
 
 /**
- * Identité ADB de l'application : la même paire RSA que l'ADB classique (fichiers `adbkey` et
- * `adbkey.pub` générés par dadb dans le répertoire privé), plus un certificat X.509 auto-signé
- * construit à partir de cette clé pour les connexions TLS (appairage et `adb-tls-connect`).
- *
- * Comme l'outil `adb` d'AOSP, le téléviseur n'examine pas le certificat lui-même : il compare
- * sa clé publique à celle enregistrée lors de l'appairage.
+ * Même paire RSA que l'ADB classique ([AdbKeyStorage]), plus un certificat auto-signé pour TLS. Comme avec `adb`
+ * d'AOSP, le téléviseur n'examine que la clé publique, comparée à celle enregistrée à l'appairage.
  */
 class AdbIdentity internal constructor(
     val privateKey: PrivateKey,
     val publicKey: PublicKey,
     val certificate: X509Certificate,
-    /** Clé publique au format texte d'ADB (`<base64> nom`), envoyée au téléviseur à l'appairage. */
+    /** Format texte d'ADB (`<base64> nom`), envoyée au téléviseur à l'appairage. */
     val adbPublicKey: String,
 ) {
     companion object {
-        /** Charge (ou génère) la paire de clés de [keyDir] et en dérive le certificat. */
-        fun load(keyDir: File): AdbIdentity {
-            // Lecture sous le verrou d'[AdbKeys] : une connexion concurrente pourrait sinon
-            // régénérer la paire entre son chargement et la lecture des fichiers.
-            val (privatePem, adbPublicKey) = AdbKeys.locked(keyDir) {
-                AdbKeys.load(keyDir)
-                File(keyDir, "adbkey").readText() to File(keyDir, "adbkey.pub").readText().trim()
-            }
-            return fromPrivateKey(readPrivateKey(privatePem), adbPublicKey)
+        fun load(storage: AdbKeyStorage): AdbIdentity {
+            val keys = AdbKeys.material(storage)
+            return fromPrivateKey(
+                readPrivateKey(keys.privatePem.toString(Charsets.US_ASCII)),
+                keys.publicKey.toString(Charsets.US_ASCII).trim(),
+            )
         }
 
         internal fun fromPrivateKey(privateKey: PrivateKey, adbPublicKey: String): AdbIdentity {
@@ -52,7 +44,7 @@ class AdbIdentity internal constructor(
             return AdbIdentity(privateKey, publicKey, certificate, adbPublicKey)
         }
 
-        /** Lit une clé RSA PEM, PKCS#8 (`PRIVATE KEY`) ou PKCS#1 (`RSA PRIVATE KEY`). */
+        /** PKCS#8 (`PRIVATE KEY`) ou PKCS#1 (`RSA PRIVATE KEY`). */
         internal fun readPrivateKey(pem: String): PrivateKey {
             val pkcs1 = "BEGIN RSA PRIVATE KEY" in pem
             val body = pem.lineSequence().filterNot { it.startsWith("-----") }.joinToString("").trim()
@@ -69,7 +61,7 @@ class AdbIdentity internal constructor(
     }
 }
 
-/** Certificat X.509 v3 auto-signé minimal (SHA256withRSA), sans dépendance externe. */
+/** SHA256withRSA, sans dépendance externe. */
 internal object SelfSignedCertificate {
     private const val VALIDITY_YEARS = 10L
     private val SHA256_WITH_RSA = Der.sequence(Der.oid("1.2.840.113549.1.1.11"), Der.NULL)
@@ -104,7 +96,7 @@ internal object SelfSignedCertificate {
     }
 }
 
-/** Encodeur DER réduit au strict nécessaire (certificat, clé PKCS#8). */
+/** Réduit au strict nécessaire (certificat, clé PKCS#8). */
 internal object Der {
     val NULL = byteArrayOf(0x05, 0x00)
 

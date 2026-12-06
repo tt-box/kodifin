@@ -85,7 +85,7 @@ private data class Discovery(val found: List<Device>?, val scanning: Boolean)
 /**
  * Combine appareils enregistrés et découverte réseau.
  * - La découverte n'émet qu'après la première recherche SSDP / NSD (plusieurs secondes) :
- *   sans valeur initiale, `combine` masquait les appareils enregistrés pendant ce temps.
+ *   sans valeur initiale, `combine` masquerait les appareils enregistrés pendant ce temps.
  * - Une erreur de découverte ne doit pas faire planter l'écran (exception non interceptée
  *   dans `stateIn`) : la recherche s'arrête (`scanning = false`) et les appareils déjà
  *   trouvés restent affichés.
@@ -109,7 +109,6 @@ fun devicesUiState(saved: Flow<List<Device>>, discovered: Flow<List<Device>>): F
     )
 }
 
-/** Dépendances du ViewModel, isolées pour les tests JVM (ni NSD ni DataStore). */
 interface DevicesDependencies {
     val saved: Flow<List<Device>>
     fun scan(): Flow<List<Device>>
@@ -255,7 +254,6 @@ private fun DeviceRow(device: Device, onClick: () -> Unit, onEdit: (() -> Unit)?
     }
 }
 
-/** Icône de la nature d'un appareil (accueil, sélecteur de télécommandes). */
 internal fun deviceIcon(kind: DeviceKind): ImageVector = when (kind) {
     DeviceKind.CHROMECAST, DeviceKind.AIRPLAY -> Icons.Filled.Cast
     DeviceKind.UPNP_RENDERER -> Icons.Filled.Speaker

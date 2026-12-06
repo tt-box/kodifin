@@ -45,19 +45,18 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Notification poussée par Kodi (WebSocket uniquement), ex. `Player.OnPlay`. */
+/** WebSocket uniquement, ex. `Player.OnPlay`. */
 data class KodiNotification(val method: String, val params: JsonElement)
 
-/** Erreur JSON-RPC renvoyée par Kodi : [code] et [detail] viennent de l'appareil. */
+/** [code] et [detail] viennent de l'appareil. */
 class KodiRpcException(val code: Int, val detail: String?) :
     RemoteException(RemoteError.DeviceRefused(detail = detail, code = code.toString()))
 
-/** Transport JSON-RPC 2.0. */
 interface KodiTransport {
     suspend fun call(method: String, params: JsonObject? = null): JsonElement
     val notifications: Flow<KodiNotification> get() = emptyFlow()
 
-    /** `true` si [notifications] reflète réellement l'état de Kodi (WebSocket). */
+    /** Vrai pour le WebSocket. */
     val pushesNotifications: Boolean get() = false
     fun close() {}
 }
@@ -72,7 +71,6 @@ internal object KodiJson {
         if (params != null) put("params", params)
     }.toString()
 
-    /** Extrait `result` ou lève l'erreur JSON-RPC. */
     fun result(body: JsonObject): JsonElement {
         val error = body["error"]
         if (error != null && error != JsonNull) {
@@ -87,7 +85,7 @@ internal object KodiJson {
     }
 }
 
-/** Transport HTTP : POST sur `/jsonrpc`, authentification Basic optionnelle. */
+/** POST sur `/jsonrpc`, authentification Basic optionnelle. */
 class KodiHttpTransport(
     private val client: OkHttpClient,
     private val baseUrl: String,
@@ -96,7 +94,7 @@ class KodiHttpTransport(
 ) : KodiTransport {
     private val ids = AtomicInteger(1)
 
-    /** Images servies par le même serveur web, avec le même client et les mêmes identifiants. */
+    /** Même client et mêmes identifiants. */
     val images: KodiImageFetcher by lazy { KodiImageFetcher(client, baseUrl, username, password) }
 
     // Adresse validée une fois : un hôte saisi invalide donne une RemoteException, pas un crash.
@@ -125,17 +123,9 @@ class KodiHttpTransport(
 }
 
 /**
- * Téléchargement des images de Kodi par son serveur web : `GET {baseUrl}/image/{clé encodée}`,
- * où la clé est un chemin d'image Kodi (`image://…`, valeurs de `art`, `thumbnail`, `fanart`).
- *
- * - Hôte : toujours [baseUrl] (l'appareil) ; la clé n'est qu'un segment de chemin encodé, elle ne
- *   peut donc pas désigner un autre hôte. Les redirections suivent la politique du [client]
- *   (le client de l'application refuse celles qui changent d'hôte).
- * - Authentification Basic de l'appareil (octets UTF-8, comme pour `/jsonrpc`).
- * - Taille bornée à [maxBytes] (4 Mio par défaut) : au-delà, `null` sans lire le reste.
- * - Kodi ne redimensionne pas via `/image/` (pas de paramètre de largeur garanti) : l'image est
- *   renvoyée telle que mise en cache par Kodi ; le redimensionnement reste à l'affichage.
- * - Échec (clé non `image://`, HTTP non 2xx, réseau, type non image, trop gros) : `null`.
+ * `GET {baseUrl}/image/{clé encodée}`, clé `image://…`. La clé n'est qu'un segment encodé : elle ne peut pas désigner
+ * un autre hôte. Basic en UTF-8 comme `/jsonrpc` ; au-delà de [maxBytes], `null` sans lire le reste. Pas de
+ * redimensionnement garanti via `/image/`. Tout échec : `null`.
  */
 class KodiImageFetcher(
     private val client: OkHttpClient,
@@ -146,7 +136,6 @@ class KodiImageFetcher(
 ) {
     private val base by lazy { baseUrl.trimEnd('/').toHttpUrlOrNull() }
 
-    /** Octets de l'image désignée par [imageKey], ou `null`. */
     suspend fun fetch(imageKey: String): ByteArray? {
         if (!imageKey.startsWith(IMAGE_SCHEME) || imageKey.length > MAX_KEY_LENGTH) return null
         val root = base ?: return null
@@ -185,25 +174,15 @@ class KodiImageFetcher(
     companion object {
         const val IMAGE_SCHEME = "image://"
 
-        /** Garde-fou contre une clé démesurée (URL de requête). */
         private const val MAX_KEY_LENGTH = 4096
     }
 }
 
 /**
- * Transport WebSocket (port TCP 9090 par défaut) : requêtes corrélées par `id`
- * et notifications temps réel.
- *
- * - Délai de réponse : par défaut celui du client OkHttp fourni (dérivé par appareil par l'appelant).
- * - Maintien de connexion : ping WebSocket toutes les [PING_INTERVAL_MS] si le client n'en a pas.
- * - Connexion perdue : les appels en cours échouent aussitôt, puis la connexion est rétablie
- *   automatiquement avec un délai croissant ([reconnectDelaysMs]) ; une notification
- *   [RECONNECTED] est alors émise pour que l'état soit relu. Un appel fait pendant ce délai
- *   n'échoue pas avec l'erreur mémorisée : il rouvre aussitôt la connexion (Kodi a pu revenir
- *   entre-temps). [close] arrête définitivement (plus aucune reconnexion).
- * - Ouverture paresseuse : rien n'est ouvert à la construction, seulement au premier appel
- *   (ou [open]) ; un contrôleur créé puis abandonné sans appel ne laisse aucune connexion.
- * - Réponse d'erreur sans identifiant (`"id": null`) : imputée à l'appel en attente le plus ancien.
+ * Requêtes corrélées par `id`. Ping toutes les [PING_INTERVAL_MS] si le client n'en a pas. Connexion perdue :
+ * les appels en cours échouent, reconnexion avec délai croissant ([reconnectDelaysMs]) puis [RECONNECTED] ; un
+ * appel pendant ce délai rouvre aussitôt. Ouverture paresseuse (premier appel ou [open]). Erreur sans `id` :
+ * imputée à l'appel en attente le plus ancien.
  */
 class KodiWebSocketTransport(
     client: OkHttpClient,
@@ -218,13 +197,12 @@ class KodiWebSocketTransport(
             client.newBuilder().pingInterval(PING_INTERVAL_MS, TimeUnit.MILLISECONDS).build()
         }
 
-    /** Hôte de [url], pour les erreurs (`null` si l'adresse est illisible). */
+    /** `null` si l'adresse est illisible. */
     private val host: String? = runCatching { java.net.URI(url).host }.getOrNull()
 
-    /** Intervalle de ping WebSocket effectif (maintien de connexion). */
     internal val pingIntervalMs: Long get() = http.pingIntervalMillis.toLong()
 
-    /** Erreur définitive après [close] ; `null` tant que le transport est utilisable. */
+    /** `null` tant que le transport est utilisable. */
     @Volatile
     private var closedError: RemoteException? = null
 
@@ -236,20 +214,23 @@ class KodiWebSocketTransport(
     override val notifications: Flow<KodiNotification> = _notifications.asSharedFlow()
     override val pushesNotifications: Boolean get() = true
 
-    /** Portée des tentatives de reconnexion, annulée par [close]. */
+    /** Annulée par [close]. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** Tentatives de reconnexion consécutives sans succès (remis à zéro à l'ouverture). */
+    /**
+     * Remis à zéro au premier message reçu, pas à l'ouverture : un serveur qui accepte puis ferme aussitôt
+     * ferait sinon reconnecter au premier délai, sans fin.
+     */
     private val attempts = AtomicInteger(0)
 
-    /** Une connexion WebSocket ; remplacée à chaque reconnexion. */
+    internal val reconnectAttempts: Int get() = attempts.get()
+
+    /** Remplacée à chaque reconnexion. */
     private inner class Connection(val reconnect: Boolean) {
         val opened = CompletableDeferred<Unit>()
 
         /**
-         * Appels en attente d'une réponse SUR CETTE connexion : une connexion perdue ne fait
-         * échouer que les siens (sa fermeture tardive, onClosing puis onClosed, ne touche pas les
-         * appels déjà passés sur la connexion qui l'a remplacée).
+         * Par connexion : la fermeture tardive d'une connexion perdue ne touche pas les appels de celle qui l'a remplacée.
          */
         val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonObject>>()
 
@@ -260,7 +241,6 @@ class KodiWebSocketTransport(
             Request.Builder().url(url).build(),
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
-                    attempts.set(0)
                     opened.complete(Unit)
                     if (reconnect) _notifications.tryEmit(KodiNotification(RECONNECTED, JsonNull))
                 }
@@ -282,7 +262,7 @@ class KodiWebSocketTransport(
             },
         )
 
-        /** Connexion perdue : échec des appels en attente puis reconnexion programmée (une seule fois). */
+        /** Reconnexion programmée une seule fois. */
         fun lost(e: RemoteException) {
             val first = synchronized(this) {
                 if (error != null) {
@@ -298,14 +278,10 @@ class KodiWebSocketTransport(
         }
     }
 
-    /**
-     * Connexion courante ; `null` tant qu'aucun appel n'a eu lieu : le WebSocket n'est ouvert
-     * qu'au premier appel (ou [open]), pas à la construction, et jamais après [close].
-     */
+    /** Jamais ouverte à la construction ni après [close]. */
     @Volatile
     private var connection: Connection? = null
 
-    /** Connexion courante, ouverte au besoin ; lève l'erreur de fermeture après [close]. */
     private fun currentConnection(): Connection {
         connection?.let { return it }
         return synchronized(this) {
@@ -315,10 +291,8 @@ class KodiWebSocketTransport(
     }
 
     /**
-     * Connexion utilisable par un appel : si la connexion courante est perdue (reconnexion
-     * programmée en attente de son délai), une nouvelle est ouverte tout de suite plutôt que de
-     * faire échouer l'appel avec l'erreur mémorisée. Des appels simultanés partagent la même
-     * nouvelle connexion ; la reconnexion programmée de l'ancienne devient alors sans effet.
+     * Connexion perdue en attente de reconnexion : une nouvelle est ouverte tout de suite plutôt que d'échouer
+     * avec l'erreur mémorisée. Des appels simultanés partagent la même nouvelle connexion.
      */
     private fun liveConnection(): Connection {
         val conn = currentConnection()
@@ -334,14 +308,15 @@ class KodiWebSocketTransport(
         }
     }
 
-    /** Ouvre le WebSocket sans attendre (sinon fait au premier appel) ; sans effet après [close]. */
+    /** Sans effet après [close]. */
     fun open() {
         runCatching { currentConnection() }
     }
 
     private fun scheduleReconnect(failed: Connection) {
         if (closedError != null || reconnectDelaysMs.isEmpty()) return
-        val attempt = attempts.getAndIncrement()
+        // Borné au dernier délai : le compteur ne déborde pas, l'attente reste plafonnée.
+        val attempt = attempts.getAndUpdate { (it + 1).coerceAtMost(reconnectDelaysMs.size) }
         val wait = reconnectDelaysMs[attempt.coerceAtMost(reconnectDelaysMs.lastIndex)]
         scope.launch {
             delay(wait)
@@ -351,11 +326,12 @@ class KodiWebSocketTransport(
         }
     }
 
-    /** Message reçu, rapporté aux appels en attente de la connexion courante (tests). */
+    /** Tests. */
     internal fun handle(text: String) = handle(text, connection?.pending ?: ConcurrentHashMap())
 
     private fun handle(text: String, pending: MutableMap<Int, CompletableDeferred<JsonObject>>) {
         val obj = runCatching { KodiJson.json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
+        attempts.set(0)
         val id = (obj["id"] as? JsonPrimitive)?.intOrNull
         if (id != null) {
             pending.remove(id)?.complete(obj)
@@ -413,13 +389,13 @@ class KodiWebSocketTransport(
     }
 
     companion object {
-        /** Pseudo-notification émise après une reconnexion réussie (l'état a pu changer entre-temps). */
+        /** Émise après une reconnexion réussie (l'état a pu changer entre-temps). */
         const val RECONNECTED = "Kodifin.OnReconnected"
 
         const val PING_INTERVAL_MS = 30_000L
         val DEFAULT_RECONNECT_DELAYS_MS = listOf(1_000L, 2_000L, 5_000L, 10_000L, 30_000L)
 
-        /** Délai de lecture du client (réglage par appareil), sinon délai global, sinon 10 s. */
+        /** Délai de lecture du client, sinon délai global, sinon 10 s. */
         fun defaultTimeoutMs(client: OkHttpClient): Long =
             client.readTimeoutMillis.takeIf { it > 0 }?.toLong()
                 ?: client.callTimeoutMillis.takeIf { it > 0 }?.toLong()

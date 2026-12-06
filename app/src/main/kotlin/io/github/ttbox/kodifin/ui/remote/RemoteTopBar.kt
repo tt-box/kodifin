@@ -67,8 +67,6 @@ import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.ui.text.asString
 import io.github.ttbox.kodifin.text.text
 
-// --- Barre du haut et feuille « ⋮ » -----------------------------------------------------------
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RemoteTopBar(
@@ -77,7 +75,6 @@ internal fun RemoteTopBar(
     onWake: () -> Unit,
     onPower: (PowerAction) -> Unit,
     onRetry: () -> Unit,
-    /** Abandonne la connexion en cours (tentatives répétées après un réveil). */
     onCancelConnect: () -> Unit,
     onOpenTargets: () -> Unit,
     onSelectTarget: (String) -> Unit,
@@ -90,6 +87,8 @@ internal fun RemoteTopBar(
     onVoice: () -> Unit = {},
     /** Raccourci « Transférer la lecture vers… » (même boîte que dans le menu Plus). */
     onTransfer: () -> Unit = {},
+    /** Écran étroit ([compactTopBar]) : transfert et micro passent dans la feuille « ⋮ ». */
+    compact: Boolean = false,
 ) {
     val status = when {
         state.connecting && state.connectAttempts > 1 ->
@@ -134,13 +133,13 @@ internal fun RemoteTopBar(
                     IconButton(onClick = onRetry) { Icon(Icons.Filled.Refresh, contentDescription = reconnect) }
                 }
             }
-            if (state.showsTransferShortcut()) {
+            if (!compact && state.showsTransferShortcut()) {
                 val transfer = stringResource(R.string.remote_transfer_title)
                 WithTooltip(transfer) {
                     IconButton(onClick = onTransfer) { Icon(Icons.Filled.Cast, contentDescription = transfer) }
                 }
             }
-            if (voiceEnabled && state.connected) {
+            if (!compact && voiceEnabled && state.connected) {
                 val listening = state.voice.listening
                 val label = stringResource(if (listening) R.string.voice_mic_stop else R.string.voice_mic)
                 WithTooltip(label) {
@@ -157,7 +156,14 @@ internal fun RemoteTopBar(
     )
 }
 
-/** Titre de la barre : nom de l'appareil et état de la connexion (ou lecteur piloté). */
+/**
+ * Sous cette largeur d'écran (dp), les icônes d'action (alimentation, transfert, micro, ⋮) ne
+ * laissent presque plus de place au nom de l'appareil.
+ */
+private const val COMPACT_TOP_BAR_WIDTH_DP = 400
+
+internal fun compactTopBar(screenWidthDp: Int): Boolean = screenWidthDp < COMPACT_TOP_BAR_WIDTH_DP
+
 @Composable
 private fun RemoteTitle(name: String, status: String?) {
     Column {
@@ -272,6 +278,8 @@ internal fun MoreSheet(
     onSendFile: () -> Unit,
     onTransfer: () -> Unit,
     onStopSharing: () -> Unit,
+    /** Commande vocale proposée ici quand la barre du haut n'a pas la place du micro ; `null` : absente. */
+    onVoice: (() -> Unit)? = null,
 ) {
     // Contenu figé à l'ouverture : l'état (position, commandes de la session) change chaque
     // seconde ; sans cela la hauteur de la feuille varie et elle saute de haut en bas.
@@ -293,6 +301,9 @@ internal fun MoreSheet(
             }
             if (state.features.transferOut) {
                 SheetItem(Icons.Filled.Devices, stringResource(R.string.remote_more_transfer), onTransfer)
+            }
+            if (onVoice != null) {
+                SheetItem(Icons.Filled.Mic, stringResource(R.string.voice_mic), onVoice)
             }
             if (state.features.notify) {
                 SheetItem(Icons.AutoMirrored.Filled.Message, stringResource(R.string.remote_notify_title)) { onDialog(RemoteDialog.Notify) }
@@ -329,10 +340,7 @@ private fun SheetItem(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
-/**
- * Carte persistante d'un échec de connexion : ce qui s'est passé, quoi faire, et « Réessayer ».
- * Reste affichée jusqu'à la tentative suivante (un message éphémère serait manqué).
- */
+/** Reste affichée jusqu'à la tentative suivante (un message éphémère serait manqué). */
 @Composable
 internal fun ConnectionErrorCard(title: String, advice: String?, onRetry: () -> Unit) {
     Card(Modifier.fillMaxWidth().padding(16.dp)) {

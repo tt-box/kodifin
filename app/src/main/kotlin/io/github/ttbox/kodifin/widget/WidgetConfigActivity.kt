@@ -8,10 +8,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -30,7 +32,6 @@ import io.github.ttbox.kodifin.ui.theme.KodifinTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Choix de l'appareil piloté par un widget, à son ajout (ou en le reconfigurant). */
 class WidgetConfigActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,14 +48,17 @@ class WidgetConfigActivity : ComponentActivity() {
         }
         setContent {
             val themeMode by container.settings.theme.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
-            val devices by container.devices.saved.collectAsStateWithLifecycle(initialValue = emptyList())
+            // null tant que le fichier des appareils n'est pas lu : « Aucun appareil » serait faux.
+            val devices by container.devices.saved.collectAsStateWithLifecycle<List<Device>?>(initialValue = null)
             KodifinTheme(themeMode = themeMode) {
                 Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.widget_config_title)) }) }) { padding ->
+                    val list = devices
                     LazyColumn(Modifier.fillMaxSize().padding(padding)) {
-                        if (devices.isEmpty()) {
-                            item { Text(stringResource(R.string.widget_config_empty), Modifier.padding(16.dp)) }
+                        when {
+                            list == null -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                            list.isEmpty() -> item { Text(stringResource(R.string.widget_config_empty), Modifier.padding(16.dp)) }
                         }
-                        items(devices, key = { it.id }) { device ->
+                        items(list.orEmpty(), key = { it.id }) { device ->
                             ListItem(
                                 headlineContent = { Text(device.name) },
                                 supportingContent = { Text(device.kind.label) },
@@ -67,20 +71,16 @@ class WidgetConfigActivity : ComponentActivity() {
         }
     }
 
-    /** Vrai si le widget [widgetId] appartient à cette application. */
     private fun ownsWidget(widgetId: Int): Boolean =
         AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider?.packageName == packageName
 
-    /** Choix en cours d'enregistrement : un second appui est ignoré. */
+    /** Un second appui est ignoré. */
     private var choosing = false
 
     /**
-     * Choix fait : association et contenu d'attente écrits AVANT de poser le résultat et de
-     * terminer l'activité (sans connexion, rapide), pour que le premier rendu ne montre pas « Non
-     * configuré ». La première lecture de l'état (connexion, jusqu'à
-     * [WidgetCommands.ACTION_BUDGET_MS]) est confiée au récepteur interne, que le système garde
-     * actif ([WidgetRefreshReceiver], goAsync), et non à la portée de l'application : l'activité
-     * terminée, le processus en cache pourrait être gelé en pleine connexion.
+     * Association écrite AVANT de terminer l'activité, pour que le premier rendu ne montre pas « Non
+     * configuré ». La première lecture de l'état est confiée au récepteur interne ([WidgetRefreshReceiver],
+     * goAsync) : l'activité terminée, le processus en cache pourrait être gelé en pleine connexion.
      */
     private fun choose(widgetId: Int, device: Device) {
         if (isFinishing || choosing) return
@@ -100,7 +100,7 @@ class WidgetConfigActivity : ComponentActivity() {
     }
 
     private companion object {
-        /** Durée maximale de l'association (écritures locales seulement). */
+        /** Écritures locales seulement. */
         const val BIND_TIMEOUT_MS = 5_000L
     }
 }

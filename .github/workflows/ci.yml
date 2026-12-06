@@ -5,9 +5,9 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    # Scan CVE hebdomadaire même sans commit (nouvelles vulnérabilités publiées), comme
-    # gabuzomeu et geoPing.
+    # Scan CVE hebdomadaire même sans commit (nouvelles vulnérabilités publiées).
     - cron: "17 6 * * 1"
+  # Aussi lancé par dependabot-automerge.yml : le push de sa fusion ne déclenche pas la CI.
   workflow_dispatch:
 
 # Droits minimaux par défaut ; chaque job déclare ce dont il a besoin.
@@ -100,6 +100,9 @@ jobs:
       - name: Aucune dépendance de pistage
         run: bash scripts/check-no-trackers.sh
 
+      - name: Aucun code mort
+        run: bash scripts/check-dead-code.sh
+
       - name: Badge de couverture
         run: bash scripts/coverage-badge.sh build/reports/kover/report.xml coverage.svg
 
@@ -132,13 +135,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Publie le badge sur main uniquement, et seulement s'il change. Job séparé : le build
-  # reste en lecture seule, seul ce job (sans exécution de code du projet) peut écrire.
+  # Publie le badge sur main uniquement (push ou relance manuelle), et seulement s'il change.
+  # Job séparé : le build reste en lecture seule, seul ce job (sans exécution de code du projet) peut écrire.
   # Le commit fait avec GITHUB_TOKEN ne relance pas la CI.
   coverage-badge:
     name: Publication du badge de couverture
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

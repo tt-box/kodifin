@@ -39,9 +39,7 @@ class WidgetCommandsTest {
         override val supportedKeys: Set<RemoteKey> = setOf(RemoteKey.PLAY_PAUSE, RemoteKey.NEXT, RemoteKey.PREVIOUS, RemoteKey.VOLUME_UP, RemoteKey.VOLUME_DOWN),
         override val capabilities: Set<Capability> = emptySet(),
         var state: PlaybackState = PlaybackState(title = "Film", isPlaying = true, volumePercent = 40),
-        /** Connexion suspendue jusqu'à son achèvement (appareil lent). */
         val connectGate: CompletableDeferred<Unit>? = null,
-        /** Envoi d'une touche suspendu jusqu'à son achèvement. */
         val sendGate: CompletableDeferred<Unit>? = null,
     ) : RemoteController {
         val calls = mutableListOf<String>()
@@ -218,7 +216,9 @@ class WidgetCommandsTest {
         val deps = Deps(emptyList()) { Ctrl(it) }
         val c = commands(deps)
         c.refresh(3)
-        assertEquals(WidgetStatus.NOT_CONFIGURED, store.model(3)!!.status)
+        // Widget non associé : rien d'enregistré, il affiche déjà « non configuré ».
+        assertNull(store.model(3))
+        assertTrue(updated.isEmpty())
         c.bind(3, "absent")
         assertEquals(WidgetStatus.DEVICE_MISSING, store.model(3)!!.status)
         c.refresh(3)
@@ -270,7 +270,7 @@ class WidgetCommandsTest {
         assertEquals(WidgetStatus.DEVICE_MISSING, store.model(1)!!.status)
         missing.wake(1)
         missing.describe(2)
-        assertEquals(WidgetStatus.NOT_CONFIGURED, store.model(2)!!.status)
+        assertNull(store.model(2))
     }
 
     @Test
@@ -362,6 +362,28 @@ class WidgetCommandsTest {
     }
 
     @Test
+    fun `widget oublie pendant une commande - rien n'est publie ensuite`() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val deps = Deps(listOf(kodi)) { Ctrl(it, connectGate = gate) }
+        val c = commands(deps)
+        c.bind(1, kodi.id)
+        val pending = launch(start = CoroutineStart.UNDISPATCHED) { c.refresh(1) }
+        val forgotten = launch(start = CoroutineStart.UNDISPATCHED) { c.forget(listOf(1)) }
+        // L'oubli attend la fin de la commande en cours.
+        assertFalse(forgotten.isCompleted)
+        gate.complete(Unit)
+        joinAll(pending, forgotten)
+        assertNull(store.deviceFor(1))
+        assertNull(store.model(1))
+        updated.clear()
+        c.refresh(1)
+        c.key(1, RemoteKey.UP)
+        c.wake(1)
+        assertNull(store.model(1))
+        assertTrue(updated.isEmpty())
+    }
+
+    @Test
     fun `configuration - association puis etat ou description`() = runBlocking {
         val c = commands(Deps(listOf(kodi)) { Ctrl(it) })
         c.configure(4, kodi.id, readState = true)
@@ -384,7 +406,7 @@ class WidgetCommandsTest {
         c.bind(2, kodi.id)
         c.bind(3, chambre.id)
         c.describe(3)
-        assertEquals(listOf(1, 2), store.widgetsOf(kodi.id))
+        assertEquals(mapOf(1 to kodi.id, 2 to kodi.id, 3 to chambre.id), store.bindings())
 
         val devices = MutableStateFlow<List<Device>?>(listOf(kodi, chambre))
         val scope = CoroutineScope(Dispatchers.Unconfined)

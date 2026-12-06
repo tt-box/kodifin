@@ -8,20 +8,11 @@ import io.github.ttbox.kodifin.model.Setup
 import io.github.ttbox.kodifin.model.UnsupportedAction
 import io.github.ttbox.kodifin.model.UnsupportedActionException
 
-/*
- * Traduction des erreurs typées des protocoles (core/model). Point unique : tout message
- * d'erreur affiché passe par [toUiText]. Les `when` sont exhaustifs : un cas ajouté dans
- * core/model ne compile pas tant qu'il n'est pas traduit ici.
- */
+/* Les `when` sont exhaustifs : un cas ajouté dans core/model ne compile pas tant qu'il n'est pas traduit ici. */
 
-/** Erreur levée par l'application elle-même, qui porte directement son texte. */
 class AppException(val text: UiText, cause: Throwable? = null) : Exception(text.toString(), cause)
 
-/**
- * Texte d'une erreur quelconque : raison typée si elle existe, sinon [fallback] (libellé
- * localisé choisi par l'appelant), sinon un libellé générique. Le message brut d'une exception
- * non typée n'est jamais affiché : souvent en anglais, technique, voire porteur d'adresses.
- */
+/** Le message brut d'une exception non typée n'est jamais affiché : souvent en anglais, technique, voire porteur d'adresses. */
 fun Throwable.toUiText(fallback: UiText? = null): UiText = when (this) {
     is RemoteException -> reason.text
     is UnsupportedActionException -> action.text(kind)
@@ -70,7 +61,6 @@ private val Setup.res: Int
         Setup.GOOGLE_CAST -> R.string.error_setup_google_cast
     }
 
-/** Libellé d'une action non prise en charge, avec le type d'appareil s'il est connu. */
 fun UnsupportedAction.text(kind: DeviceKind? = null): UiText {
     val subject: UiText = when (this) {
         // Phrases complètes : il n'y a rien à « prendre en charge », le média n'a pas l'élément.

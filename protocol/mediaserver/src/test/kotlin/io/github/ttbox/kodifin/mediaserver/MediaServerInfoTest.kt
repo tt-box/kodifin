@@ -20,7 +20,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** Fiches détaillées et fonctions masquées selon les commandes acceptées par le client piloté. */
 class MediaServerInfoTest {
     private lateinit var server: MockWebServer
 

@@ -33,7 +33,6 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -133,10 +132,34 @@ class TransferViewModelTest {
         advanceUntilIdle()
         assertEquals(UiText.Res(R.string.transfer_error_read, UiText.Res(R.string.transfer_error_io_generic)), vm.state.value.message)
 
-        vm.dismissMessage()
-        vm.importFrom { null } // presse-papiers vide
+        vm.importFrom { null }
         advanceUntilIdle()
         assertNull(vm.state.value.message)
+        assertFalse(vm.state.value.busy)
+
+        vm.importClipboard { "  " }
+        advanceUntilIdle()
+        assertEquals(UiText.Res(R.string.transfer_clipboard_empty), vm.state.value.message)
+        assertTrue(vm.state.value.isError)
+        assertEquals(2, deps.imports.size)
+    }
+
+    @Test
+    fun `partage - export compact remis, échec signalé sans plantage`() = runTest(dispatcher) {
+        deps.devices.value = listOf(device(1))
+        val vm = vm()
+        advanceUntilIdle()
+        var shared: String? = null
+        vm.shareWith { shared = it }
+        advanceUntilIdle()
+        assertEquals(1, DeviceExport.decode(shared!!).devices.size)
+        assertFalse('\n' in shared!!)
+        assertNull(vm.state.value.message)
+
+        vm.shareWith { throw IOException("binder") }
+        advanceUntilIdle()
+        assertEquals(UiText.Res(R.string.transfer_error_write, UiText.Res(R.string.transfer_error_io_generic)), vm.state.value.message)
+        assertTrue(vm.state.value.isError)
         assertFalse(vm.state.value.busy)
     }
 
@@ -151,7 +174,6 @@ class TransferViewModelTest {
         assertEquals(1, DeviceExport.decode(written!!).devices.size)
         assertTrue('\n' in written!!)
         assertEquals(UiText.Plural(R.plurals.transfer_exported, 1), vm.state.value.message)
-        assertNotNull(DeviceExport.decode(vm.shareText()))
     }
 
     @Test

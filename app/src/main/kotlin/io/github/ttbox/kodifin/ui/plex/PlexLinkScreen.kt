@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -63,7 +65,6 @@ import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.container
 import io.github.ttbox.kodifin.plex.PlexAccount
 import io.github.ttbox.kodifin.plex.PlexHomeUser
-import io.github.ttbox.kodifin.plex.PlexIdentity
 import io.github.ttbox.kodifin.text.UiText
 import io.github.ttbox.kodifin.text.toUiText
 import io.github.ttbox.kodifin.ui.text.asString
@@ -162,7 +163,7 @@ class PlexLinkViewModel(
     /** Jeton du compte, gardé en mémoire le temps du choix du profil puis oublié. */
     private var accountToken: String? = null
 
-    /** Démarre la liaison ; un second appel pendant l'attente du code est ignoré. */
+    /** Un second appel pendant l'attente du code est ignoré. */
     fun start() {
         if (linkJob?.isActive == true) return
         linkJob = viewModelScope.launch { link() }
@@ -237,7 +238,6 @@ class PlexLinkViewModel(
         }
     }
 
-    /** Garde le jeton du compte principal (déjà enregistré). */
     fun keepAccount() {
         val current = _state.value as? PlexLinkState.ChoosingUser ?: return
         if (current.busy) return
@@ -257,7 +257,6 @@ class PlexLinkViewModel(
         _state.value = PlexLinkState.Idle
     }
 
-    /** Raison typée de l'échec (plex.tv, lecteur) traduite ; libellé générique à défaut. */
     private fun errorText(e: Exception): UiText = e.toUiText(UiText.Res(R.string.plex_unreachable))
 
     private companion object {
@@ -286,7 +285,8 @@ fun PlexLinkScreen(onDone: () -> Unit) {
         },
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(24.dp),
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
+                .verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -324,7 +324,6 @@ fun PlexLinkScreen(onDone: () -> Unit) {
     }
 }
 
-/** Étape « Choisir l'utilisateur » : profils du foyer Plex, PIN demandé pour un profil protégé. */
 @Composable
 private fun PlexUserChooser(
     state: PlexLinkState.ChoosingUser,

@@ -42,6 +42,23 @@ class MediaProgressTest {
     }
 
     @Test
+    fun `the band keeps its width while every chapter fits, gaps included`() {
+        assertEquals(360f, chapterBandWidth(7, 360f, 48f, 2f))
+        // 8 × 48 + 7 × 2 = 398 : plus large que l'écran, la bande défile.
+        assertEquals(398f, chapterBandWidth(8, 360f, 48f, 2f))
+        assertEquals(360f, chapterBandWidth(0, 360f, 48f, 2f))
+    }
+
+    @Test
+    fun `scrolling centres the current chapter within the band bounds`() {
+        val weights = List(10) { 0.1f }
+        // Bande de 480 + 9 × 2 = 498 dp, fenêtre de 200 dp.
+        assertEquals(0f, chapterScrollOffset(weights, 0, 480f, 2f, 200f), 1e-3f)
+        assertEquals(5 * 48f + 5 * 2f + 24f - 100f, chapterScrollOffset(weights, 5, 480f, 2f, 200f), 1e-3f)
+        assertEquals(298f, chapterScrollOffset(weights, 9, 480f, 2f, 200f), 1e-3f)
+    }
+
+    @Test
     fun `too many chapters for the minimum share the band equally`() {
         val chapters = List(20) { Chapter(it * 1_000L) }
         val weights = chapterWeights(chapters, 3_600_000, minFraction = 0.1f)

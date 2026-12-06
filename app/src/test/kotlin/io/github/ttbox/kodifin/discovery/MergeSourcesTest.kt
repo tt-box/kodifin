@@ -23,7 +23,6 @@ import java.io.IOException
 
 internal fun device(id: String, name: String = id) = Device(id = id, name = name, kind = DeviceKind.KODI, host = "10.0.0.1")
 
-/** Faux verrou multicast : trace acquisition et libération. */
 internal class FakeLock(private val failOnAcquire: Boolean = false) : MulticastLockPort {
     override var isHeld = false
     var released = 0

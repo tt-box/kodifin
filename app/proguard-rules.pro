@@ -8,7 +8,7 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# Télémétrie Google retirée volontairement (voir app/build.gradle.kts) : le SDK Cast y fait
+# Télémétrie Google exclue volontairement (voir app/build.gradle.kts) : le SDK Cast y fait
 # référence pour ses statistiques d'usage. Les classes réelles sont absentes ; les stubs
 # no-op de :feature:cast (com.google.android.datatransport) fournissent les mêmes noms.
 -dontwarn com.google.android.datatransport.**

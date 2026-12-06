@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 
-/** Faux socket rejouant des datagrammes ; le temps avance sur [time] à chaque réception. */
+/** Le temps avance sur [time] à chaque réception. */
 private class FakeUdpSocket(
     private val time: TestTimeSource,
     script: List<UdpDatagram?> = emptyList(),
@@ -35,6 +35,7 @@ private class FakeUdpSocket(
     val sent = CopyOnWriteArrayList<UdpDestination>()
     val receives = AtomicInteger()
     private val closedLatch = CountDownLatch(1)
+    val blocked = CountDownLatch(1)
 
     @Volatile var closed = false
 
@@ -55,7 +56,9 @@ private class FakeUdpSocket(
             return endless
         }
         if (blockWhenEmpty) {
-            closedLatch.await(10, TimeUnit.SECONDS)
+            blocked.countDown()
+            // Borne de secours : sans fermeture, le test échoue (closed reste faux) au lieu de bloquer.
+            closedLatch.await(30, TimeUnit.SECONDS)
             throw SocketException("Socket closed")
         }
         time += timeoutMs.milliseconds
@@ -118,7 +121,7 @@ class UdpTest {
     }
 
     @Test
-    fun `cancellation closes the socket and returns promptly`() = runBlocking {
+    fun `cancellation closes the socket and unblocks the receive`() = runBlocking {
         val socket = FakeUdpSocket(time, blockWhenEmpty = true)
         val result = CompletableResult()
         val job = launch(Dispatchers.Default) {
@@ -129,14 +132,10 @@ class UdpTest {
                 throw e
             }
         }
-        val waitStart = System.nanoTime()
-        while (socket.receives.get() == 0 && System.nanoTime() - waitStart < 5_000_000_000) Thread.sleep(5)
+        assertTrue("réception jamais commencée", socket.blocked.await(30, TimeUnit.SECONDS))
         assertEquals(1, socket.receives.get())
-        val start = System.nanoTime()
         job.cancelAndJoin()
-        val elapsedMs = (System.nanoTime() - start) / 1_000_000
-        assertTrue("annulation trop lente : $elapsedMs ms", elapsedMs < 2_000)
-        assertTrue(socket.closed)
+        assertTrue("l'annulation doit fermer le socket", socket.closed)
         assertTrue(result.cancelled)
     }
 

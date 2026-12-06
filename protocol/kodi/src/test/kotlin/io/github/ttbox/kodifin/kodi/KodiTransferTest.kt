@@ -12,7 +12,6 @@ import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/** Média en cours servi par le serveur web de Kodi pour un autre lecteur (Files.PrepareDownload). */
 class KodiTransferTest {
     private lateinit var server: MockWebServer
     private val http = OkHttpClient()
@@ -51,6 +50,12 @@ class KodiTransferTest {
         assertEquals("http://kodi:secret@10.0.0.2:8080/vfs/smb%3a%2f%2fnas%2ffilms%2ffilm.mkv", media.url)
         assertEquals("Film", media.title)
         assertEquals(600_000L, media.positionMs)
+    }
+
+    @Test
+    fun `kodi header suffix of an http stream is never passed on`() = runTest {
+        item("https://cdn/flux.m3u8|User-Agent=Kodi&Authorization=Bearer%20secret")
+        assertEquals("https://cdn/flux.m3u8", controller(web = null).currentMedia()!!.url)
     }
 
     @Test

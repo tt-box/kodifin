@@ -6,28 +6,22 @@ import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.Setup
 import kotlinx.coroutines.delay
 
-/** Quick Connect désactivé (ou absent : Emby, Jellyfin ancien) sur le serveur. */
+/** Ou absent : Emby, Jellyfin ancien. */
 class QuickConnectUnavailableException : RemoteException(RemoteError.SetupRequired(Setup.QUICK_CONNECT_DISABLED))
 
-/** Code non approuvé à temps, ou demande oubliée par le serveur (404). */
+/** Ou demande oubliée par le serveur (404). */
 class QuickConnectExpiredException : RemoteException(RemoteError.CodeExpired)
 
 /**
- * Connexion Jellyfin sans mot de passe (API publique « Quick Connect ») :
- * 1. [start] vérifie l'activation (`GET /QuickConnect/Enabled`) et ouvre une demande
- *    (`POST /QuickConnect/Initiate`) dont le code est affiché à l'utilisateur ;
- * 2. l'utilisateur saisit ce code dans l'interface Jellyfin d'un appareil déjà connecté ;
- * 3. [awaitApproval] sonde `GET /QuickConnect/Connect?secret=…` puis échange le secret contre
- *    un jeton (`POST /Users/AuthenticateWithQuickConnect`).
- *
- * Le secret ne quitte jamais le client HTTP fourni et n'est pas journalisé.
+ * Connexion Jellyfin sans mot de passe : [start] ouvre une demande dont le code est saisi sur un appareil
+ * déjà connecté, [awaitApproval] sonde puis échange le secret contre un jeton. Le secret n'est pas journalisé.
  */
 class QuickConnect(
     private val client: MediaServerClient,
     private val pollIntervalMs: Long = DEFAULT_POLL_INTERVAL_MS,
-    /** Délai au-delà duquel le code est considéré expiré (Jellyfin l'oublie après quelques minutes). */
+    /** Jellyfin oublie le code après quelques minutes. */
     private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
-    /** Attente entre deux sondages, remplaçable dans les tests. */
+    /** Remplaçable dans les tests. */
     private val sleep: suspend (Long) -> Unit = { delay(it) },
 ) {
     init {
@@ -35,7 +29,6 @@ class QuickConnect(
         require(timeoutMs >= pollIntervalMs) { "timeoutMs doit couvrir au moins un sondage" }
     }
 
-    /** Ouvre une demande ; échoue avec [QuickConnectUnavailableException] si la fonction est coupée. */
     suspend fun start(): QuickConnectDto {
         val enabled = try {
             client.quickConnectEnabled()
@@ -52,7 +45,6 @@ class QuickConnect(
         }
     }
 
-    /** Attend l'approbation du code de [request] puis renvoie le jeton obtenu. */
     suspend fun awaitApproval(request: QuickConnectDto): AuthResult {
         var waited = 0L
         while (waited < timeoutMs) {

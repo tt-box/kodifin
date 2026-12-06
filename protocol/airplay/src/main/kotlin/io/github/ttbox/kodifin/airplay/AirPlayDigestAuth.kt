@@ -7,13 +7,9 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 
 /**
- * Authentification HTTP Digest (RFC 2617, MD5) des récepteurs AirPlay 1 protégés par mot de
- * passe : utilisateur « AirPlay », realm annoncé par le récepteur (« AirPlay »).
- *
- * Le dernier défi reçu est mémorisé pour signer d'emblée les requêtes suivantes (évite un
- * aller-retour 401 par commande) ; un nouveau 401 avec un autre nonce (ou `stale=true`) déclenche
- * un unique nouvel essai. Le mot de passe n'est jamais journalisé ni inclus dans un message
- * (seul le condensé MD5 transite) ; [toString] le masque.
+ * HTTP Digest (RFC 2617, MD5), utilisateur et realm « AirPlay ». Le dernier défi est mémorisé pour signer
+ * d'emblée les requêtes suivantes ; un 401 avec un autre nonce (ou `stale=true`) déclenche un unique nouvel
+ * essai. Seul le condensé transite ; [toString] masque le mot de passe.
  */
 internal class AirPlayDigestAuth(private val password: String) : Interceptor {
 
@@ -21,7 +17,7 @@ internal class AirPlayDigestAuth(private val password: String) : Interceptor {
 
     @Volatile
     private var challenge: Challenge? = null
-    /** Compteur `nc` (RFC 2617 §3.2.2) du nonce [countedNonce] ; repart de 1 à chaque nouveau nonce. */
+    /** RFC 2617 §3.2.2 ; repart de 1 à chaque nouveau nonce. */
     private var nonceCount = 0L
     private var countedNonce: String? = null
     private val random = SecureRandom()
@@ -63,10 +59,7 @@ internal class AirPlayDigestAuth(private val password: String) : Interceptor {
         return request.newBuilder().header("Authorization", header).build()
     }
 
-    /**
-     * Valeur suivante de `nc` pour [nonce] : le compteur est propre à chaque nonce et repart à
-     * zéro quand le récepteur en fournit un nouveau (sinon il le jugerait rejoué ou incohérent).
-     */
+    /** Propre à chaque nonce, sinon le récepteur jugerait un nouveau nonce rejoué ou incohérent. */
     private fun nextNonceCount(nonce: String): Long = synchronized(this) {
         if (nonce != countedNonce) {
             countedNonce = nonce
@@ -78,12 +71,11 @@ internal class AirPlayDigestAuth(private val password: String) : Interceptor {
     override fun toString() = "AirPlayDigestAuth(password=***)"
 
     companion object {
-        /** Nom d'utilisateur fixe des récepteurs AirPlay 1. */
         const val USER = "AirPlay"
 
         private val PARAM = Regex("""([A-Za-z]+)\s*=\s*(?:"([^"]*)"|([^\s,]+))""")
 
-        /** Analyse un en-tête `WWW-Authenticate: Digest …` ; `null` s'il ne s'agit pas d'un défi Digest exploitable. */
+        /** `null` s'il ne s'agit pas d'un défi Digest exploitable. */
         internal fun parseChallenge(header: String): Challenge? {
             val trimmed = header.trim()
             if (!trimmed.startsWith("Digest", ignoreCase = true)) return null

@@ -24,7 +24,7 @@ class DeviceExportTest {
         mapOf(
             "username" to "kodi", "password" to "clair", "password_enc" to "enc:xyz", "scheme" to "https",
             "tls_insecure" to "true", "kodi_ws" to "true", "kodi_ws_port" to "9090", "kodi_eventserver_port" to "9777",
-            "wol_mac" to "AA:BB:CC:DD:EE:FF", "wifi_ssid" to "Maison", "timeout_s" to "5",
+            "wol_mac" to "AA:BB:CC:DD:EE:FF", "wifi_ssids" to "Maison", "timeout_s" to "5",
         ),
     )
     private val plex = Device(
@@ -71,8 +71,8 @@ class DeviceExportTest {
         assertEquals(DeviceKind.KODI, k.kind)
         assertEquals("192.168.1.10", k.host)
         assertEquals(8080, k.port)
-        // Ni secret, ni nom d'utilisateur, ni décision de confiance TLS.
-        assertEquals(kodi.extras - "password" - "password_enc" - "username" - "tls_insecure", k.extras)
+        // Ni secret, ni nom d'utilisateur, ni SSID, ni décision de confiance TLS.
+        assertEquals(kodi.extras - "password" - "password_enc" - "username" - "tls_insecure" - "wifi_ssids", k.extras)
         assertEquals(upnp.copy(), decoded.devices.last())
         assertEquals("/jellyfin", decoded.devices[2].extras["base_path"])
     }
@@ -92,11 +92,11 @@ class DeviceExportTest {
     @Test
     fun `liste blanche des options`() {
         listOf("scheme", "timeout_s", "base_path", "kodi_ws", "kodi_ws_port", "kodi_eventserver_port",
-            "wol_mac", "wol_auto", "wol_broadcast", "wifi_ssid", "upnp_alt_didl", "location").forEach {
+            "wol_mac", "wol_auto", "wol_broadcast", "wifi_only", "upnp_alt_didl", "location").forEach {
             assertTrue(it, DeviceExport.isExportableOption(it))
         }
         listOf("password", "password_enc", "token", "token_enc", "userId", "sessionId", "clientId", "clientIdentifier",
-            "wifi_password", "wol_secret", "kodi_ws_token", "type", "inconnu", "tls_insecure", "tls_pin", "username").forEach {
+            "wifi_password", "wifi_ssids", "wol_secret", "kodi_ws_token", "type", "inconnu", "tls_insecure", "tls_pin", "username").forEach {
             assertFalse(it, DeviceExport.isExportableOption(it))
         }
     }
@@ -149,6 +149,47 @@ class DeviceExportTest {
         assertEquals(null, broadcast("8.8.8.8"))
         assertEquals(null, broadcast("172.32.0.1"))
         assertEquals(null, broadcast("pas une ip"))
+    }
+
+    @Test
+    fun `les réseaux Wi-Fi autorisés ne sortent pas et ne sont pas lus dans un fichier`() {
+        assertFalse("Maison" in DeviceExport.encode(listOf(kodi)))
+        val text = doc("""{"id":"k","name":"K","type":"KODI","host":"10.0.0.2","port":8080,"options":{"wifi_ssids":"Voisin"}}""")
+        assertEquals(emptyMap<String, String>(), DeviceExport.decode(text).devices.single().extras)
+    }
+
+    @Test
+    fun `un remplacement ne lève jamais la restriction réseau locale`() {
+        val local = Device("k", "K", DeviceKind.KODI, "10.0.0.2", 8080,
+            mapOf("wifi_only" to "true", "wifi_ssids" to "Maison", "password_enc" to "enc:pw"))
+        listOf("10.0.0.2", "10.0.0.9").forEach { host ->
+            val incoming = DecodedExport(listOf(Device("k", "K2", DeviceKind.KODI, host, 8080)), 0)
+            val saved = DeviceExport.merge(listOf(local), incoming, ImportPolicy.REPLACE_EXISTING).toSave.single()
+            assertEquals(host, "true", saved.extras["wifi_only"])
+            assertEquals(host, "Maison", saved.extras["wifi_ssids"])
+        }
+        // Un fichier peut en revanche durcir la restriction.
+        val open = local.copy(extras = emptyMap())
+        val strict = DecodedExport(listOf(open.copy(name = "K2", extras = mapOf("wifi_only" to "true"))), 0)
+        assertEquals("true", DeviceExport.merge(listOf(open), strict, ImportPolicy.REPLACE_EXISTING).toSave.single().extras["wifi_only"])
+    }
+
+    @Test
+    fun `location limitée à l'hôte de l'appareil`() {
+        assertTrue(DeviceExport.isLocationOf("http://10.0.0.5:1400/desc.xml", "10.0.0.5"))
+        assertTrue(DeviceExport.isLocationOf("HTTPS://TV.local/d.xml", "tv.local"))
+        assertTrue(DeviceExport.isLocationOf("http://[fe80::1]:1400/d.xml", "fe80::1"))
+        assertFalse(DeviceExport.isLocationOf("http://10.6.6.6:1400/desc.xml", "10.0.0.5"))
+        assertFalse(DeviceExport.isLocationOf("http://10.0.0.5@10.6.6.6/desc.xml", "10.0.0.5"))
+        assertFalse(DeviceExport.isLocationOf("ftp://10.0.0.5/desc.xml", "10.0.0.5"))
+        assertFalse(DeviceExport.isLocationOf("http://10.0.0.5 /x", "10.0.0.5"))
+        // Formes IPv6 équivalentes : l'hôte est comparé normalisé, comme par le contrôleur UPnP.
+        assertTrue(DeviceExport.isLocationOf("http://[2001:db8::1]:1400/d.xml", "2001:DB8:0:0:0:0:0:1"))
+        assertTrue(DeviceExport.isLocationOf("http://[2001:0db8:0000::0001]/d.xml", "2001:db8::1"))
+        assertFalse(DeviceExport.isLocationOf("http://[2001:db8::2]/d.xml", "2001:db8::1"))
+        val text = doc("""{"id":"u","name":"R","type":"UPNP_RENDERER","host":"10.0.0.5","port":0,
+            "options":{"location":"http://10.6.6.6:1400/desc.xml"}}""")
+        assertEquals(1, DeviceExport.decode(text).invalid)
     }
 
     @Test

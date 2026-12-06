@@ -73,7 +73,6 @@ import io.github.ttbox.kodifin.model.MediaDetails
 import io.github.ttbox.kodifin.model.PlaybackState
 import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.model.UiCommand
-import io.github.ttbox.kodifin.model.formatHms
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.res.stringResource
 import io.github.ttbox.kodifin.R
@@ -93,7 +92,6 @@ class RemoteActions(
     val setVolume: (Int) -> Unit,
 )
 
-/** Saut relatif des touches −30 s / +30 s. */
 const val SEEK_STEP_MS = 30_000L
 
 /**
@@ -103,10 +101,7 @@ const val SEEK_STEP_MS = 30_000L
 fun showsSeekButtons(seekStep: Boolean, keys: Set<RemoteKey>): Boolean =
     seekStep && (RemoteKey.LEFT !in keys || RemoteKey.RIGHT !in keys)
 
-/**
- * Info-bulle [text] sur [content] : au survol (souris, stylet) ou à l'appui long au doigt, pour
- * connaître la fonction d'un bouton à icône.
- */
+/** Info-bulle au survol (souris, stylet) ou à l'appui long. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WithTooltip(text: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
@@ -148,7 +143,6 @@ fun RemoteIconButton(
     }
 }
 
-/** Touche logique : désactivée si l'appareil ne la prend pas en charge. */
 @Composable
 fun KeyButton(
     icon: ImageVector,
@@ -162,8 +156,6 @@ fun KeyButton(
 ) {
     RemoteIconButton(icon, label, { press(key) }, modifier, enabled = key in keys, size = size, emphasized = emphasized)
 }
-
-// --- Bandeau « en cours de lecture » ---------------------------------------------------------
 
 @Composable
 fun NowPlayingBanner(
@@ -213,13 +205,9 @@ fun NowPlayingBanner(
     }
 }
 
-// --- Pavé directionnel ------------------------------------------------------------------------
-
 /**
- * Pavé directionnel circulaire (OK au centre), avec Menu / Accueil dans les coins du haut et
- * Retour / Info dans les coins du bas : les coins laissés libres par le cercle accueillent ces
- * touches, ce qui permet une roue aussi large que l'écran. OSD et Plein écran, s'il y en a,
- * vont sur une ligne en dessous. La taille s'adapte à la place disponible.
+ * Menu / Accueil et Retour / Info occupent les coins laissés libres par le cercle, ce qui
+ * permet une roue aussi large que l'écran.
  */
 @Composable
 fun NavigationCluster(
@@ -268,7 +256,6 @@ fun NavigationCluster(
     }
 }
 
-/** Taille des touches placées dans les coins de la roue. */
 private val CORNER_BUTTON = 64.dp
 
 /**
@@ -346,13 +333,7 @@ private fun DPadArrow(
     }
 }
 
-// --- Transport et volume ----------------------------------------------------------------------
-
-/**
- * Transport en grille (colonne de gauche libérée, tablette en paysage) : précédent,
- * lecture/pause en grand, suivant ; puis −30 s (ou retour rapide), stop, +30 s (ou avance).
- * Les sauts de 30 s disparaissent quand les flèches du pavé les font déjà ([showsSeekButtons]).
- */
+/** Les sauts de 30 s disparaissent quand les flèches du pavé les font déjà ([showsSeekButtons]). */
 @Composable
 fun TransportGrid(
     keys: Set<RemoteKey>,
@@ -389,10 +370,8 @@ fun TransportGrid(
 }
 
 /**
- * Précédent, −30 s, lecture/pause, +30 s, suivant, stop. Sans saut relatif, −30/+30 cèdent la
- * place au retour / à l'avance rapides de l'appareil ; avec les flèches gauche/droite (qui font
- * déjà le saut), ils disparaissent ([showsSeekButtons]). Moins il y a de touches, plus elles
- * sont grandes, pour rester faciles à viser.
+ * Sans saut relatif, −30/+30 cèdent la place au retour / à l'avance rapides ; avec les flèches
+ * gauche/droite, ils disparaissent ([showsSeekButtons]). Moins de touches, plus grandes.
  */
 @Composable
 fun TransportRow(
@@ -431,10 +410,7 @@ fun TransportRow(
     }
 }
 
-/**
- * Muet puis curseur, si l'appareil publie son volume ; sinon volume − et volume + (seul moyen de
- * le régler).
- */
+/** Curseur si l'appareil publie son volume ; sinon volume − et volume +. */
 @Composable
 fun VolumeRow(
     keys: Set<RemoteKey>,
@@ -461,10 +437,7 @@ fun VolumeRow(
     }
 }
 
-/**
- * Volume en colonne (tablette en paysage, colonne de gauche libérée) : curseur vertical sur
- * toute la hauteur et muet en bas ; sans curseur, volume + en haut et volume − en bas.
- */
+/** Sans curseur : volume + en haut, volume − en bas. */
 @Composable
 fun VolumeColumn(
     keys: Set<RemoteKey>,
@@ -510,7 +483,7 @@ private fun Modifier.verticalRotation(): Modifier = this
 
 @Composable
 private fun VolumeSlider(volume: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier, vertical: Boolean = false) {
-    // Pas de remember(volume) : une valeur reçue pendant le glissement réinitialisait le curseur.
+    // Pas de remember(volume) : une valeur reçue pendant le glissement réinitialiserait le curseur.
     val slider = remember { RemoteSliderState(tolerance = 1f) }
     val remote = volume.toFloat()
     LaunchedEffect(remote) { slider.onRemoteValue(remote) }
@@ -564,5 +537,4 @@ internal fun PendingExpiry(slider: RemoteSliderState) {
 internal const val SEEK_TOLERANCE_MS = 3_000f
 private const val PENDING_TIMEOUT_MS = 4_000L
 
-/** Opacité Material 3 d'un contenu désactivé (icône d'une touche indisponible). */
 private const val DISABLED_CONTENT_ALPHA = 0.38f

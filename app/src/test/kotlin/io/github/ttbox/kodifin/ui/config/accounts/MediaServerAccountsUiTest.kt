@@ -20,7 +20,6 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** Logique des composables de comptes Jellyfin/Emby, sur un faux serveur HTTP en mémoire. */
 class MediaServerAccountsUiTest {
     /** Répond selon le chemin ; les chemins inconnus renvoient 404. Aucun accès réseau. */
     private class FakeServer(private val routes: Map<String, () -> Pair<Int, String>>) : Interceptor {

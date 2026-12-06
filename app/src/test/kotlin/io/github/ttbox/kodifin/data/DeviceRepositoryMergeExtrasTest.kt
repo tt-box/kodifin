@@ -16,7 +16,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** Fusion des extras obtenus à la connexion (jeton) sans écraser une modification concurrente. */
 class DeviceRepositoryMergeExtrasTest {
     @get:Rule
     val tmp = TemporaryFolder()

@@ -35,7 +35,7 @@ internal class Spake2(
     private var passwordHash = ByteArray(0)
     private var myMessage = ByteArray(0)
 
-    /** Premier message (32 octets) à envoyer au pair. */
+    /** 32 octets. */
     fun generateMessage(password: ByteArray): ByteArray {
         check(privateScalar == null) { "Message SPAKE2 déjà généré" }
         val seed = ByteArray(64).also(random::nextBytes)
@@ -48,7 +48,7 @@ internal class Spake2(
         return myMessage.copyOf()
     }
 
-    /** Traite le message du pair ; renvoie la clé partagée de 64 octets. */
+    /** Renvoie la clé partagée de 64 octets. */
     fun processMessage(theirMessage: ByteArray): ByteArray {
         val x = checkNotNull(privateScalar) { "generateMessage d'abord" }
         require(theirMessage.size == 32) { "Message SPAKE2 de taille invalide" }

@@ -55,20 +55,16 @@ data class RemoteFeatures(
     val library: Boolean = false,
     val queue: Boolean = false,
     val targets: Boolean = false,
-    /** Navigation dans la série en cours (saisons, épisodes). */
     val series: Boolean = false,
-    /** Recherche native ; [searchKinds] : natures proposées en filtres. */
+    /** [searchKinds] : natures proposées en filtres. */
     val search: Boolean = false,
     val searchKinds: Set<MediaKind> = emptySet(),
-    /** Affiches et vignettes fournies par le contrôleur. */
     val images: Boolean = false,
     /** Le média en cours peut être repris par un autre appareil. */
     val transferOut: Boolean = false,
     /** Nettoyage de la bibliothèque possible (sinon seule la mise à jour est proposée). */
     val cleanLibrary: Boolean = false,
-    /** Retirer un élément de la file, la vider. */
     val queueEdit: Boolean = false,
-    /** Fiches détaillées (résumé d'épisode, distribution). */
     val itemInfo: Boolean = false,
 ) {
     /** Le volet « Lecture en cours » a quelque chose à montrer au-delà du bandeau. */
@@ -120,7 +116,6 @@ data class ItemInfoState(
 /** Volets de contenu dont l'affichage déclenche un chargement réseau. */
 enum class RemotePanel { DETAILS, QUEUE, LIBRARY }
 
-/** File d'attente active. */
 data class QueueState(
     val items: List<MediaEntry> = emptyList(),
     val position: Int? = null,
@@ -128,10 +123,8 @@ data class QueueState(
     val loaded: Boolean = false,
 )
 
-/** Niveau de navigation dans la bibliothèque (rubrique ou dossier) et ses éléments déjà chargés. */
 data class LibraryLevel(
     val id: String,
-    /** Nom du dossier ou de la rubrique (nom du serveur, ou libellé traduit). */
     val title: UiText,
     val entries: List<MediaEntry> = emptyList(),
     val endReached: Boolean = false,
@@ -147,7 +140,6 @@ data class LibraryState(
     val current: LibraryLevel? get() = path.lastOrNull()
 }
 
-/** Cibles de lecture (sessions) proposées par le serveur. */
 data class TargetsState(
     val items: List<PlaybackTarget> = emptyList(),
     val currentId: String? = null,
@@ -167,7 +159,6 @@ data class SeriesState(
     val error: UiText? = null,
 )
 
-/** Recherche plein écran : saisie, filtres, résultats et pile des dossiers ouverts depuis un résultat. */
 data class SearchState(
     val open: Boolean = false,
     val query: String = "",

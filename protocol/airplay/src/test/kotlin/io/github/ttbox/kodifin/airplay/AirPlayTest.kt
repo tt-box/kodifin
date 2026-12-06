@@ -230,7 +230,7 @@ class AirPlayTest {
         assertEquals(2_000, states[1].positionMs)
         server.awaitRequest()
         assertEquals("/playback-info", server.awaitRequest().url.encodedPath)
-        // 404 mémorisé : /playback-info n'est plus interrogé.
+        // 404 mémorisé : /playback-info n'est pas réinterrogé.
         assertEquals("/scrub", server.awaitRequest().url.encodedPath)
         assertEquals("/scrub", server.awaitRequest().url.encodedPath)
     }

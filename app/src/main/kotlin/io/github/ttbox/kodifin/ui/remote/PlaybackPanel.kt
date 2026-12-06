@@ -50,10 +50,7 @@ import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.text.UiText
 import io.github.ttbox.kodifin.ui.text.asString
 import io.github.ttbox.kodifin.text.text
-import java.text.NumberFormat
-import java.util.Locale
 
-/** Actions du volet « Lecture en cours » (pistes, vitesse, synchronisation, modes). */
 class PlaybackActions(
     val refresh: () -> Unit,
     val setAudioTrack: (Int) -> Unit,
@@ -68,21 +65,7 @@ class PlaybackActions(
     val nextChapter: () -> Unit,
 )
 
-/**
- * Libellé de vitesse : « En pause », « Normale », « ×2 » (Kodi, vitesses entières) ou « ×1,25 »
- * (Chromecast, [MediaDetails.playbackRate]) ; décimales selon [locale].
- */
-fun speedText(details: MediaDetails?, locale: Locale = Locale.getDefault()): UiText {
-    val speed = details?.speed ?: 1
-    if (speed == 0) return UiText.Res(R.string.remote_speed_paused)
-    val rate = details?.playbackRate
-        ?: return if (speed == 1) UiText.Res(R.string.remote_speed_normal) else UiText.Res(R.string.remote_speed_factor, speed.toString())
-    if (kotlin.math.abs(rate - 1.0) < 0.01) return UiText.Res(R.string.remote_speed_normal)
-    val text = NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 }.format(rate)
-    return UiText.Res(R.string.remote_speed_factor, text)
-}
-
-/** Contrôles avancés du média en cours ; chaque section n'apparaît que si l'appareil la gère. */
+/** Chaque section n'apparaît que si l'appareil la gère. */
 @Composable
 fun PlaybackDetails(
     features: RemoteFeatures,
@@ -141,11 +124,7 @@ fun PlaybackDetails(
     }
 }
 
-/**
- * Section repliable, repliée par défaut pour garder l'écran épuré : seul l'en-tête (titre et
- * résumé de l'état courant, ex. piste choisie) reste visible. L'état ouvert/fermé survit à la
- * rotation.
- */
+/** Repliée par défaut ; l'état ouvert/fermé survit à la rotation. */
 @Composable
 private fun Section(title: String, summary: String? = null, content: @Composable () -> Unit) {
     CollapsibleCard(title, summary, Modifier.fillMaxWidth(), content = content)
@@ -219,7 +198,6 @@ internal fun MediaTrack.displayText(number: Int): UiText {
     return if (text.isEmpty()) UiText.Res(R.string.remote_track_number, number) else UiText.Raw(text)
 }
 
-/** Libellé de la piste [id] de la liste, ou `null` si elle n'y figure pas. */
 internal fun List<MediaTrack>.trackText(id: Int?): UiText? {
     val index = indexOfFirst { it.id == id }
     return if (index < 0) null else this[index].displayText(index + 1)
@@ -276,14 +254,13 @@ private fun RepeatSelector(current: RepeatMode?, onSelect: (RepeatMode) -> Unit)
     }
 }
 
-/** Commandes d'interface secondaires de l'appareil (plein écran, guide, chaînes…). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun UiCommandChips(
     commands: Set<UiCommand>,
     onCommand: (UiCommand) -> Unit,
     modifier: Modifier = Modifier,
-    /** État du plein écran, si le lecteur sait le lire (`null` : inconnu). */
+    /** `null` : inconnu. */
     fullscreen: Boolean? = null,
     /** Plein écran explicite ; `null` : simple bascule [UiCommand.FULLSCREEN]. */
     onFullscreen: ((Boolean) -> Unit)? = null,
@@ -325,7 +302,6 @@ fun UiCommandChips(
     }
 }
 
-/** Libellé du plein écran : état connu ou non. */
 fun fullscreenLabel(fullscreen: Boolean?): UiText = when (fullscreen) {
     true -> UiText.Res(R.string.remote_fullscreen_on)
     false -> UiText.Res(R.string.remote_fullscreen_off)

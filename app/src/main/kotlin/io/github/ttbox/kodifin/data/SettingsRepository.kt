@@ -20,69 +20,46 @@ import kotlinx.coroutines.flow.map
 import java.io.File
 import java.io.IOException
 
-/** Thème de l'application : réglage système suivi, ou choix explicite clair / sombre. */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-/**
- * Commande vocale : bouton micro ([enabled]) et repli sur le service de reconnaissance du
- * système, souvent en ligne ([allowCloud]), quand la reconnaissance locale est indisponible.
- * Désactivés par défaut : rien n'est écouté ni envoyé sans action explicite.
- */
+/** [allowCloud] : repli sur le service système, souvent en ligne. Désactivés par défaut : rien n'est écouté ni envoyé sans action explicite. */
 data class VoiceSettings(val enabled: Boolean = false, val allowCloud: Boolean = false)
 
-/** Réglages globaux de l'application. */
 data class AppSettings(
-    /** Garder l'écran allumé tant que la télécommande est affichée. */
+    /** Tant que la télécommande est affichée. */
     val keepScreenOn: Boolean = false,
     val cast: CastSettings = CastSettings(),
-    /** Télécommande sur tablette : volet de droite masqué. */
     val paneHidden: Boolean = false,
-    /** Tablette en paysage : détails de lecture (pistes, sous-titres…) dans le volet de droite. */
     val detailsInPane: Boolean = false,
-    /** Apparence de l'application. */
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val voice: VoiceSettings = VoiceSettings(),
-    /**
-     * Pilotage par l'assistant du système (Gemini, via AppFunctions) : désactivé par défaut,
-     * les fonctions ne sont ni visibles ni appelables tant que l'utilisateur ne l'active pas.
-     */
+    /** Désactivé par défaut : les fonctions AppFunctions ne sont ni visibles ni appelables sans activation. */
     val assistant: Boolean = false,
 )
 
-/** Accès aux réglages, remplaçable par un faux dans les tests du ViewModel. */
 interface SettingsStore {
     val settings: Flow<AppSettings>
 
-    /** Applique [transform] aux réglages courants de façon atomique. */
+    /** De façon atomique. */
     suspend fun update(transform: (AppSettings) -> AppSettings)
 }
 
-/**
- * Réglages globaux dans un fichier DataStore distinct (`kodifin_settings`) de celui des
- * appareils. Les énumérations sont stockées par nom : une valeur inconnue (version plus
- * récente, fichier altéré) retombe sur la valeur par défaut.
- */
+/** Fichier distinct de celui des appareils. Énumérations stockées par nom : une valeur inconnue retombe sur le défaut. */
 class SettingsRepository(private val store: DataStore<Preferences>) : SettingsStore {
-
     private val data: Flow<Preferences> = store.data.catch { e ->
         if (e is IOException) emit(emptyPreferences()) else throw e
     }
 
     override val settings: Flow<AppSettings> = data.map(::read).distinctUntilChanged()
 
-    /** Flux à passer à la télécommande (`RemoteScreen(keepScreenOn = …)`). */
     val keepScreenOn: Flow<Boolean> = settings.map { it.keepScreenOn }.distinctUntilChanged()
 
-    /** Réglages Chromecast, à fournir au `CastController`. */
     val cast: Flow<CastSettings> = settings.map { it.cast }.distinctUntilChanged()
 
-    /** Thème choisi, appliqué par `KodifinTheme` dès le lancement. */
     val theme: Flow<ThemeMode> = settings.map { it.theme }.distinctUntilChanged()
 
-    /** Commande vocale, à passer à la télécommande. */
     val voice: Flow<VoiceSettings> = settings.map { it.voice }.distinctUntilChanged()
 
-    /** Pilotage par l'assistant, suivi par `AssistantGate`. */
     val assistant: Flow<Boolean> = settings.map { it.assistant }.distinctUntilChanged()
 
     override suspend fun update(transform: (AppSettings) -> AppSettings) {
@@ -103,7 +80,6 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
         internal val VOICE_ALLOW_CLOUD = booleanPreferencesKey("voice_allow_cloud")
         internal val ASSISTANT_ENABLED = booleanPreferencesKey("assistant_enabled")
 
-        /** Nom du fichier (`preferencesDataStoreFile(FILE_NAME)`). */
         const val FILE_NAME = "kodifin_settings"
 
         private inline fun <reified E : Enum<E>> Preferences.enumOr(key: Preferences.Key<String>, default: E): E =
@@ -148,7 +124,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
             prefs[ASSISTANT_ENABLED] = s.assistant
         }
 
-        /** Magasin DataStore des réglages (un seul par processus), fichier corrompu remplacé. */
+        /** Un seul par processus, fichier corrompu remplacé. */
         fun createStore(
             scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
             produceFile: () -> File,

@@ -9,7 +9,7 @@ import java.net.InetAddress
 import java.net.NetworkInterface
 import kotlin.time.TimeSource
 
-/** Réponse SSDP (en-têtes normalisés en majuscules). */
+/** En-têtes normalisés en majuscules. */
 data class SsdpResponse(val headers: Map<String, String>, val sourceAddress: String) {
     val location: String? get() = headers["LOCATION"]
     val searchTarget: String? get() = headers["ST"]
@@ -17,9 +17,8 @@ data class SsdpResponse(val headers: Map<String, String>, val sourceAddress: Str
     val server: String? get() = headers["SERVER"]
 
     /**
-     * Vrai si LOCATION est une URL HTTP(S) qui désigne l'hôte ayant émis la réponse.
-     * Évite qu'une réponse forgée sur le réseau local fasse interroger un hôte tiers
-     * (autre machine du LAN ou serveur Internet). Aucune résolution DNS n'est effectuée.
+     * LOCATION désigne l'émetteur : une réponse forgée ne doit pas faire interroger un hôte tiers.
+     * Aucune résolution DNS.
      */
     val hasTrustedLocation: Boolean
         get() {
@@ -42,7 +41,7 @@ data class SsdpResponse(val headers: Map<String, String>, val sourceAddress: Str
         }
 }
 
-/** Client SSDP (UPnP Device Architecture 1.1, multicast 239.255.255.250:1900). */
+/** UPnP Device Architecture 1.1, multicast 239.255.255.250:1900. */
 object Ssdp {
     const val MULTICAST_ADDRESS = "239.255.255.250"
     const val PORT = 1900
@@ -67,7 +66,6 @@ object Ssdp {
 
     private val STATUS_OK = Regex("""^HTTP/1\.[01]\s+200\b""", RegexOption.IGNORE_CASE)
 
-    /** Analyse une réponse `HTTP/1.x 200` ou une annonce `NOTIFY` ; `null` sinon. */
     fun parse(payload: String, sourceAddress: String): SsdpResponse? {
         val lines = payload.split("\r\n", "\n")
         val status = lines.firstOrNull()?.trim() ?: return null
@@ -91,16 +89,14 @@ object Ssdp {
     }
 
     /**
-     * Envoie un M-SEARCH et collecte les réponses pendant [timeoutMs] (durée totale bornée).
-     * [networkInterface] force l'interface d'émission (Wi-Fi/Ethernet) quand l'appareil en a plusieurs.
-     * Les réponses dont LOCATION ne désigne pas l'émetteur sont ignorées ; les doublons sont
-     * fusionnés par USN (à défaut par LOCATION). [sockets] et [timeSource] sont injectables pour les tests.
-     *
-     * [ipv6] ajoute, en parallèle et dans la même fenêtre, un M-SEARCH vers `[FF02::C]:1900`
-     * (groupe lien local, émis sur l'interface par défaut ou [networkInterface]). Un échec IPv6
-     * (pas d'IPv6 sur le réseau) est ignoré. Une réponse dont LOCATION est une IPv6 lien local est
-     * écartée : sans identifiant de zone (`%wlan0`), qu'une URL HTTP ne peut pas porter, l'appareil
-     * serait injoignable. Un appareil répondant dans les deux familles est gardé en IPv4.
+     * Collecte pendant [timeoutMs] (durée totale bornée). [networkInterface] force l'interface
+     * d'émission. Les réponses dont LOCATION ne désigne pas l'émetteur sont ignorées ; doublons
+     * fusionnés par USN (à défaut par LOCATION).
+     * 
+     * [ipv6] ajoute un M-SEARCH vers `[FF02::C]:1900` dans la même fenêtre (échec ignoré). Une
+     * LOCATION IPv6 lien local est écartée : sans identifiant de zone (`%wlan0`), qu'une URL ne peut
+     * pas porter, l'appareil serait injoignable. Un appareil répondant dans les deux familles est gardé
+     * en IPv4.
      */
     suspend fun search(
         searchTarget: String,

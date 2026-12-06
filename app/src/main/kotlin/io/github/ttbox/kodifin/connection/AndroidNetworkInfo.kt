@@ -12,11 +12,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 
-/**
- * État réseau lu via [ConnectivityManager] et [NetworkCapabilities]. Le SSID n'est visible
- * qu'avec ACCESS_FINE_LOCATION accordée à l'exécution et la localisation activée ; sinon
- * Android renvoie `<unknown ssid>` et [currentSsid] vaut `null`.
- */
+/** SSID visible seulement avec ACCESS_FINE_LOCATION accordée et la localisation activée ; sinon `null`. */
 class AndroidNetworkInfo(context: Context) : NetworkInfo {
     private val context = context.applicationContext
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -41,7 +37,7 @@ class AndroidNetworkInfo(context: Context) : NetworkInfo {
         val caps = wifiCapabilities() ?: return null
         if (!hasLocationPermission()) return null
         // Android 12+ : WifiInfo porté par les capacités du réseau (SSID présent seulement si
-        // l'application a la localisation) ; à défaut, ancienne API WifiManager.
+        // l'application a la localisation) ; à défaut, API WifiManager dépréciée.
         val fromCaps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             (caps.transportInfo as? WifiInfo)?.ssid
         } else {

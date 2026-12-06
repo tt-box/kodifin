@@ -1,5 +1,7 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    // Code exécuté sur Android : lint (NewApi notamment) l'analyse avec le minSdk de :app (checkDependencies).
+    id("com.android.lint")
     alias(libs.plugins.kotlin.serialization)
     // Utilitaires de test partagés (MockWebServer, assertions) : testFixtures(project(":core:model")).
     `java-test-fixtures`

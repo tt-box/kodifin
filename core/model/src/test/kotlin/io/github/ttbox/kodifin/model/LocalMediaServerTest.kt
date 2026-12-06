@@ -19,7 +19,6 @@ import java.net.InetAddress
 import java.net.Socket
 import java.util.Collections
 
-/** Serveur de partage local : fichiers publiés seulement, requêtes partielles, en-têtes DLNA. */
 class LocalMediaServerTest {
     private val server = LocalMediaServer()
     private val http = OkHttpClient()
@@ -124,7 +123,7 @@ class LocalMediaServerTest {
         }
     }
 
-    /** Exceptions non rattrapées des fils du serveur (sur Android, elles arrêtent le processus). */
+    /** Sur Android, elles arrêtent le processus. */
     private fun <T> recordingUncaught(block: (MutableList<Throwable>) -> T): T {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         val uncaught = Collections.synchronizedList(mutableListOf<Throwable>())
@@ -137,9 +136,8 @@ class LocalMediaServerTest {
     }
 
     /**
-     * Arrête [this] puis attend la fin de tous les fils du serveur (« kodifin-partage ») : une
-     * exception non rattrapée est signalée par le fil qui meurt, avant sa fin. Après ce point,
-     * la liste des exceptions non rattrapées est donc complète, sans attente arbitraire.
+     * Une exception non rattrapée est signalée par le fil qui meurt, avant sa fin : la liste est
+     * complète ensuite, sans attente arbitraire.
      */
     private fun LocalMediaServer.stopAndAwaitThreads() {
         stop()
@@ -150,10 +148,15 @@ class LocalMediaServerTest {
 
     private fun portOf(url: String) = url.substringAfter("127.0.0.1:").substringBefore('/').toInt()
 
-    /** Attend que le serveur ferme la connexion (lecture -1) ; échoue après [maxMs]. */
+    /** [maxMs] ne sert qu'à ne pas bloquer le test ; un RST vaut fermeture. */
     private fun Socket.awaitClosedByServer(maxMs: Int) {
         soTimeout = maxMs
-        assertEquals(-1, getInputStream().read())
+        val end = try {
+            getInputStream().read()
+        } catch (_: java.net.SocketException) {
+            -1
+        }
+        assertEquals(-1, end)
     }
 
     @Test
@@ -163,7 +166,6 @@ class LocalMediaServerTest {
             impatient.start(InetAddress.getLoopbackAddress())
             val url = impatient.publish(LocalMedia("a.mp4", "video/mp4", data.size.toLong()) { ByteArrayInputStream(data) })
             Socket(InetAddress.getLoopbackAddress(), portOf(url)).use { it.awaitClosedByServer(5_000) }
-            // Le serveur sert toujours après l'incident.
             get(url).use { assertArrayEquals(data, it.body.bytes()) }
             impatient.stopAndAwaitThreads()
             assertTrue(uncaught.toString(), uncaught.isEmpty())
@@ -174,22 +176,41 @@ class LocalMediaServerTest {
 
     @Test
     fun `slow headers hit the global deadline`() = recordingUncaught { uncaught ->
-        // Délai par lecture long (10 s) mais échéance globale courte (300 ms).
-        val strict = LocalMediaServer(socketTimeoutMs = 10_000, headerTimeoutMs = 300)
+        // Horloge simulée : l'échéance (60 s) est dépassée dès la deuxième lecture du socket,
+        // bien avant le délai réel par lecture (60 s lui aussi), qui ne peut donc pas couper.
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val clock = { if (calls.getAndIncrement() < 2) 0L else 61_000_000_000L }
+        val strict = LocalMediaServer(socketTimeoutMs = 60_000, headerTimeoutMs = 60_000, nanoTime = clock)
         try {
             strict.start(InetAddress.getLoopbackAddress())
             val url = strict.publish(LocalMedia("a.mp4", "video/mp4", 1) { ByteArrayInputStream(ByteArray(1)) })
             Socket(InetAddress.getLoopbackAddress(), portOf(url)).use { s ->
-                val started = System.nanoTime()
                 s.getOutputStream().write("GET /m/".toByteArray())
-                s.awaitClosedByServer(5_000)
-                assertTrue((System.nanoTime() - started) / 1_000_000 < 5_000)
+                s.awaitClosedByServer(30_000)
             }
             strict.stopAndAwaitThreads()
             assertTrue(uncaught.toString(), uncaught.isEmpty())
         } finally {
             strict.stop()
         }
+    }
+
+    @Test
+    fun `content type from the provider cannot inject a header`() {
+        server.start(InetAddress.getLoopbackAddress())
+        val url = server.publish(LocalMedia("a.mp4", "video/mp4\r\nX-Injecte: 1", 1) { ByteArrayInputStream(ByteArray(1)) })
+        get(url).use {
+            assertEquals("application/octet-stream", it.header("Content-Type"))
+            assertNull(it.header("X-Injecte"))
+        }
+    }
+
+    @Test
+    fun `only plain mime types are copied`() {
+        assertEquals("video/x-matroska", LocalMediaServer.safeMimeType("video/x-matroska"))
+        assertEquals("application/vnd.apple.mpegurl", LocalMediaServer.safeMimeType("application/vnd.apple.mpegurl"))
+        listOf("", "video", "video/mp4; codecs=avc1", "video/mp4\nX: 1", "a/b/c", "vidéo/mp4")
+            .forEach { assertEquals(it, "application/octet-stream", LocalMediaServer.safeMimeType(it)) }
     }
 
     @Test

@@ -25,7 +25,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** DataStore réel sur un dossier temporaire, distinct du fichier des appareils. */
+/** Distinct du fichier des appareils. */
 class SettingsRepositoryTest {
     @get:Rule
     val tmp = TemporaryFolder()

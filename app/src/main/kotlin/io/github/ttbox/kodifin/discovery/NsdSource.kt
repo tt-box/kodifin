@@ -10,41 +10,33 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.InetAddress
 
-/** Résultat d'une résolution DNS-SD (indépendant de NsdServiceInfo). */
 data class NsdResolution(val serviceName: String?, val addresses: List<InetAddress>, val port: Int)
 
-/** Accès minimal à NsdManager, remplaçable par un faux dans les tests. */
 interface NsdBackend {
-    /** Lance la découverte de [serviceType] ; le résultat arrête la découverte à la fermeture. */
+    /** Fermer le résultat arrête la découverte. */
     fun startDiscovery(serviceType: String, events: Events): AutoCloseable
 
     interface Events {
         fun found(service: Service)
         fun lost(name: String)
 
-        /** Échec du démarrage (`onStartDiscoveryFailed`). */
         fun failed(errorCode: Int)
     }
 
-    /** Un service annoncé. */
     interface Service {
         val name: String
 
-        /**
-         * Suivi continu (Android 14+) : `null` si non disponible, la résolution ponctuelle
-         * [resolve] est alors utilisée.
-         */
+        /** Android 14+ ; `null` : repli sur [resolve]. */
         fun watch(onUpdate: (NsdResolution) -> Unit, onLost: () -> Unit): AutoCloseable?
 
-        /** Résolution ponctuelle ; `null` en cas d'échec. */
+        /** `null` en cas d'échec. */
         suspend fun resolve(): NsdResolution?
     }
 }
 
 /**
- * Découverte mDNS d'un type de service. [resolveLock] est partagé entre les types : avant
- * Android 14, `resolveService` n'accepte qu'une résolution à la fois. Le délai [resolveTimeoutMs]
- * évite qu'une résolution sans réponse bloque toutes les suivantes.
+ * [resolveLock] est partagé entre les types : avant Android 14, `resolveService` n'accepte qu'une
+ * résolution à la fois ; [resolveTimeoutMs] évite qu'une résolution muette bloque les suivantes.
  */
 internal class NsdSource(
     private val backend: NsdBackend,

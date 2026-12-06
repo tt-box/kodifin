@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Cast
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.blur
+import android.os.Build
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
 import androidx.activity.compose.BackHandler
@@ -67,8 +68,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.text.text
-
-// --- Dispositions -----------------------------------------------------------------------------
 
 internal val RemoteTab.icon: ImageVector
     get() = when (this) {
@@ -210,7 +209,6 @@ internal fun TabletLandscapeLayout(content: RemoteContent) {
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     ProgressFor(content)
     if (expanded && !hidden && tabs.isNotEmpty()) {
-        // Volet agrandi : transport et volume sur une ligne, le reste pour les séries et films.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             if (content.playbackRows) Box(Modifier.weight(1f)) { TransportFor(content) }
             Box(Modifier.weight(1f)) { VolumeFor(content) }
@@ -221,7 +219,6 @@ internal fun TabletLandscapeLayout(content: RemoteContent) {
     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         val leftDetails = !detailsInPane && content.features.hasPlaybackDetails
         if (!leftDetails) {
-            // Colonne libérée : volume vertical sur toute la hauteur, transport en grande grille à côté.
             Row(Modifier.weight(1f).fillMaxHeight(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 VolumeColumn(
                     content.keys, content.state.capabilities, content.state.playback?.volumePercent, content.actions,
@@ -270,7 +267,6 @@ internal fun TabletLandscapeLayout(content: RemoteContent) {
     }
 }
 
-/** Volet masqué : une colonne d'icônes, une par onglet, pour le rouvrir directement. */
 @Composable
 private fun PaneRail(tabs: List<RemoteTab>, onShow: (RemoteTab) -> Unit) {
     Surface(
@@ -289,10 +285,7 @@ private fun PaneRail(tabs: List<RemoteTab>, onShow: (RemoteTab) -> Unit) {
     }
 }
 
-/**
- * Volet à onglets (lecture, file, série, bibliothèque). [onToggleExpand] : bouton qui l'agrandit
- * à toute la largeur de la page pour mieux parcourir les séries et films, ou le réduit.
- */
+/** [onToggleExpand] : agrandit le volet à toute la largeur, ou le réduit. */
 @Composable
 private fun SidePane(
     content: RemoteContent,
@@ -301,7 +294,6 @@ private fun SidePane(
     onSelect: (RemoteTab) -> Unit,
     modifier: Modifier,
     expanded: Boolean = false,
-    /** Masque le volet (la télécommande reprend la place). */
     onHide: () -> Unit,
     /** Paysage : remet l'onglet « Lecture » dans la colonne de gauche ; `null` : sans objet. */
     onDetailsBack: (() -> Unit)? = null,
@@ -376,8 +368,6 @@ private fun SidePane(
     }
 }
 
-// --- Briques communes -------------------------------------------------------------------------
-
 /**
  * Carte dépliante « Plus de commandes » : commandes d'interface hors OSD, menu contextuel et
  * simple bascule plein écran (déjà sous le pavé) ; le plein écran explicite (Kodi) y reste.
@@ -415,7 +405,6 @@ private fun BannerFor(content: RemoteContent) {
     )
 }
 
-/** Avancement pleine largeur (titre, curseur précis, chapitres) pour les dispositions larges. */
 @Composable
 private fun ProgressFor(content: RemoteContent) {
     val playback = content.state.playback ?: return
@@ -438,7 +427,6 @@ private fun ProgressFor(content: RemoteContent) {
     )
 }
 
-/** Bandeau puis rangée de transport (celle-ci seulement si l'appareil gère la lecture). */
 @Composable
 private fun PlaybackHeader(content: RemoteContent) {
     BannerFor(content)
@@ -465,7 +453,6 @@ private fun NavigationFor(content: RemoteContent, modifier: Modifier) {
     }
 }
 
-/** Grande pochette du média en cours (icône de l'appareil à défaut). */
 @Composable
 private fun NowPlayingArtwork(content: RemoteContent, modifier: Modifier) {
     val playback = content.state.playback
@@ -494,11 +481,7 @@ private fun NowPlayingArtwork(content: RemoteContent, modifier: Modifier) {
     }
 }
 
-/**
- * Fond de la télécommande : fanart de la série ou du film, très atténué et voilé par un dégradé
- * pour que les commandes restent lisibles. Sans fanart (absent de la lecture, ou introuvable sur
- * le serveur), la pochette floutée le remplace.
- */
+/** Fanart très atténué et voilé par un dégradé ; à défaut, la pochette floutée. */
 @Composable
 internal fun RemoteBackdrop(backdrop: String?, artwork: String?, connected: Boolean = true) {
     if (backdrop == null && artwork == null) return
@@ -506,7 +489,10 @@ internal fun RemoteBackdrop(backdrop: String?, artwork: String?, connected: Bool
     Box(Modifier.fillMaxSize()) {
         val blurredArtwork: @Composable () -> Unit = {
             if (artwork != null) {
-                KeyedImage(artwork, Modifier.fillMaxSize().blur(BACKDROP_BLUR), alpha = BACKDROP_ALPHA, retryKey = connected)
+                KeyedImage(
+                    artwork, Modifier.fillMaxSize().blur(BACKDROP_BLUR),
+                    alpha = artworkBackdropAlpha(Build.VERSION.SDK_INT), retryKey = connected,
+                )
             }
         }
         if (backdrop != null) {
@@ -525,8 +511,14 @@ internal fun RemoteBackdrop(backdrop: String?, artwork: String?, connected: Bool
 /** Flou léger de la pochette utilisée comme fond (sans fanart) : reconnaissable, sans gêner les commandes. */
 private val BACKDROP_BLUR = 3.dp
 
-/** Opacité de l'image de fond : présente sans gêner la lecture des commandes. */
 private const val BACKDROP_ALPHA = 0.35f
+
+/** Pochette nette (pas de flou avant Android 12) : plus atténuée pour ne pas gêner les commandes. */
+private const val SHARP_ARTWORK_ALPHA = 0.2f
+
+/** Opacité de la pochette de repli : [Modifier.blur] est sans effet avant l'API 31. */
+internal fun artworkBackdropAlpha(sdkInt: Int): Float =
+    if (sdkInt >= Build.VERSION_CODES.S) BACKDROP_ALPHA else SHARP_ARTWORK_ALPHA
 
 @Composable
 private fun QueueContent(content: RemoteContent) {
@@ -551,7 +543,6 @@ private fun QueueContent(content: RemoteContent) {
     )
 }
 
-/** Onglet « Fiche » : fiche complète du média en cours (affiche, résumé, équipe, flux). */
 @Composable
 private fun InfoContent(content: RemoteContent) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {

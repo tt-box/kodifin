@@ -15,15 +15,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 import java.io.File
 
-/** Association widget → appareil et dernier contenu affiché, par identifiant de widget Android. */
+/** Par identifiant de widget Android. */
 interface WidgetStore {
     suspend fun deviceFor(widgetId: Int): String?
 
-    /** Toutes les associations widget → appareil. */
     suspend fun bindings(): Map<Int, String>
 
-    /** Widgets associés à l'appareil [deviceId] (recherche inverse). */
-    suspend fun widgetsOf(deviceId: String): List<Int> = bindings().filterValues { it == deviceId }.keys.sorted()
     suspend fun bind(widgetId: Int, deviceId: String)
     suspend fun forget(widgetIds: Collection<Int>)
     suspend fun model(widgetId: Int): WidgetUiModel?
@@ -31,7 +28,7 @@ interface WidgetStore {
     fun models(widgetId: Int): Flow<WidgetUiModel?>
 }
 
-/** [WidgetStore] en Preferences DataStore (fichier distinct des appareils et des réglages). */
+/** Fichier distinct des appareils et des réglages. */
 class DataStoreWidgetStore(private val store: DataStore<Preferences>) : WidgetStore {
     private val json = Json { ignoreUnknownKeys = true }
 

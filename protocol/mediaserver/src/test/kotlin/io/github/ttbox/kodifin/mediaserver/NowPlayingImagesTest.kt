@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Pochette et fond du média en cours (clés d'image Jellyfin/Emby). */
 class NowPlayingImagesTest {
     @Test
     fun `episode uses the series poster and backdrop`() {

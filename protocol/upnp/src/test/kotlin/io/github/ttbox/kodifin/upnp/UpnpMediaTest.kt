@@ -29,7 +29,6 @@ import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** Métadonnées, pochette, modes de lecture et sauts relatifs d'un renderer DLNA. */
 class UpnpMediaTest {
     private lateinit var server: MockWebServer
     private val calls = CopyOnWriteArrayList<String>()

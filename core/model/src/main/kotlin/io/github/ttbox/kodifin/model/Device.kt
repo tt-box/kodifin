@@ -2,7 +2,6 @@ package io.github.ttbox.kodifin.model
 
 import kotlinx.serialization.Serializable
 
-/** Famille de protocole pilotée par l'application. */
 @Serializable
 enum class DeviceKind(val label: String, val defaultPort: Int) {
     KODI("Kodi", 8080),
@@ -16,10 +15,7 @@ enum class DeviceKind(val label: String, val defaultPort: Int) {
     FIRE_TV("Fire TV", 5555),
 }
 
-/**
- * Appareil connu (détecté ou saisi). [extras] porte les données propres au protocole
- * (URL de description UPnP, identifiant de session, jeton…).
- */
+/** [extras] : données propres au protocole (URL de description UPnP, session, jeton…). */
 @Serializable
 data class Device(
     val id: String,
@@ -33,14 +29,12 @@ data class Device(
 
     private fun hostForUrl(): String = if (':' in host && !host.startsWith("[")) "[$host]" else host
 
-    /** Les valeurs secrètes des extras (mots de passe, jetons…) n'apparaissent jamais dans les journaux. */
     override fun toString(): String {
         val safe = extras.mapValues { (k, v) -> if (isSecretKey(k)) "***" else v }
         return "Device(id=$id, name=$name, kind=$kind, host=$host, port=$port, extras=$safe)"
     }
 
     companion object {
-        /** Identifiant stable pour un appareil saisi manuellement. */
         fun manualId(kind: DeviceKind, host: String, port: Int): String = "${kind.name}:$host:$port"
 
         private val SECRET_MARKERS = listOf("pass", "token", "secret", "pin", "_enc", "auth")

@@ -14,21 +14,19 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.zip.ZipFile
 
-/** Paquet des stubs datatransport (noms internes JVM). */
+/** Noms internes JVM. */
 internal const val DATATRANSPORT = "com/google/android/datatransport/"
 
-/** Référence à un membre (méthode, constructeur ou champ) relevée dans le bytecode. */
 internal data class MemberRef(
     val owner: String,
     val name: String,
     val desc: String,
     val isStatic: Boolean,
     val isField: Boolean,
-    /** Drapeau « interface » de l'appel ; null pour un champ. */
+    /** Null pour un champ. */
     val ownerIsInterface: Boolean?,
 )
 
-/** Ce qu'une classe référence : supertypes, membres, types, invokedynamic. */
 internal class ClassInfo(
     val name: String,
     val superName: String?,
@@ -39,15 +37,13 @@ internal class ClassInfo(
     val usesInvokeDynamic: Boolean,
 )
 
-/** Lecture de bytecode (ASM) pour les tests de garde des stubs datatransport. */
 internal object Bytecode {
     private val marker = DATATRANSPORT.toByteArray()
 
-    /** Emplacement (jar ou dossier) d'où [cls] a été chargée. */
     fun location(cls: Class<*>): File =
         File(requireNotNull(cls.protectionDomain?.codeSource?.location) { "emplacement inconnu : ${cls.name}" }.toURI())
 
-    /** Classpath de test, complété par l'emplacement des classes d'ancrage. */
+    /** Complété par l'emplacement des classes d'ancrage. */
     fun classpathRoots(vararg anchors: Class<*>): Set<File> =
         (System.getProperty("java.class.path").orEmpty().split(File.pathSeparator).filter { it.isNotBlank() }.map(::File) +
             anchors.map(::location))
@@ -55,7 +51,6 @@ internal object Bytecode {
             .map { it.canonicalFile }
             .toSet()
 
-    /** Parcourt les classes d'un jar ou d'un dossier : (nom interne, octets). */
     fun forEachClass(root: File, action: (String, ByteArray) -> Unit) {
         if (root.isDirectory) {
             root.walkTopDown().filter { it.isFile && it.name.endsWith(".class") && it.name != "module-info.class" }.forEach {
@@ -70,7 +65,7 @@ internal object Bytecode {
         }
     }
 
-    /** Vrai si le pool de constantes mentionne le paquet datatransport (pré-filtre rapide). */
+    /** Pré-filtre rapide sur le pool de constantes. */
     fun mentionsDatatransport(bytes: ByteArray): Boolean {
         outer@ for (i in 0..bytes.size - marker.size) {
             for (j in marker.indices) if (bytes[i + j] != marker[j]) continue@outer
@@ -164,7 +159,6 @@ internal object Bytecode {
     }
 }
 
-/** Résolution façon JVM (classe, superclasses, superinterfaces) via la réflexion. */
 internal object Resolve {
     fun load(internalName: String, loader: ClassLoader): Class<*>? =
         runCatching { Class.forName(internalName.replace('/', '.'), false, loader) }.getOrNull()
@@ -192,10 +186,7 @@ internal object Resolve {
         hierarchy(cls).flatMap { it.declaredFields.asSequence() }
             .firstOrNull { it.name == name && Type.getDescriptor(it.type) == desc }
 
-    /**
-     * Problème éventuel pour une référence [ref] vers les stubs, comme la JVM le signalerait à
-     * l'exécution (NoSuchMethodError, IncompatibleClassChangeError, IllegalAccessError…).
-     */
+    /** Comme la JVM le signalerait (NoSuchMethodError, IncompatibleClassChangeError…). */
     fun problem(ref: MemberRef, loader: ClassLoader): String? {
         val cls = load(ref.owner, loader) ?: return "classe absente : ${ref.owner}"
         val where = "${ref.owner}.${ref.name}${if (ref.isField) " : " else ""}${ref.desc}"

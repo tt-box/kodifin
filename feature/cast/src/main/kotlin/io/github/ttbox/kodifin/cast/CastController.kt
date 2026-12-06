@@ -18,6 +18,7 @@ import io.github.ttbox.kodifin.model.MediaEntry
 import io.github.ttbox.kodifin.model.MediaDetails
 import android.content.Context
 import io.github.ttbox.kodifin.model.Capability
+import io.github.ttbox.kodifin.model.DetachableController
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.PlaybackState
 import io.github.ttbox.kodifin.model.RemoteController
@@ -56,15 +57,11 @@ class CastController internal constructor(
     private val main: CoroutineContext,
     private val sessionTimeoutMs: Long = SESSION_TIMEOUT_MS,
     private val settings: suspend () -> CastSettings = { CastSettings() },
-    /**
-     * Téléchargement des pochettes (adresses publiées par l'application émettrice) ; `null` :
-     * sans image. En production : [lanImageFetcher], qui refuse tout hôte public.
-     */
+    /** `null` : sans image. En production : [lanImageFetcher], qui refuse tout hôte public. */
     private val imageFetcher: (suspend (String) -> ByteArray?)? = null,
-    /** Délai d'initialisation du SDK ([CastPlatform.ready]), appelée sous [sessionLock]. */
     private val readyTimeoutMs: Long = READY_TIMEOUT_MS,
 ) : RemoteController, SupportsTracks, SupportsSeekStep, SupportsSpeed, SupportsPlayMode, SupportsQueue,
-    SupportsImages, SupportsPower, SupportsTransferOut {
+    SupportsImages, SupportsPower, SupportsTransferOut, DetachableController {
 
     constructor(
         device: Device,
@@ -73,7 +70,7 @@ class CastController internal constructor(
         imageFetcher: (suspend (String) -> ByteArray?)? = null,
     ) : this(device, SdkCastPlatform(context), Dispatchers.Main, SESSION_TIMEOUT_MS, settings, imageFetcher)
 
-    /** Réglages courants ; une lecture impossible (stockage illisible) retombe sur les valeurs par défaut. */
+    /** Une lecture impossible (stockage illisible) retombe sur les valeurs par défaut. */
     private suspend fun currentSettings(): CastSettings = try {
         settings()
     } catch (e: CancellationException) {
@@ -93,22 +90,20 @@ class CastController internal constructor(
     /** Évite que deux appels simultanés (état de lecture + touche) sélectionnent la route deux fois. */
     private val sessionLock = Mutex()
 
-    /** Route de l'appareil : par identifiant (découverte) ou, pour un appareil saisi à la main, par adresse IP. */
+    /** Par identifiant (découverte) ou, pour un appareil saisi à la main, par adresse IP. */
     internal fun route(): CastRoute? = platform.routes().let { routes ->
         routes.firstOrNull { it.id == device.id }
             ?: routes.firstOrNull { CastMedia.sameHost(it.host, device.host) }
     }
 
-    /** La session vise-t-elle cet appareil (et non un autre Chromecast) ? */
     internal fun isOurs(session: CastSessionPort?): Boolean {
         val id = session?.deviceId ?: return false
         return id == route()?.deviceId
     }
 
     /**
-     * Un événement de l'appareil [eventDeviceId] concerne-t-il la session attendue ([expectedId]) ?
-     * Identifiant inconnu d'un côté ou de l'autre : on ne peut pas trancher, l'événement est retenu
-     * (comportement du SDK pour une session encore sans appareil).
+     * Identifiant inconnu d'un côté ou de l'autre : l'événement est retenu (comportement du SDK
+     * pour une session encore sans appareil).
      */
     internal fun concerns(eventDeviceId: String?, expectedId: String?): Boolean =
         expectedId == null || eventDeviceId == null || eventDeviceId == expectedId
@@ -177,7 +172,6 @@ class CastController internal constructor(
         }
     }
 
-    /** Traduit les erreurs du SDK en [RemoteException]. */
     private inline fun <T> translating(block: () -> T): T = try {
         block()
     } catch (e: IOException) {
@@ -186,7 +180,6 @@ class CastController internal constructor(
         throw RemoteException(RemoteError.Interrupted(device.host.ifBlank { null }), e)
     }
 
-    /** Exécute [block] sur le thread principal et traduit les erreurs du SDK en [RemoteException]. */
     private suspend fun <T> onMain(block: suspend (CastSessionPort) -> T): T {
         val s = session()
         return withContext(main) { translating { block(s) } }
@@ -208,7 +201,6 @@ class CastController internal constructor(
         }
     }
 
-    /** Applique le style de sous-titres des réglages au média en cours, s'il y en a un. */
     suspend fun applySubtitleStyle() {
         val style = currentSettings().subtitles
         onMain { s -> s.media?.setTextTrackStyle(style) }
@@ -301,19 +293,20 @@ class CastController internal constructor(
                     )
                 },
             )
-            // Attente du prochain relevé, écourtée par la fin de la session.
             withTimeoutOrNull(POLL_INTERVAL_MS) { ended.await() }
         }
     }
 
-    /**
-     * Appelé par l'application en quittant la télécommande : ferme la session de cet appareil
-     * si le réglage « déconnexion automatique » est actif, sinon la laisse ouverte (la lecture
-     * continue sur le Chromecast).
-     */
+    /** Ne ferme la session que si le réglage « déconnexion automatique » est actif (sinon la lecture continue). */
     override suspend fun disconnect() {
         if (currentSettings().autoDisconnect) endSession()
     }
+
+    /**
+     * Surtout pas [endSession] : la session est partagée par toutes les instances visant ce
+     * Chromecast, celle qui succède à l'instance remplacée serait coupée.
+     */
+    override suspend fun detach() = Unit
 
     /** Ne ferme que la session de cet appareil (pas celle qu'un autre écran aurait ouverte). */
     suspend fun endSession() {
@@ -324,8 +317,6 @@ class CastController internal constructor(
             }
         }
     }
-
-    // --- Pistes, vitesse, modes ---------------------------------------------------------------
 
     override suspend fun mediaDetails(): MediaDetails = onMain { s ->
         val media = s.media ?: return@onMain MediaDetails(speed = 0)
@@ -363,7 +354,7 @@ class CastController internal constructor(
         media.setActiveTracks(media.activeTrackIds - ofType + setOfNotNull(id))
     }
 
-    /** Piste suivante de nature [type] ; pour les sous-titres, « désactivés » fait partie du cycle. */
+    /** Pour les sous-titres, « désactivés » fait partie du cycle. */
     private suspend fun cycleTrack(type: CastTrackType, allowNone: Boolean) {
         val (ids, current) = onMain { s ->
             val media = s.media()
@@ -375,17 +366,12 @@ class CastController internal constructor(
         selectTrack(type, cycle[(cycle.indexOf(current) + 1) % cycle.size])
     }
 
-    /**
-     * Clés `Int` attribuées aux pistes dont l'identifiant Cast (`Long`) ne tient pas dans un
-     * `Int` ; les autres sont publiées sous leur propre identifiant.
-     */
+    /** Clés `Int` des pistes dont l'identifiant Cast (`Long`) ne tient pas dans un `Int`. */
     private val syntheticTrackKeys = HashMap<Long, Int>()
 
     /**
-     * Clé `Int` de la piste [id] pour [MediaTrack] (dont l'identifiant est un `Int`) : l'identifiant
-     * lui-même s'il tient dans un `Int` (cas usuel), sinon une clé attribuée pour la durée du
-     * contrôleur, distincte des identifiants réels [allIds]. La sélection repasse toujours par
-     * l'identifiant `Long` d'origine : aucune troncature.
+     * L'identifiant lui-même s'il tient dans un `Int`, sinon une clé distincte de [allIds]. La
+     * sélection repasse par l'identifiant `Long` d'origine : aucune troncature.
      */
     private fun trackKey(id: Long, allIds: Collection<Long>): Int {
         if (id in Int.MIN_VALUE..Int.MAX_VALUE) return id.toInt()
@@ -397,10 +383,7 @@ class CastController internal constructor(
         }
     }
 
-    /**
-     * Retrouve l'identifiant Cast (Long, non tronqué) de la piste de nature [type] publiée sous
-     * la clé [key] ; piste disparue entre-temps : [RemoteError.ItemNotFound].
-     */
+    /** Piste disparue entre-temps : [RemoteError.ItemNotFound]. */
     private suspend fun selectTrackByKey(type: CastTrackType, key: Int?) {
         if (key == null) return selectTrack(type, null)
         val id = onMain { s ->
@@ -447,14 +430,11 @@ class CastController internal constructor(
         s.media().setRepeat(if (enabled) CastRepeat.ALL_AND_SHUFFLE else CastRepeat.ALL)
     }
 
-    // --- File du récepteur --------------------------------------------------------------------
-
     override suspend fun queue(): List<MediaEntry> = onMain { s ->
         s.media?.queueItems.orEmpty().map { item ->
             MediaEntry(
                 id = item.itemId.toString(),
-                // Sans titre : chaîne vide, l'application affiche « Élément N » traduit d'après la
-                // position dans la file (l'identifiant Cast est interne, sans sens pour l'utilisateur).
+                // Sans titre : chaîne vide, l'application affiche « Élément N » traduit.
                 title = item.title?.takeIf { it.isNotBlank() }.orEmpty(),
                 subtitle = item.subtitle,
                 imageKey = item.imageUrl.takeIf { imageFetcher != null },
@@ -481,7 +461,7 @@ class CastController internal constructor(
         onMain { it.media().removeItems(listOf(id)) }
     }
 
-    /** Vide la file en gardant l'élément en cours de lecture. */
+    /** Garde l'élément en cours de lecture. */
     override suspend fun clearQueue() = onMain { s ->
         val media = s.media()
         media.removeItems(media.queueItems.map { it.itemId }.filter { it != media.currentItemId })
@@ -493,8 +473,6 @@ class CastController internal constructor(
         val url = media.contentUrl?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: return@onMain null
         TransferableMedia(url, media.nowPlaying?.title ?: media.title, media.contentType, media.positionMs)
     }
-
-    // --- Images et fin de diffusion -----------------------------------------------------------
 
     override suspend fun image(imageKey: String, maxWidth: Int): ByteArray? = imageFetcher?.invoke(imageKey)
 
@@ -508,12 +486,9 @@ class CastController internal constructor(
 
     companion object {
         /**
-         * Téléchargeur de pochettes respectant la vie privée : seul [device] (le Chromecast) ou
-         * un hôte dont toutes les adresses sont locales (serveur multimédia du LAN qui diffuse)
-         * est contacté, via [fetchImage]. Les pochettes servies par un CDN public (YouTube,
-         * Netflix, Spotify… : `i.ytimg.com` par exemple) ne sont VOLONTAIREMENT plus affichées :
-         * les télécharger révélerait l'adresse IP du téléphone et le contenu regardé à un tiers.
-         * Refus → `null` (pas d'image), sans requête vers l'hôte public.
+         * Seul [device] ou un hôte dont toutes les adresses sont locales est contacté. Les pochettes
+         * d'un CDN public (`i.ytimg.com`…) ne sont VOLONTAIREMENT pas affichées : les télécharger
+         * révélerait l'IP du téléphone et le contenu regardé à un tiers.
          */
         fun lanImageFetcher(
             http: OkHttpClient,
@@ -521,10 +496,10 @@ class CastController internal constructor(
             resolve: HostResolver = SYSTEM_HOST_RESOLVER,
         ): suspend (String) -> ByteArray? = { url -> http.fetchImage(url, device.host, resolve = resolve) }
 
-        /** Vitesses proposées par le récepteur multimédia par défaut (0,5 à 2). */
+        /** Vitesses du récepteur multimédia par défaut. */
         internal val RATES = listOf(0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
 
-        /** Vitesse voisine de [rate] dans [RATES] ([direction] = +1 plus vite, -1 plus lent). */
+        /** [direction] : +1 plus vite, -1 plus lent. */
         internal fun nextRate(rate: Double, direction: Int): Double {
             val index = RATES.indexOfFirst { it >= rate - 0.01 }.let { if (it < 0) RATES.lastIndex else it }
             val exact = kotlin.math.abs(RATES[index] - rate) < 0.01

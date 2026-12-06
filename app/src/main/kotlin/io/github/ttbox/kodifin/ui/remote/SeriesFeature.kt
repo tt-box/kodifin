@@ -8,11 +8,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Volet « Série en cours » : saisons de la série du média lu et épisodes de la saison choisie. */
 class SeriesFeature internal constructor(private val session: RemoteSession) {
     private var job: Job? = null
 
-    /** Recharge la série du média en cours ; la saison courante est sélectionnée par défaut. */
+    /** La saison courante est sélectionnée par défaut. */
     fun refresh() {
         val c = session.connectedAs<SupportsSeries>() ?: return
         job?.cancel()
@@ -41,7 +40,6 @@ class SeriesFeature internal constructor(private val session: RemoteSession) {
         }
     }
 
-    /** Affiche les épisodes d'une autre saison de la série. */
     fun selectSeason(seasonId: String) {
         val series = session.value.series
         if (series.context == null || (seasonId == series.seasonId && series.episodes.isNotEmpty())) return

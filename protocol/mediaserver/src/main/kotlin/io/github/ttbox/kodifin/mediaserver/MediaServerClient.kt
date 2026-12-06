@@ -34,14 +34,10 @@ data class AuthResult(
     @SerialName("AccessToken") val accessToken: String,
     @SerialName("User") val user: UserDto,
 ) {
-    /** Le jeton n'apparaît jamais dans un journal ou un message d'erreur. */
     override fun toString() = "AuthResult(accessToken=***, user=$user)"
 }
 
-/**
- * Utilisateur listé par `GET /Users/Public` (Jellyfin et Emby) : seuls les comptes que
- * l'administrateur laisse visibles sur l'écran de connexion y figurent.
- */
+/** `GET /Users/Public` : seuls les comptes que l'administrateur laisse visibles sur l'écran de connexion. */
 @Serializable
 data class PublicUserDto(
     @SerialName("Id") val id: String = "",
@@ -49,25 +45,22 @@ data class PublicUserDto(
     @SerialName("HasPassword") val hasPassword: Boolean = false,
     @SerialName("HasConfiguredPassword") val hasConfiguredPassword: Boolean = false,
 ) {
-    /** Un mot de passe est à saisir : l'un ou l'autre indicateur suffit (selon serveur et version). */
+    /** L'un ou l'autre indicateur suffit (selon serveur et version). */
     val requiresPassword: Boolean get() = hasPassword || hasConfiguredPassword
 }
 
-/**
- * Demande Quick Connect (Jellyfin) : [code] est saisi par l'utilisateur dans l'interface
- * Jellyfin d'un appareil déjà connecté ; [secret] permet ensuite d'obtenir le jeton.
- */
+/** Quick Connect (Jellyfin) : [code] est saisi sur un appareil déjà connecté ; [secret] permet d'obtenir le jeton. */
 @Serializable
 data class QuickConnectDto(
     @SerialName("Secret") val secret: String = "",
     @SerialName("Code") val code: String = "",
     @SerialName("Authenticated") val authenticated: Boolean = false,
 ) {
-    /** Le secret vaut un jeton tant que la demande est valide : jamais affiché. */
+    /** Le secret vaut un jeton tant que la demande est valide. */
     override fun toString() = "QuickConnectDto(code=$code, authenticated=$authenticated, secret=***)"
 }
 
-/** Réponse publique (sans authentification) de `GET …/System/Info/Public`. */
+/** `GET …/System/Info/Public`, sans authentification. */
 @Serializable
 data class PublicInfoDto(
     @SerialName("Id") val id: String = "",
@@ -83,7 +76,6 @@ data class UserDto(@SerialName("Id") val id: String, @SerialName("Name") val nam
 /** 1 tick = 100 ns. */
 const val TICKS_PER_MS = 10_000L
 
-/** Client REST commun Jellyfin / Emby (authentification + contrôle de session). */
 class MediaServerClient(
     private val http: OkHttpClient,
     baseUrl: String,
@@ -92,22 +84,21 @@ class MediaServerClient(
     accessToken: String? = null,
     private val appVersion: String = "1.0",
 ) {
-    /** Jeton courant ; lu et écrit depuis plusieurs coroutines (commandes et suivi de lecture). */
+    /** Lu et écrit depuis plusieurs coroutines (commandes et suivi de lecture). */
     @Volatile
     var accessToken: String? = accessToken
 
     @Volatile
     private var base: HttpUrl? = baseUrl.trimEnd('/').toHttpUrlOrNull()
 
-    /** URL racine courante de l'API (chemin de base compris). */
+    /** Chemin de base compris. */
     val baseUrl: String? get() = base?.toString()
 
-    /** Change l'URL racine (chemin de base détecté, ex. `http://hôte:8096/jellyfin`). */
+    /** Ex. `http://hôte:8096/jellyfin`. */
     internal fun rebase(baseUrl: String) {
         base = baseUrl.trimEnd('/').toHttpUrlOrNull() ?: throw RemoteException(RemoteError.InvalidAddress(baseUrl))
     }
 
-    /** Raison d'une réponse illisible ou incomplète, au nom du produit attendu. */
     private val unexpected: RemoteError
         get() = RemoteError.UnexpectedResponse(
             when (flavor) {
@@ -119,20 +110,15 @@ class MediaServerClient(
     /** `coerceInputValues` : un `null` reçu pour un champ non nullable prend sa valeur par défaut. */
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
-    /** Retire ce qui casserait la syntaxe `Clé="valeur"` de l'en-tête (guillemets, virgules, contrôles). */
+    /** Retire guillemets, virgules et contrôles, qui casseraient la syntaxe `Clé="valeur"`. */
     private fun headerParam(value: String): String = value.filterNot { it == '"' || it == ',' || it.isISOControl() }
 
-    /**
-     * Utilisateur authentifié : Emby l'attend dans `X-Emby-Authorization` (`UserId=…`).
-     * Renseigné à l'authentification ou depuis les extras enregistrés.
-     */
+    /** Emby l'attend dans `X-Emby-Authorization` (`UserId=…`). */
     @Volatile
     var userId: String? = null
 
     /**
-     * Valeur de l'en-tête d'autorisation : `MediaBrowser Client=…` (Jellyfin, en-tête
-     * `Authorization`) ou `Emby UserId=…, Client=…` (format documenté de l'API REST Emby,
-     * en-tête `X-Emby-Authorization`).
+     * `MediaBrowser Client=…` (Jellyfin, `Authorization`) ou `Emby UserId=…, Client=…` (Emby, `X-Emby-Authorization`).
      */
     internal fun authorizationValue(): String = buildString {
         when (flavor) {
@@ -148,12 +134,22 @@ class MediaServerClient(
         accessToken?.let { append(", Token=\"").append(headerParam(it)).append('"') }
     }
 
+    /**
+     * Pour les adresses lues par un autre lecteur : Jellyfin 12 refuse `api_key` (autorisation héritée
+     * désactivée) et accepte `ApiKey` depuis 10.8 ; Emby ne connaît que `api_key`.
+     */
+    internal val tokenQueryParameter: String
+        get() = when (flavor) {
+            MediaServerFlavor.JELLYFIN -> "ApiKey"
+            MediaServerFlavor.EMBY -> "api_key"
+        }
+
     private fun authHeaderName() = when (flavor) {
         MediaServerFlavor.JELLYFIN -> "Authorization"
         MediaServerFlavor.EMBY -> "X-Emby-Authorization"
     }
 
-    /** Construit l'URL en encodant chaque segment : un identifiant ne peut pas sortir de son segment. */
+    /** Chaque segment est encodé : un identifiant ne peut pas sortir de son segment. */
     internal fun url(vararg segments: String, query: Map<String, String> = emptyMap()): HttpUrl {
         val root = base ?: throw RemoteException(RemoteError.InvalidAddress())
         return root.newBuilder().apply {
@@ -193,25 +189,19 @@ class MediaServerClient(
         return result
     }
 
-    /**
-     * Comptes visibles sur l'écran de connexion (`GET /Users/Public`), sans authentification.
-     * Les entrées sans nom sont ignorées.
-     */
+    /** `GET /Users/Public`, sans authentification ; entrées sans nom ignorées. */
     suspend fun publicUsers(): List<PublicUserDto> {
         val text = http.fetchString(request(url("Users", "Public")).get().build())
         return decode(ListSerializer(PublicUserDto.serializer()), text).filter { it.name.isNotBlank() }
     }
 
-    /** `true` si Quick Connect est activé sur le serveur Jellyfin (`GET /QuickConnect/Enabled`). */
+    /** `GET /QuickConnect/Enabled`. */
     suspend fun quickConnectEnabled(): Boolean {
         val text = http.fetchString(request(url("QuickConnect", "Enabled")).get().build())
         return decode(Boolean.serializer(), text)
     }
 
-    /**
-     * Ouvre une demande Quick Connect (`POST /QuickConnect/Initiate`) ; les serveurs
-     * Jellyfin 10.8 n'acceptent que `GET` (405 sur `POST`), d'où le second essai.
-     */
+    /** `POST /QuickConnect/Initiate` ; Jellyfin 10.8 n'accepte que `GET` (405), d'où le second essai. */
     suspend fun quickConnectInitiate(): QuickConnectDto {
         val target = url("QuickConnect", "Initiate")
         val text = try {
@@ -225,13 +215,13 @@ class MediaServerClient(
         return result
     }
 
-    /** État de la demande (`GET /QuickConnect/Connect?secret=…`) ; 404 si elle a expiré. */
+    /** `GET /QuickConnect/Connect?secret=…` ; 404 si la demande a expiré. */
     suspend fun quickConnectState(secret: String): QuickConnectDto {
         val text = http.fetchString(request(url("QuickConnect", "Connect", query = mapOf("secret" to secret))).get().build())
         return decode(QuickConnectDto.serializer(), text)
     }
 
-    /** Échange une demande approuvée contre un jeton (`POST /Users/AuthenticateWithQuickConnect`). */
+    /** `POST /Users/AuthenticateWithQuickConnect`. */
     suspend fun authenticateWithQuickConnect(secret: String): AuthResult {
         val body = buildJsonObject { put("Secret", secret) }.toString()
         val text = http.fetchString(
@@ -245,10 +235,8 @@ class MediaServerClient(
     }
 
     /**
-     * Recale le client sur l'URL qui expose l'API : `""` si l'URL actuelle convient, sinon le
-     * premier chemin de [candidates] qui répond (client recalé dessus), ou `null` si aucun.
-     * Une erreur réseau ou un accès refusé est propagé (voir [isServer]) : `null` signifie
-     * seulement qu'aucune URL n'expose l'API.
+     * `""` si l'URL actuelle expose l'API, sinon le premier de [candidates] qui répond (client recalé), ou `null`.
+     * Erreurs réseau et accès refusé sont propagés (voir [isServer]).
      */
     suspend fun locateBasePath(candidates: List<String> = DEFAULT_BASE_PATHS): String? {
         val root = baseUrl ?: return null
@@ -269,13 +257,13 @@ class MediaServerClient(
         return decode(ListSerializer(SessionDto.serializer()), text)
     }
 
-    /** Commande de lecture : `PlayPause`, `Stop`, `NextTrack`, `Seek`… */
+    /** `PlayPause`, `Stop`, `NextTrack`, `Seek`… */
     suspend fun playstate(sessionId: String, command: String, seekPositionTicks: Long? = null) {
         val query = seekPositionTicks?.let { mapOf("seekPositionTicks" to it.coerceAtLeast(0).toString()) } ?: emptyMap()
         http.fetchString(request(url("Sessions", sessionId, "Playing", command, query = query)).post(EMPTY_BODY).build())
     }
 
-    /** Commande générale : `MoveUp`, `Select`, `GoHome`, `VolumeUp`… */
+    /** `MoveUp`, `Select`, `GoHome`, `VolumeUp`… */
     suspend fun generalCommand(sessionId: String, name: String, arguments: Map<String, String> = emptyMap()) {
         val body = buildJsonObject {
             put("Name", name)
@@ -285,9 +273,7 @@ class MediaServerClient(
     }
 
     /**
-     * Lance ou met en file des éléments sur la session (`POST /Sessions/{id}/Playing`) ;
-     * [playCommand] : `PlayNow`, `PlayNext` ou `PlayLast`. Les identifiants sont séparés par
-     * des virgules (forme acceptée par Jellyfin et Emby). [startPositionTicks] : reprise à cette position.
+     * `POST /Sessions/{id}/Playing` ; [playCommand] : `PlayNow`, `PlayNext` ou `PlayLast` ; identifiants séparés par des virgules.
      */
     suspend fun play(
         sessionId: String,
@@ -305,7 +291,7 @@ class MediaServerClient(
         http.fetchString(request(url("Sessions", sessionId, "Playing", query = query)).post(EMPTY_BODY).build())
     }
 
-    /** Affiche un message sur l'écran de la session (`POST /Sessions/{id}/Message`). */
+    /** `POST /Sessions/{id}/Message`. */
     suspend fun sendMessage(sessionId: String, header: String, text: String, timeoutMs: Long) {
         val body = buildJsonObject {
             put("Header", header)
@@ -315,15 +301,12 @@ class MediaServerClient(
         http.fetchString(request(url("Sessions", sessionId, "Message")).post(body.toRequestBody(JSON_MEDIA_TYPE)).build())
     }
 
-    /** Analyse de toutes les bibliothèques (`POST /Library/Refresh`, réservé aux administrateurs). */
+    /** `POST /Library/Refresh`, réservé aux administrateurs. */
     suspend fun refreshLibrary() {
         http.fetchString(request(url("Library", "Refresh")).post(EMPTY_BODY).build())
     }
 
-    /**
-     * Vues (bibliothèques racines) de l'utilisateur. Jellyfin récent n'expose plus que
-     * `GET /UserViews?userId=…` ; Emby conserve `GET /Users/{userId}/Views`.
-     */
+    /** Jellyfin récent n'expose plus que `GET /UserViews?userId=…` ; Emby conserve `GET /Users/{userId}/Views`. */
     suspend fun userViews(userId: String): List<ItemDto> {
         val target = when (flavor) {
             MediaServerFlavor.JELLYFIN -> url("UserViews", query = mapOf("userId" to userId))
@@ -332,10 +315,7 @@ class MediaServerClient(
         return decode(ItemsResultDto.serializer(), http.fetchString(request(target).get().build())).items
     }
 
-    /**
-     * Recherche d'éléments : `GET /Items?userId=…` (Jellyfin récent) ou
-     * `GET /Users/{userId}/Items` (Emby), avec les paramètres [query] (`ParentId`, `Ids`…).
-     */
+    /** `GET /Items?userId=…` (Jellyfin récent) ou `GET /Users/{userId}/Items` (Emby). */
     suspend fun items(userId: String, query: Map<String, String>): ItemsResultDto {
         val target = when (flavor) {
             MediaServerFlavor.JELLYFIN -> url("Items", query = mapOf("userId" to userId) + query)
@@ -344,7 +324,7 @@ class MediaServerClient(
         return decode(ItemsResultDto.serializer(), http.fetchString(request(target).get().build()))
     }
 
-    /** Détail d'un élément (pistes comprises) : `GET /Items/{id}?userId=…` ou `GET /Users/{userId}/Items/{id}`. */
+    /** `GET /Items/{id}?userId=…` ou `GET /Users/{userId}/Items/{id}` ; pistes comprises. */
     suspend fun item(userId: String, itemId: String): ItemDto {
         val target = when (flavor) {
             MediaServerFlavor.JELLYFIN -> url("Items", itemId, query = mapOf("userId" to userId))
@@ -353,19 +333,16 @@ class MediaServerClient(
         return decode(ItemDto.serializer(), http.fetchString(request(target).get().build()))
     }
 
-    /** Nom du paramètre d'utilisateur des routes `/Shows` et `/Artists` (insensible à la casse côté serveur). */
+    /** Pour `/Shows` et `/Artists`. */
     private fun userParam() = if (flavor == MediaServerFlavor.EMBY) "UserId" else "userId"
 
-    /** Saisons d'une série : `GET /Shows/{seriesId}/Seasons?userId=…` (Jellyfin et Emby). */
+    /** `GET /Shows/{seriesId}/Seasons?userId=…`. */
     suspend fun seasons(userId: String, seriesId: String, query: Map<String, String> = emptyMap()): ItemsResultDto {
         val target = url("Shows", seriesId, "Seasons", query = mapOf(userParam() to userId) + query)
         return decode(ItemsResultDto.serializer(), http.fetchString(request(target).get().build()))
     }
 
-    /**
-     * Épisodes d'une saison, triés par le serveur dans l'ordre de diffusion :
-     * `GET /Shows/{seriesId}/Episodes?seasonId=…&userId=…` (Jellyfin et Emby).
-     */
+    /** `GET /Shows/{seriesId}/Episodes?seasonId=…&userId=…`, dans l'ordre de diffusion. */
     suspend fun episodes(userId: String, seriesId: String, seasonId: String, query: Map<String, String> = emptyMap()): ItemsResultDto {
         val params = mapOf(userParam() to userId, "seasonId" to seasonId) + query
         val target = url("Shows", seriesId, "Episodes", query = params)
@@ -373,8 +350,7 @@ class MediaServerClient(
     }
 
     /**
-     * Artistes : `GET /Artists?searchTerm=…&userId=…`. Les éléments `MusicArtist` ne sont pas
-     * rattachés aux bibliothèques de l'utilisateur, `/Items` ne les renvoie donc pas toujours.
+     * `GET /Artists` : les `MusicArtist` ne sont pas rattachés aux bibliothèques, `/Items` ne les renvoie pas toujours.
      */
     suspend fun artists(userId: String, query: Map<String, String>): ItemsResultDto {
         val target = url("Artists", query = mapOf(userParam() to userId) + query)
@@ -382,10 +358,8 @@ class MediaServerClient(
     }
 
     /**
-     * Image d'un élément : `GET /Items/{id}/Images/{type}?maxWidth=…&quality=…&tag=…`, avec
-     * l'en-tête d'authentification habituel (aucun jeton dans l'URL). La réponse doit venir du
-     * même hôte que l'API (redirection vers un autre hôte refusée) et ne pas dépasser
-     * [maxBytes] octets (lus au plus `maxBytes + 1`). 404 : `null`.
+     * `GET /Items/{id}/Images/{type}` avec l'en-tête d'authentification (aucun jeton dans l'URL) ; même hôte
+     * que l'API, au plus [maxBytes] octets. 404 : `null`.
      */
     suspend fun image(itemId: String, type: String, tag: String?, maxWidth: Int, quality: Int, maxBytes: Long): ByteArray? {
         val query = buildMap {
@@ -424,15 +398,9 @@ class MediaServerClient(
     }
 
     /**
-     * `true` si [rootUrl] (par défaut l'URL courante) expose l'API publique du serveur :
-     * `GET …/System/Info/Public` renvoie un objet JSON portant un `Id`. Une redirection vers
-     * l'interface web (chemin de base mal réglé), une page HTML, un corps démesuré ou un statut
-     * d'échec autre qu'un refus d'accès donnent `false`.
-     *
-     * Les échecs qui ne disent rien du chemin sont propagés plutôt que pris pour « pas un
-     * serveur » (ce qui conduirait à réclamer à tort un chemin de base) : réseau injoignable,
-     * délai dépassé, TLS, redirection refusée ([RemoteException]) et accès refusé (401/403,
-     * [HttpStatusException]).
+     * `GET …/System/Info/Public` renvoie un objet JSON avec `Id`. Redirection vers l'interface web, page HTML, corps
+     * démesuré ou autre statut d'échec : `false`. Les échecs qui ne disent rien du chemin (réseau, délai, TLS,
+     * redirection refusée, 401/403) sont propagés, pour ne pas réclamer à tort un chemin de base.
      */
     suspend fun isServer(rootUrl: String? = null): Boolean {
         val root = (rootUrl?.trimEnd('/')?.toHttpUrlOrNull() ?: base) ?: return false
@@ -455,7 +423,6 @@ class MediaServerClient(
         }
     }
 
-    /** Informations publiques du serveur (nom, version, produit) à l'URL courante. */
     suspend fun publicInfo(): PublicInfoDto {
         val text = http.fetchString(request(url("System", "Info", "Public")).get().build())
         val info = decode(PublicInfoDto.serializer(), text)
@@ -468,7 +435,7 @@ class MediaServerClient(
     override fun toString() = "MediaServerClient(baseUrl=$baseUrl, flavor=$flavor, token=${if (accessToken == null) "null" else "***"})"
 
     companion object {
-        /** Chemins de base usuels quand le serveur est publié derrière un proxy (« URL de base »). */
+        /** Serveur publié derrière un proxy (« URL de base »). */
         val DEFAULT_BASE_PATHS = listOf("/jellyfin", "/emby")
     }
 }

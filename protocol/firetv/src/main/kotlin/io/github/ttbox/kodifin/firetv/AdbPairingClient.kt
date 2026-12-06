@@ -5,11 +5,11 @@ import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.Setup
 import java.io.DataInputStream
 import java.io.EOFException
-import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.SocketTimeoutException
+import java.security.GeneralSecurityException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.crypto.AEADBadTagException
@@ -33,21 +33,20 @@ import javax.crypto.spec.SecretKeySpec
  * PeerInfo et coupe la connexion (ou renvoie un bloc indéchiffrable).
  */
 class AdbPairingClient(
-    private val keyDir: File,
+    private val keys: AdbKeyStorage,
     private val connectTimeoutMs: Int = 5_000,
     private val socketTimeoutMs: Int = 15_000,
     private val exporter: TlsKeyExporter = TlsKeyExporter.DEFAULT,
 ) {
-    /** Résultat : identifiant (GUID) que le téléviseur a annoncé. */
     data class Result(val deviceGuid: String)
 
-    /** Bloquant : à appeler hors du fil principal. */
+    /** Bloquant : hors du fil principal. */
     fun pair(host: String, port: Int, code: String): Result {
         val trimmed = code.trim()
-        // Code mal formé (6 chiffres attendus) : refusé sans contacter le téléviseur.
+        // Refusé sans contacter le téléviseur.
         if (!PAIRING_CODE.matches(trimmed)) throw RemoteException(RemoteError.CodeRejected)
         if (port !in 1..MAX_PORT) throw RemoteException(RemoteError.InvalidAddress("$host:$port"))
-        val identity = AdbIdentity.load(keyDir)
+        val identity = AdbIdentity.load(keys)
         val socket = try {
             AdbTls.connect(host, port, connectTimeoutMs, socketTimeoutMs)
         } catch (e: IOException) {
@@ -62,12 +61,15 @@ class AdbPairingClient(
                 throw RemoteException(RemoteError.TlsFailed(host), e)
             } catch (e: IOException) {
                 throw RemoteException(RemoteError.TlsFailed(host), e)
+            } catch (e: GeneralSecurityException) {
+                throw RemoteException(RemoteError.TlsFailed(host), e)
             }
             ssl.use {
                 val exported = try {
                     exporter.export(ssl, EXPORTED_KEY_LABEL, EXPORTED_KEY_SIZE)
-                } catch (e: UnsupportedOperationException) {
-                    // Export de matériel de clé TLS absent du téléphone.
+                } catch (e: Exception) {
+                    // Export absent du téléphone ou refusé par la pile TLS : l'appairage ne peut
+                    // pas être lié au tunnel, quelle que soit la forme de l'erreur.
                     throw RemoteException(RemoteError.TlsFailed(host), e)
                 }
                 return try {
@@ -90,10 +92,7 @@ class AdbPairingClient(
 
     internal class WrongCodeException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
-    /**
-     * Partie applicative de l'appairage (au-dessus de TLS), isolée pour les tests :
-     * [role] Alice côté client ; Bob permet de simuler le téléviseur.
-     */
+    /** Partie applicative au-dessus de TLS, isolée pour les tests (Bob simule le téléviseur). */
     internal class PairingSession(
         private val adbPublicKey: String,
         private val role: Spake2.Role = Spake2.Role.ALICE,

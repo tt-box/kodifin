@@ -431,8 +431,6 @@ class RemoteViewModelAdvancedTest {
         advanceUntilIdle()
     }
 
-    // --- Disposition (logique pure) ---------------------------------------------------------
-
     @Test
     fun `layout follows window size classes`() {
         assertEquals(RemoteLayout.PHONE, RemoteLayouts.forSize(411f, 891f))

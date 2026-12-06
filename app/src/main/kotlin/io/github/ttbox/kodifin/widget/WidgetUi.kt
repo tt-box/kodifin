@@ -22,7 +22,7 @@ import androidx.glance.layout.size
 import androidx.glance.text.TextStyle
 import io.github.ttbox.kodifin.MainActivity
 
-/** Bouton icône d'un widget (zone tactile de [touch], 48 dp minimum recommandés ; icône teintée selon le thème). */
+/** 48 dp minimum recommandés. */
 @Composable
 internal fun WidgetIconButton(icon: Int, label: Int, action: Action, touch: Dp = 48.dp, iconSize: Dp = 26.dp) {
     Box(GlanceModifier.size(touch).cornerRadius(touch / 2).clickable(action), contentAlignment = Alignment.Center) {
@@ -38,13 +38,9 @@ internal fun WidgetIconButton(icon: Int, label: Int, action: Action, touch: Dp =
 @Composable
 internal fun widgetSmallText() = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp)
 
-/**
- * Ouvre la télécommande de l'appareil du widget (par l'activité relais non exportée
- * [WidgetLaunchActivity]), ou l'application s'il n'en a pas.
- */
+/** Par le relais non exporté [WidgetLaunchActivity], ou l'application sans appareil. */
 internal fun openRemote(context: Context, model: WidgetUiModel): Action =
     model.deviceId?.let { actionStartActivity(WidgetLaunchActivity.intent(context, it)) }
         ?: actionStartActivity(Intent(context, MainActivity::class.java))
 
-/** État à signaler sous le nom de l'appareil (widgets sans lecture en cours), ou `null`. */
 internal fun statusText(context: Context, m: WidgetUiModel): String? = m.status.labelRes()?.let(context::getString)

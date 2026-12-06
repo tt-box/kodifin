@@ -1,11 +1,15 @@
 package io.github.ttbox.kodifin.ui.transfer
 
 import android.Manifest
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -45,7 +49,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,6 +62,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -67,7 +71,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.container
 import io.github.ttbox.kodifin.ui.text.asString
-import kotlinx.coroutines.launch
 import java.io.IOException
 
 /**
@@ -84,9 +87,7 @@ fun TransferScreen(deviceId: String? = null, onBack: () -> Unit) {
         factory = viewModelFactory { initializer { TransferViewModel(context.container.transferDependencies(), deviceId) } },
     )
     val state by vm.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
     val resolver = context.contentResolver
-    // Nom proposé pour le fichier d'export (Storage Access Framework), dans la langue de l'utilisateur.
     val exportFileName = stringResource(R.string.transfer_export_file_name)
 
     val createDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -107,17 +108,27 @@ fun TransferScreen(deviceId: String? = null, onBack: () -> Unit) {
             }
         }
     }
-    // Scanner CameraX ouvert par-dessus l'écran (conservé à la rotation).
     var scanning by rememberSaveable { mutableStateOf(false) }
+    // Refus définitif : le système n'affiche plus la demande, seuls les réglages de l'app la lèvent.
+    var cameraBlocked by rememberSaveable { mutableStateOf(false) }
     // CAMERA n'est demandée qu'ici, au moment du scan.
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) scanning = true else toast(context, resources.getString(R.string.transfer_camera_denied))
+        cameraBlocked = false
+        when {
+            granted -> scanning = true
+            context.findActivity()?.let { !ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.CAMERA) } == true ->
+                cameraBlocked = true
+            else -> toast(context, resources.getString(R.string.transfer_camera_denied))
+        }
     }
     if (scanning) {
         QrScanDialog(
             onResult = { text ->
-                scanning = false
-                vm.importText(text)
+                // Annuler a pu passer entre le décodage et la livraison du résultat.
+                if (scanning) {
+                    scanning = false
+                    vm.importText(text)
+                }
             },
             onError = {
                 scanning = false
@@ -181,13 +192,13 @@ fun TransferScreen(deviceId: String? = null, onBack: () -> Unit) {
             Text(stringResource(R.string.transfer_section_text), style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
-                    onClick = { scope.launch { share(context, vm.shareText()) } },
+                    onClick = { vm.shareWith { share(context, it) } },
                     enabled = state.devices.isNotEmpty() && !state.busy,
                 ) {
                     Icon(Icons.Filled.Share, contentDescription = null)
                     Text(stringResource(R.string.transfer_share), Modifier.padding(start = 8.dp))
                 }
-                OutlinedButton(onClick = { vm.importFrom { clipboardText(context) } }, enabled = !state.busy) {
+                OutlinedButton(onClick = { vm.importClipboard { clipboardText(context) } }, enabled = !state.busy) {
                     Icon(Icons.Filled.ContentPaste, contentDescription = null)
                     Text(stringResource(R.string.transfer_paste), Modifier.padding(start = 8.dp))
                 }
@@ -199,6 +210,7 @@ fun TransferScreen(deviceId: String? = null, onBack: () -> Unit) {
                 OutlinedButton(
                     onClick = {
                         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                            cameraBlocked = false
                             scanning = true
                         } else {
                             cameraPermission.launch(Manifest.permission.CAMERA)
@@ -208,6 +220,10 @@ fun TransferScreen(deviceId: String? = null, onBack: () -> Unit) {
                 ) {
                     Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
                     Text(stringResource(R.string.transfer_scan), Modifier.padding(start = 8.dp))
+                }
+                if (cameraBlocked) {
+                    Text(stringResource(R.string.transfer_camera_blocked), color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = { openAppSettings(context) }) { Text(stringResource(R.string.transfer_open_app_settings)) }
                 }
             }
             if (state.devices.isEmpty()) {
@@ -251,7 +267,6 @@ private fun DeviceChoice(label: String, selected: Boolean, onClick: () -> Unit) 
     }
 }
 
-/** Scanner plein écran : aperçu de la caméra, consigne et bouton d'annulation. QR code seulement, hors ligne. */
 @Composable
 private fun QrScanDialog(onResult: (String) -> Unit, onError: () -> Unit, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -283,6 +298,21 @@ private fun share(context: Context, json: String) {
     } catch (_: ActivityNotFoundException) {
         toast(context, context.getString(R.string.transfer_no_share_app))
     }
+}
+
+private fun openAppSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        toast(context, context.getString(R.string.transfer_camera_denied))
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 private fun toast(context: Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()

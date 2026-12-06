@@ -10,14 +10,10 @@ import javax.xml.parsers.DocumentBuilderFactory
 import org.xml.sax.InputSource
 import org.xml.sax.SAXException
 
-/** Service UPnP : [scpdUrl] (description des actions et variables d'état) est facultative. */
+/** [scpdUrl] est facultative. */
 data class UpnpService(val serviceType: String, val controlUrl: String, val scpdUrl: String? = null)
 
-/**
- * Plage de la variable d'état `Volume` de RenderingControl (`allowedValueRange` du SCPD).
- * UPnP n'impose pas 0–100 : certains renderers annoncent 0–30, 0–60, un pas de 5… Les
- * pourcentages de l'application sont convertis vers cette plage, et inversement.
- */
+/** `allowedValueRange` du SCPD : UPnP n'impose pas 0–100 (0–30, 0–60, pas de 5…). */
 data class VolumeRange(val minimum: Int = 0, val maximum: Int = 100, val step: Int = 1) {
     init {
         require(maximum > minimum && step > 0) { "Plage de volume invalide : $minimum..$maximum pas $step" }
@@ -25,21 +21,18 @@ data class VolumeRange(val minimum: Int = 0, val maximum: Int = 100, val step: I
 
     private val span get() = maximum - minimum
 
-    /** Valeur brute → pourcentage (0–100), valeur hors plage ramenée aux bornes. */
+    /** Hors plage ramenée aux bornes. */
     fun toPercent(raw: Int): Int =
         Math.round((raw.coerceIn(minimum, maximum) - minimum) * 100.0 / span).toInt()
 
-    /** Pourcentage → valeur brute alignée sur le pas, dans la plage. */
+    /** Aligné sur le pas. */
     fun fromPercent(percent: Int): Int {
         val raw = minimum + percent.coerceIn(0, 100) * span / 100.0
         val snapped = minimum + Math.round((raw - minimum) / step).toInt() * step
         return snapped.coerceIn(minimum, maximum)
     }
 
-    /**
-     * Valeur brute après un pas de [deltaPercent] depuis [raw] ; au moins un pas de la plage
-     * (sinon une plage étroite, 0–10 par exemple, ne bougerait jamais).
-     */
+    /** Au moins un pas de la plage, sinon une plage étroite ne bougerait jamais. */
     fun adjust(raw: Int, deltaPercent: Int): Int {
         val current = raw.coerceIn(minimum, maximum)
         val target = fromPercent(toPercent(current) + deltaPercent)
@@ -48,7 +41,7 @@ data class VolumeRange(val minimum: Int = 0, val maximum: Int = 100, val step: I
     }
 
     companion object {
-        /** Plage supposée quand le SCPD est absent, illisible ou muet : 0–100, pas de 1. */
+        /** SCPD absent, illisible ou muet. */
         val DEFAULT = VolumeRange()
     }
 }
@@ -64,25 +57,22 @@ data class UpnpDeviceDescription(
     fun service(prefix: String): UpnpService? = services.firstOrNull { it.serviceType.startsWith(prefix) }
 }
 
-/** Analyse sécurisée (XXE désactivé) des documents XML UPnP. */
+/** XXE désactivé. */
 object UpnpXml {
     const val AV_TRANSPORT = "urn:schemas-upnp-org:service:AVTransport:"
     const val RENDERING_CONTROL = "urn:schemas-upnp-org:service:RenderingControl:"
 
-    /** Début d'une déclaration de type de document (DTD). */
     private val DOCTYPE = Regex("<!DOCTYPE", RegexOption.IGNORE_CASE)
 
-    /** Déclaration d'entité, interdite partout (XXE, expansion exponentielle). */
+    /** Interdite partout (XXE, expansion exponentielle). */
     private val ENTITY = Regex("<!\\s*ENTITY", RegexOption.IGNORE_CASE)
 
-    /** Début d'élément (ni `<?`, ni `<!`) : un DOCTYPE doit le précéder. */
+    /** Un DOCTYPE doit le précéder. */
     private val ELEMENT_START = Regex("<[^?!]")
 
     /**
-     * Retire l'éventuelle déclaration DOCTYPE, tolérée si elle ne déclare aucune entité :
-     * `<!DOCTYPE racine>`, identifiant externe (jamais chargé, puisque retiré avant l'analyse)
-     * ou sous-ensemble interne sans `<!ENTITY` ni entité paramètre (`%`). Toute déclaration
-     * d'entité (où qu'elle soit), un DOCTYPE multiple, mal placé ou non terminé est refusé.
+     * Toléré s'il ne déclare aucune entité (identifiant externe jamais chargé puisque retiré). Toute déclaration
+     * d'entité, DOCTYPE multiple, mal placé ou non terminé est refusé.
      */
     private fun stripDoctype(xml: String): String {
         if (ENTITY.containsMatchIn(xml)) throw SAXException("DOCTYPE avec déclaration d'entité interdit (XXE)")
@@ -113,16 +103,12 @@ object UpnpXml {
         return xml.substring(0, start) + xml.substring(i + 1)
     }
 
-    /** Taille maximale d'un document (description, réponse SOAP) : largement au-delà des cas réels. */
+    /** Largement au-delà des cas réels. */
     const val MAX_DOCUMENT_CHARS = 512 * 1024
 
-    /** Profondeur maximale d'imbrication des éléments. */
     const val MAX_DEPTH = 64
 
-    /**
-     * Estime la profondeur d'imbrication avant l'analyse DOM (borne contre les documents
-     * pathologiques) ; commentaires, CDATA et instructions de traitement sont sautés.
-     */
+    /** Borne contre les documents pathologiques ; commentaires, CDATA et PI sont sautés. */
     private fun checkDepth(xml: String) {
         var depth = 0
         var i = xml.indexOf('<')
@@ -144,11 +130,8 @@ object UpnpXml {
     }
 
     /**
-     * Analyse un document XML sans DTD. Le DOCTYPE éventuel est retiré AVANT l'analyse s'il ne
-     * déclare aucune entité, refusé sinon (voir [stripDoctype]) : sur Android, le
-     * DocumentBuilderFactory ne prend pas en charge les fonctionnalités Xerces
-     * (`disallow-doctype-decl`, traitement sécurisé…) et leur activation échoue silencieusement.
-     * Le résolveur d'entités vide reste une seconde barrière contre les entités externes.
+     * Sans DTD : DOCTYPE retiré AVANT l'analyse (voir [stripDoctype]), car sur Android DocumentBuilderFactory ignore
+     * silencieusement les fonctionnalités Xerces (`disallow-doctype-decl`…). Le résolveur d'entités vide est une seconde barrière.
      */
     internal fun parseDocument(xml: String): Element {
         if (xml.length > MAX_DOCUMENT_CHARS) throw SAXException("Document UPnP trop volumineux (${xml.length} caractères)")
@@ -185,20 +168,15 @@ object UpnpXml {
 
     internal fun Element.text(localName: String): String? = child(localName)?.textContent?.trim()?.ifEmpty { null }
 
-    /** Premier élément descendant portant ce nom local (quel que soit l'espace de noms). */
+    /** Quel que soit l'espace de noms. */
     internal fun Element.find(localName: String): Element? {
         val list = getElementsByTagNameNS("*", localName)
         return if (list.length > 0) list.item(0) as Element else null
     }
 
     /**
-     * Analyse la description d'appareil et résout les URL relatives (par rapport à URLBase si elle
-     * est valide, sinon à [location], conformément à UDA 1.1). Lève [SAXException] si le document
-     * est invalide ou incomplet.
-     *
-     * Protection SSRF : les requêtes SOAP ne doivent viser que l'appareil décrit. Une URLBase
-     * désignant un autre hôte que [location] est ignorée (repli sur [location]) ; un service dont
-     * l'URL de contrôle résolue désigne un autre hôte, ou un schéma autre que http/https, est ignoré.
+     * URL relatives résolues sur URLBase, sinon [location] (UDA 1.1). Lève [SAXException] si invalide.
+     * Anti-SSRF : URLBase ou service visant un autre hôte que [location], ou schéma non http/https, ignorés.
      */
     fun parseDescription(xml: String, location: String): UpnpDeviceDescription {
         val root = parseDocument(xml)
@@ -232,11 +210,13 @@ object UpnpXml {
         )
     }
 
-    /**
-     * Plage de la variable d'état `Volume` dans un SCPD RenderingControl
-     * (`stateVariable/allowedValueRange` : `minimum`, `maximum`, `step` facultatif) ;
-     * `null` si elle est absente ou incohérente (maximum ≤ minimum, pas ≤ 0).
-     */
+    /** `actionList/action/name`. */
+    fun parseActionNames(scpd: String): Set<String> {
+        val actions = parseDocument(scpd).getElementsByTagNameNS("*", "action")
+        return (0 until actions.length).mapNotNull { (actions.item(it) as Element).text("name") }.toSet()
+    }
+
+    /** `stateVariable/allowedValueRange` ; `null` si absente ou incohérente. */
     fun parseVolumeRange(scpd: String): VolumeRange? {
         val root = parseDocument(scpd)
         val variables = root.getElementsByTagNameNS("*", "stateVariable")

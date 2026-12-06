@@ -21,53 +21,44 @@ import io.github.ttbox.kodifin.model.RemoteController
 import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.plex.PlexController
-import io.github.ttbox.kodifin.plex.PlexIdentity
 import io.github.ttbox.kodifin.roku.RokuController
 import io.github.ttbox.kodifin.upnp.UpnpRendererController
 import okhttp3.OkHttpClient
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Contrôleurs qui exigent le framework Android (Context), isolés pour tester le reste en JVM. */
+/** Isolés pour tester le reste en JVM. */
 interface PlatformControllers {
     fun fireTv(device: Device): RemoteController
     fun cast(device: Device): RemoteController
 }
 
-/** Instancie la télécommande adaptée au protocole de l'appareil. */
 class ControllerFactory(
     private val http: OkHttpClient,
     private val repository: DeviceRepository,
     private val secrets: SecretStore,
     private val platform: PlatformControllers,
 ) {
-    /**
-     * [password] : mot de passe saisi mais pas encore enregistré (bouton « Tester la connexion »),
-     * utilisé en mémoire uniquement à la place du mot de passe stocké.
-     */
+    /** [password] : saisi mais pas encore enregistré (« Tester la connexion »), utilisé en mémoire uniquement. */
     suspend fun create(device: Device, password: String? = null): RemoteController {
         val withInput = if (password != null) withPassword(device, password) else device
-        // Client propre à l'appareil : délai de connexion et, si demandé pour CET appareil,
-        // certificat non vérifié (épinglé s'il a reçu la confiance). Le client global n'est jamais modifié.
+        // Client propre à l'appareil (délai, certificat non vérifié épinglé si demandé pour CET appareil) :
+        // le client global n'est jamais modifié.
         val http = httpFor(withInput)
-        // Mot de passe Kodi et jetons (Jellyfin/Emby, Plex) déchiffrés ici seulement, le temps de
-        // construire le contrôleur ; les extras qu'il renvoie à enregistrer sont rechiffrés par le dépôt.
+        // Secrets déchiffrés ici seulement ; les extras renvoyés à enregistrer sont rechiffrés par le dépôt.
         val revealed = DeviceSecrets.reveal(withInput, secrets)
         if (revealed.unavailable.isNotEmpty()) {
-            // Keystore momentanément indisponible : surtout ne rien effacer (le secret est
-            // peut-être intact), la connexion échoue avec une erreur qu'on peut réessayer.
+            // Keystore momentanément indisponible : ne rien effacer (le secret est peut-être intact).
             throw RemoteException(RemoteError.SecretStoreUnavailable)
         }
         if (revealed.unreadable.isNotEmpty()) {
-            // Secret enregistré illisible (clé du Keystore perdue…) : pas de connexion sans lui
-            // (échec d'authentification incompréhensible), il est purgé pour que la fiche de
-            // l'appareil n'annonce plus de mot de passe enregistré, et l'utilisateur est invité
-            // à le ressaisir.
+            // Secret illisible (clé du Keystore perdue…) : pas de connexion sans lui ; il est purgé pour que
+            // la fiche n'annonce plus de mot de passe enregistré, et l'utilisateur est invité à le ressaisir.
             try {
                 repository.dropUnreadableSecrets(withInput.id, revealed.unreadable)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                // Écriture impossible : on réessaiera à la prochaine connexion, l'erreur reste la même.
+                // Écriture impossible : nouvel essai à la prochaine connexion.
             }
             throw RemoteException(RemoteError.StoredSecretUnreadable)
         }
@@ -80,7 +71,7 @@ class ControllerFactory(
         }
     }
 
-    /** Client HTTP dérivé utilisé pour [device] (exposé pour les tests). */
+    /** Exposé pour les tests. */
     fun httpFor(device: Device): OkHttpClient = http.forDevice(device)
 
     private fun kodi(device: Device, http: OkHttpClient): RemoteController {
@@ -100,16 +91,11 @@ class ControllerFactory(
     }
 
     /**
-     * Racine du serveur web de Kodi pour un autre lecteur (transfert de lecture) : identifiants
-     * dans l'adresse s'il y en a, car le lecteur cible ne connaît pas l'authentification de Kodi.
-     *
-     * ATTENTION, choix assumé : lors d'un transfert de lecture depuis un Kodi protégé, l'URL du
-     * média envoyée au lecteur cible (Chromecast, UPnP, Roku, AirPlay, autre Kodi…) contient
-     * `http://utilisateur:motdepasse@hôte:port/…`, c'est-à-dire le mot de passe Kodi EN CLAIR.
-     * Le lecteur cible peut le conserver (historique, journaux) ou l'afficher. C'est le seul
-     * moyen pour un lecteur tiers de lire un fichier servi par un Kodi protégé par mot de passe ;
-     * le mot de passe ne quitte pas le réseau local (cible choisie par l'utilisateur), mais il
-     * vaut mieux un compte Kodi dédié au serveur web, sans autre usage.
+     * Identifiants dans l'adresse car le lecteur cible ne connaît pas l'authentification de Kodi.
+     * ATTENTION, choix assumé : lors d'un transfert depuis un Kodi protégé, l'URL envoyée au lecteur cible
+     * contient le mot de passe Kodi EN CLAIR, que ce lecteur peut conserver ou afficher. C'est le seul moyen
+     * pour un lecteur tiers de lire le fichier ; il ne quitte pas le réseau local, mais mieux vaut un compte
+     * Kodi dédié au serveur web.
      */
     internal fun kodiWebBase(base: String, user: String?, pass: String?): String? {
         val url = base.toHttpUrlOrNull() ?: return null
@@ -128,11 +114,7 @@ class ControllerFactory(
         DeviceKind.CHROMECAST -> platform.cast(device)
     }
 
-    /**
-     * Jeton du compte Plex lié, déchiffré pour ce seul contrôleur (`null` : aucun ou illisible).
-     * Keystore momentanément indisponible : la connexion échoue (à réessayer) au lieu de partir
-     * sans jeton.
-     */
+    /** `null` : aucun ou illisible. Keystore momentanément indisponible : échec (à réessayer) plutôt que partir sans jeton. */
     private suspend fun plexAccountToken(): String? {
         val sealed = repository.sealedPlexToken() ?: return null
         return when (val result = secrets.open(sealed)) {
@@ -143,22 +125,16 @@ class ControllerFactory(
     }
 
     companion object {
-        /** Types qui demandent une saisie (identifiants) avant la première utilisation. */
         fun needsSetup(device: Device): Boolean = when (device.kind) {
             DeviceKind.JELLYFIN, DeviceKind.EMBY ->
                 !DeviceSecrets.hasToken(device) && device.extras[MediaServerController.EXTRA_USERNAME] == null
             else -> false
         }
 
-        /** Mot de passe saisi (non enregistré) à la place du mot de passe chiffré. */
         fun withPassword(device: Device, password: String): Device =
             device.copy(extras = device.extras - DeviceSecrets.ENCRYPTED_PASSWORD + (DeviceSecrets.PASSWORD to password))
 
-        /**
-         * Jeton Plex à utiliser (appareil déjà déchiffré) : celui de l'appareil est prioritaire ;
-         * à défaut, le jeton du compte lié ([stored]) est ajouté ; sans aucun jeton, l'appareil
-         * est inchangé.
-         */
+        /** Le jeton de l'appareil prime ; à défaut, celui du compte lié ([stored]). */
         fun withPlexToken(device: Device, stored: String?): Device {
             if (device.extras[PlexController.EXTRA_TOKEN] != null || stored == null) return device
             return device.copy(extras = device.extras + (PlexController.EXTRA_TOKEN to stored))

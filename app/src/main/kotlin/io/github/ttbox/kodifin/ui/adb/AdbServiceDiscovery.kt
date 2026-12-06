@@ -16,11 +16,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 /**
- * Découverte mDNS (NsdManager, local, sans service tiers) des services publiés par
- * « Débogage sans fil » : `_adb-tls-pairing._tcp` (visible tant que la fenêtre
- * « Associer avec un code » est ouverte) et `_adb-tls-connect._tcp`.
- *
- * Émet la liste courante des services résolus ; s'arrête quand le collecteur s'en va.
+ * Découverte mDNS locale de `_adb-tls-pairing._tcp` (visible tant que « Associer avec un code »
+ * est ouvert) et `_adb-tls-connect._tcp` ; s'arrête quand le collecteur s'en va.
  */
 class AdbServiceDiscovery(context: Context) {
     private val nsd = context.applicationContext.getSystemService(NsdManager::class.java)

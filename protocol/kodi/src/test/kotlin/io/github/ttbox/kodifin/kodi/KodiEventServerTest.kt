@@ -28,7 +28,7 @@ import kotlin.test.assertTrue
 
 private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
 
-/** En-tête attendu, construit champ par champ d'après la spécification publique. */
+/** Construit champ par champ d'après la spécification publique. */
 private fun header(type: Int, seq: Int, max: Int, payloadSize: Int, uid: Int): ByteArray =
     bytes('X'.code, 'B'.code, 'M'.code, 'C'.code, 2, 0) +
         bytes(type ushr 8, type and 0xFF) +
@@ -63,19 +63,6 @@ class KodiEventPacketTest {
     }
 
     @Test
-    fun `button by code clears the name flag and sets amount flag when needed`() {
-        val packet = KodiEventPacket.buttonByCode(
-            uid,
-            code = 0xF00D,
-            map = "R1",
-            flags = KodiEventPacket.ButtonFlags.DOWN or KodiEventPacket.ButtonFlags.USE_NAME,
-            amount = 0x1234,
-        )
-        val payload = bytes(0xF0, 0x0D) + bytes(0, 0x02 or 0x08) + bytes(0x12, 0x34) + "R1".toByteArray() + bytes(0) + bytes(0)
-        assertContentEquals(header(0x03, 1, 1, payload.size, uid) + payload, packet)
-    }
-
-    @Test
     fun `release flag is preserved for up events`() {
         val packet = KodiEventPacket.buttonByName(uid, "R1", "select", flags = KodiEventPacket.ButtonFlags.UP)
         assertEquals(0x05, packet[32 + 3].toInt()) // UP | USE_NAME, octet de poids faible des drapeaux
@@ -100,7 +87,7 @@ class KodiEventPacketTest {
     }
 }
 
-/** Faux socket UDP : enregistre les datagrammes, peut échouer à la demande. */
+/** Enregistre les datagrammes, peut échouer à la demande. */
 private class FakeUdp : UdpSocketFactory, UdpSocket {
     val sent = mutableListOf<Pair<UdpDestination, ByteArray>>()
     var opened = 0
@@ -183,7 +170,6 @@ class KodiEventServerTest {
     }
 }
 
-/** Transport JSON-RPC factice minimal. */
 private class RecordingTransport : KodiTransport {
     val calls = mutableListOf<String>()
     override suspend fun call(method: String, params: JsonObject?): JsonElement {

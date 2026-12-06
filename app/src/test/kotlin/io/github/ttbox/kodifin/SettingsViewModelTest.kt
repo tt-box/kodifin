@@ -36,7 +36,7 @@ class SettingsViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val viewModels = ViewModelStore()
 
-    /** Faux magasin en mémoire ; peut simuler un stockage indisponible. */
+    /** Peut simuler un stockage indisponible. */
     private class FakeStore : SettingsStore {
         val state = MutableStateFlow(AppSettings())
         var failing = false

@@ -8,17 +8,14 @@ import io.github.ttbox.kodifin.text.text
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/**
- * Volet « Bibliothèque » : rubriques racines puis dossiers parcourus page par page.
- * [play] lance un élément jouable (même action que depuis la recherche ou la série).
- */
+/** [play] lance un élément jouable (même action que depuis la recherche ou la série). */
 class LibraryFeature internal constructor(
     private val session: RemoteSession,
     private val play: (MediaEntry) -> Unit,
 ) {
     private var job: Job? = null
 
-    /** Charge les rubriques racines une seule fois (à la première ouverture du volet). */
+    /** Une seule fois, à la première ouverture du volet. */
     fun open() {
         val c = session.connectedAs<SupportsLibrary>() ?: return
         val lib = session.value.library
@@ -41,7 +38,6 @@ class LibraryFeature internal constructor(
 
     fun openSection(section: MediaSection) = pushFolder(section.id, section.text)
 
-    /** Ouvre un dossier, ou lance la lecture d'un élément jouable. */
     fun openEntry(entry: MediaEntry) {
         if (entry.browsable) pushFolder(entry.id, entry.titleText()) else play(entry)
     }
@@ -55,7 +51,6 @@ class LibraryFeature internal constructor(
         loadPage()
     }
 
-    /** Page suivante du dossier courant (défilement en bas de liste). */
     fun loadMore() {
         val lib = session.value.library
         val level = lib.current ?: return
@@ -88,7 +83,7 @@ class LibraryFeature internal constructor(
         }
     }
 
-    /** Remonte d'un niveau ; `false` si l'on est déjà à la racine (le retour système s'applique). */
+    /** `false` si l'on est déjà à la racine (le retour système s'applique). */
     fun back(): Boolean {
         if (session.value.library.path.isEmpty()) return false
         job?.cancel()

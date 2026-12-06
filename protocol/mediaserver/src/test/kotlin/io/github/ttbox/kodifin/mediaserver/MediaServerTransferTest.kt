@@ -17,7 +17,6 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
-/** Média en cours décrit pour un autre lecteur : flux direct et variante convertie par le serveur. */
 class MediaServerTransferTest {
     private lateinit var server: MockWebServer
 
@@ -30,8 +29,8 @@ class MediaServerTransferTest {
     @After
     fun tearDown() = server.close()
 
-    private fun controller() = MediaServerController.create(
-        Device("srv", "Serveur", DeviceKind.JELLYFIN, server.hostName, server.port, mapOf("token" to "tok", "userId" to "u1", "sessionId" to "s1")),
+    private fun controller(kind: DeviceKind = DeviceKind.JELLYFIN) = MediaServerController.create(
+        Device("srv", "Serveur", kind, server.hostName, server.port, mapOf("token" to "tok", "userId" to "u1", "sessionId" to "s1")),
         OkHttpClient(),
         "dev-1",
     )
@@ -53,7 +52,8 @@ class MediaServerTransferTest {
         val direct = media.url.toHttpUrl()
         assertEquals("/Videos/i1/stream.mkv", direct.encodedPath)
         assertEquals("true", direct.queryParameter("static"))
-        assertEquals("tok", direct.queryParameter("api_key"))
+        assertEquals("tok", direct.queryParameter("ApiKey"))
+        assertNull("Jellyfin 12 refuse api_key", direct.queryParameter("api_key"))
         assertEquals("ms1", direct.queryParameter("MediaSourceId"))
         val converted = media.transcodedUrl!!.toHttpUrl()
         assertEquals("/Videos/i1/stream.mp4", converted.encodedPath)
@@ -61,6 +61,17 @@ class MediaServerTransferTest {
         assertEquals("aac", converted.queryParameter("AudioCodec"))
         assertEquals("6000000000", converted.queryParameter("StartTimeTicks"))
         assertEquals("false", converted.queryParameter("static"))
+        assertEquals("tok", converted.queryParameter("ApiKey"))
+    }
+
+    @Test
+    fun `emby stream urls carry the token as api_key`() = runTest {
+        sessions("""{"Id":"i1","Name":"Film","Type":"Movie","Container":"mkv"}""")
+        val media = controller(DeviceKind.EMBY).currentMedia()!!
+        for (url in listOf(media.url, media.transcodedUrl!!)) {
+            assertEquals("tok", url.toHttpUrl().queryParameter("api_key"))
+            assertNull(url.toHttpUrl().queryParameter("ApiKey"))
+        }
     }
 
     @Test

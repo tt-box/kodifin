@@ -36,14 +36,10 @@ import kotlinx.serialization.json.putJsonObject
 internal data class KodiEntryId(val type: String, val value: String) {
     override fun toString() = "$type:$value"
 
-    /** Valeur numérique (identifiant de bibliothèque), sinon erreur explicite. */
     fun intValue(): Int = value.toIntOrNull() ?: throw RemoteException(RemoteError.InvalidAddress(toString()))
 
     companion object {
-        /**
-         * Découpe au premier « : » seulement : les chemins (`smb://…`) en contiennent d'autres.
-         * Un identifiant sans type est refusé comme [action] (parcours, lecture, mise en file).
-         */
+        /** Au premier « : » seulement : les chemins (`smb://…`) en contiennent d'autres. */
         fun parse(id: String, action: UnsupportedAction): KodiEntryId {
             val sep = id.indexOf(':')
             if (sep <= 0) throw UnsupportedActionException(action, DeviceKind.KODI)
@@ -52,14 +48,11 @@ internal data class KodiEntryId(val type: String, val value: String) {
     }
 }
 
-/**
- * Parcours de la bibliothèque Kodi (vidéo, musique, PVR, favoris, add-ons), recherche et lancement.
- * Les [MediaEntry] sont enrichies : nature, année, image (`image://…`, voir [imageKey]) et « vu ».
- */
+/** Vidéo, musique, PVR, favoris, add-ons ; images `image://…` (voir [imageKey]). */
 internal class KodiLibrary(private val client: KodiClient) {
 
     suspend fun sections(): List<MediaSection> = buildList {
-        // Rubriques nommées par l'application : seul leur rôle est transmis, l'interface les traduit.
+        // Seul leur rôle est transmis, l'interface les traduit.
         add(MediaSection(SECTION_MOVIES, standard = StandardSection.MOVIES))
         add(MediaSection(SECTION_TV_SHOWS, standard = StandardSection.TV_SHOWS))
         add(MediaSection(SECTION_ARTISTS, standard = StandardSection.MUSIC_ARTISTS))
@@ -69,7 +62,7 @@ internal class KodiLibrary(private val client: KodiClient) {
         add(MediaSection(SECTION_ADDONS, standard = StandardSection.VIDEO_ADDONS))
     }
 
-    /** Le PVR est jugé disponible si au moins un groupe de chaînes TV est renvoyé. */
+    /** Au moins un groupe de chaînes TV. */
     suspend fun hasPvr(): Boolean = try {
         val o = client.call(
             KodiMethod.PVR_GET_CHANNEL_GROUPS,
@@ -140,7 +133,7 @@ internal class KodiLibrary(private val client: KodiClient) {
         else -> throw UnsupportedActionException(UnsupportedAction.Browse, DeviceKind.KODI)
     }
 
-    /** Saisons d'une série (`VideoLibrary.GetSeasons`), identifiants `season:<tvshowid>:<n>`. */
+    /** Identifiants `season:<tvshowid>:<n>`. */
     suspend fun seasons(show: Int, start: Int, end: Int): List<MediaEntry> {
         val o = client.call(
             KodiMethod.VIDEO_GET_SEASONS,
@@ -173,7 +166,7 @@ internal class KodiLibrary(private val client: KodiClient) {
         subtitle = ::artists,
     )
 
-    /** Épisode (`VideoLibrary.GetEpisodes`) : sous-titre = la série si [withShow] ; code et durée formatés par l'interface. */
+    /** Sous-titre = la série si [withShow] ; code et durée formatés par l'interface. */
     private fun episode(e: JsonObject, withShow: Boolean): MediaEntry? {
         val episodeId = e["episodeid"].primitive()?.intOrNull ?: return null
         val s = e["season"].primitive()?.intOrNull?.takeIf { it >= 0 }
@@ -193,10 +186,7 @@ internal class KodiLibrary(private val client: KodiClient) {
         )
     }
 
-    /**
-     * Fiche détaillée d'un épisode ou d'un film (`GetEpisodeDetails` / `GetMovieDetails`) ;
-     * `null` pour les autres éléments (musique, chaînes, fichiers).
-     */
+    /** `GetEpisodeDetails` / `GetMovieDetails` ; `null` pour les autres éléments. */
     suspend fun itemInfo(entryId: String): MediaItemInfo? {
         val id = runCatching { KodiEntryId.parse(entryId, UnsupportedAction.Browse) }.getOrNull() ?: return null
         val number = id.value.toIntOrNull() ?: return null
@@ -254,7 +244,7 @@ internal class KodiLibrary(private val client: KodiClient) {
         )
     }
 
-    /** Favoris lisibles (média) ou ouvrant une fenêtre ; les scripts et applications sont ignorés. */
+    /** Scripts et applications ignorés. */
     private suspend fun favourites(): List<MediaEntry> {
         val o = client.call(
             KodiMethod.FAVOURITES_GET,
@@ -297,14 +287,9 @@ internal class KodiLibrary(private val client: KodiClient) {
         }
     }
 
-    // --- Recherche ----------------------------------------------------------
-
     /**
-     * Recherche par les filtres natifs (`filter:{field,operator:"contains",value}`), une requête
-     * par nature limitée à [limit] éléments, en parallèle ; résultats regroupés dans l'ordre de
-     * [SEARCH_ORDER]. Les chaînes PVR, sans filtre JSON-RPC, sont filtrées localement par nom.
-     * Une nature refusée par le serveur (erreur JSON-RPC, méthode absente) ne renvoie rien sans
-     * faire échouer les autres ; une erreur réseau fait échouer la recherche.
+     * Filtres natifs `contains`, une requête par nature en parallèle, regroupées selon [SEARCH_ORDER]. Chaînes PVR
+     * (sans filtre JSON-RPC) filtrées localement. Une nature refusée ne renvoie rien ; une erreur réseau fait échouer.
      */
     suspend fun search(query: String, kinds: Set<MediaKind>, limit: Int): List<MediaEntry> {
         val q = query.trim()
@@ -361,7 +346,7 @@ internal class KodiLibrary(private val client: KodiClient) {
         emptyList()
     }
 
-    /** Chaînes TV (groupe « alltv ») dont le nom contient [q], sans tenir compte de la casse. */
+    /** Groupe « alltv », sans tenir compte de la casse. */
     private suspend fun channels(q: String, limit: Int): List<MediaEntry> {
         val o = client.call(
             KodiMethod.PVR_GET_CHANNELS,
@@ -376,8 +361,6 @@ internal class KodiLibrary(private val client: KodiClient) {
             .take(limit)
             .toList()
     }
-
-    // --- Lecture et file d'attente -------------------------------------------
 
     suspend fun play(entryId: String) {
         val id = KodiEntryId.parse(entryId, UnsupportedAction.Play)
@@ -401,7 +384,7 @@ internal class KodiLibrary(private val client: KodiClient) {
         }
     }
 
-    /** Élément(s) `Playlist.Item` et playlist cible (0 audio, 1 vidéo) ; `null` pour la playlist active. */
+    /** Playlist 0 audio, 1 vidéo ; `null` pour la playlist active. */
     suspend fun playlistItem(entryId: String): Pair<JsonElement, Int?> {
         val id = KodiEntryId.parse(entryId, UnsupportedAction.Enqueue)
         return when (id.type) {
@@ -413,7 +396,7 @@ internal class KodiLibrary(private val client: KodiClient) {
         }
     }
 
-    /** Épisodes d'une série ou d'une saison, sous forme de tableau de `Playlist.Item`. */
+    /** Sous forme de `Playlist.Item`. */
     private suspend fun episodesOf(id: KodiEntryId): JsonArray {
         val o = client.call(
             KodiMethod.VIDEO_GET_EPISODES,
@@ -439,12 +422,7 @@ internal class KodiLibrary(private val client: KodiClient) {
         return show to season
     }
 
-    // --- Outils -------------------------------------------------------------
-
-    /**
-     * Liste paginée générique. [properties] `null` : aucun champ `properties` envoyé
-     * (certaines méthodes PVR n'en ont pas besoin).
-     */
+    /** [properties] `null` : aucun champ envoyé (certaines méthodes PVR n'en ont pas besoin). */
     private suspend fun list(
         method: String,
         key: String,
@@ -471,7 +449,7 @@ internal class KodiLibrary(private val client: KodiClient) {
         return objects(o[key]).mapNotNull { entry(it, idKey, kind, browsable, subtitle(it))?.copy(trackNumber = trackNumber(it)) }
     }
 
-    /** Élément de bibliothèque enrichi (nature, image, année, vu) ; `null` sans identifiant. */
+    /** `null` sans identifiant. */
     private fun entry(o: JsonObject, idKey: String, kind: MediaKind, browsable: Boolean, subtitle: String?): MediaEntry? {
         val itemId = o[idKey].primitive()?.intOrNull ?: return null
         return MediaEntry(
@@ -501,7 +479,6 @@ internal class KodiLibrary(private val client: KodiClient) {
         /** Types acceptés directement par `Player.Open {item:{type:id}}`. */
         private val PLAYABLE_KEYS = setOf("movieid", "episodeid", "musicvideoid", "artistid", "albumid", "songid")
 
-        /** Clé d'identifiant pour un `type` d'élément de playlist. */
         val ITEM_TYPE_KEYS = mapOf(
             "movie" to "movieid",
             "episode" to "episodeid",
@@ -510,7 +487,7 @@ internal class KodiLibrary(private val client: KodiClient) {
             "channel" to "channelid",
         )
 
-        /** Nature d'un élément de playlist selon son `type` (autres : [MediaKind.OTHER]). */
+        /** Autres : [MediaKind.OTHER]. */
         private val KIND_BY_ITEM_TYPE = mapOf(
             "movie" to MediaKind.MOVIE,
             "episode" to MediaKind.EPISODE,
@@ -518,14 +495,12 @@ internal class KodiLibrary(private val client: KodiClient) {
             "channel" to MediaKind.CHANNEL,
         )
 
-        /** Ordre des natures dans les résultats de recherche. */
         val SEARCH_ORDER = listOf(
             MediaKind.MOVIE, MediaKind.SERIES, MediaKind.EPISODE,
             MediaKind.ARTIST, MediaKind.ALBUM, MediaKind.SONG, MediaKind.CHANNEL,
         )
 
-        // Propriétés demandées par nature (schéma JSON-RPC : Video.Fields.*, Audio.Fields.*,
-        // PVR.Fields.Channel, Favourite.Fields.Favourite, Addon.Fields, List.Fields.All).
+        // Schéma JSON-RPC : Video.Fields.*, Audio.Fields.*, PVR.Fields.Channel, Favourite.Fields.Favourite, Addon.Fields.
         val MOVIE_PROPERTIES = listOf("year", "playcount", "art", "thumbnail")
         val TV_SHOW_PROPERTIES = listOf("year", "playcount", "art", "thumbnail")
         val SEASON_PROPERTIES = listOf("season", "showtitle", "playcount", "art", "thumbnail")
@@ -562,7 +537,7 @@ internal class KodiLibrary(private val client: KodiClient) {
             putJsonObject("sort") { put("method", "label"); put("ignorearticle", true) }
         }
 
-        /** Filtre natif `{field, operator:"contains", value}` ; la valeur est échappée par le sérialiseur JSON. */
+        /** La valeur est échappée par le sérialiseur JSON. */
         private fun JsonObjectBuilder.containsFilter(field: String, value: String) {
             putJsonObject("filter") {
                 put("field", field)
@@ -574,22 +549,19 @@ internal class KodiLibrary(private val client: KodiClient) {
         fun objects(element: JsonElement?): List<JsonObject> =
             (element as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
 
-        /** Titre, sinon libellé ; `null` si les deux sont absents ou vides. */
         fun label(o: JsonObject): String? =
             listOf("title", "label").firstNotNullOfOrNull { key -> o[key].primitive()?.contentOrNull?.takeIf { it.isNotBlank() } }
 
-        /** Texte non vide, sinon `null`. */
         fun text(element: JsonElement?): String? = element.primitive()?.contentOrNull?.takeIf { it.isNotBlank() }
 
-        /** Année > 0, sinon `null` (Kodi renvoie 0 quand elle est inconnue). */
+        /** Kodi renvoie 0 quand elle est inconnue. */
         fun year(o: JsonObject): Int? = o["year"].primitive()?.intOrNull?.takeIf { it > 0 }
 
         private fun yearLabel(o: JsonObject): String? = year(o)?.toString()
 
-        /** `playcount` > 0 ; `null` si Kodi ne le publie pas pour cet élément. */
+        /** `null` si Kodi ne le publie pas. */
         fun watched(o: JsonObject): Boolean? = o["playcount"].primitive()?.intOrNull?.let { it > 0 }
 
-        /** Artistes joints par « , », `null` si absents. */
         fun artists(o: JsonObject): String? =
             (o["artist"] as? JsonArray)?.mapNotNull { it.primitive()?.contentOrNull }?.joinToString(", ")?.takeIf { it.isNotBlank() }
 
@@ -602,9 +574,7 @@ internal class KodiLibrary(private val client: KodiClient) {
         }
 
         /**
-         * Chemin d'image Kodi (`image://…`) à passer à `SupportsImages.image` : affiche
-         * (`art.poster`), sinon vignette (`thumbnail`, `art.thumb`), sinon fond (`fanart`) ;
-         * [preferThumb] (épisodes : capture de l'épisode) place la vignette en tête.
+         * `art.poster`, sinon `thumbnail`/`art.thumb`, sinon `fanart` ; [preferThumb] (capture d'épisode) place la vignette en tête.
          */
         fun imageKey(o: JsonObject, preferThumb: Boolean = false): String? {
             val art = o["art"] as? JsonObject
@@ -614,7 +584,7 @@ internal class KodiLibrary(private val client: KodiClient) {
             return if (preferThumb) thumb ?: poster ?: fanart else poster ?: thumb ?: fanart
         }
 
-        /** Élément de playlist (`Playlist.GetItems`, propriétés [QUEUE_PROPERTIES]) ; [index] : position. */
+        /** `Playlist.GetItems` avec [QUEUE_PROPERTIES]. */
         fun queueEntry(o: JsonObject, index: Int): MediaEntry {
             val type = o["type"].primitive()?.contentOrNull
             val idKey = ITEM_TYPE_KEYS[type]

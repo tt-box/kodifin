@@ -23,7 +23,10 @@ android {
     }
 
     // Comme :app (qui l'analyse via checkDependencies) : sources de test non analysées.
-    lint { ignoreTestSources = true }
+    lint {
+        ignoreTestSources = true
+        error += setOf("UnusedResources", "UnusedIds")
+    }
 }
 
 kotlin {

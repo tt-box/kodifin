@@ -15,16 +15,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Connexion ADB chiffrée vers le port `_adb-tls-connect._tcp` d'un appareil appairé
- * (protocole AOSP : `protocol.txt`, `adb.cpp`) :
- *
- * 1. le client envoie CNXN en clair ;
- * 2. l'appareil répond STLS (`0x534C5453`, version `0x01000000`) ; le client renvoie STLS ;
- * 3. poignée de main TLS 1.3, le client présentant le certificat de sa clé ADB ;
- * 4. l'appareil envoie CNXN dans le tunnel ; la suite est l'ADB habituel, confié à dadb.
- *
- * dadb 2.0.0 ne gère ni STLS ni TLS ; ses lecteur/écrivain de messages et sa connexion
- * (internes en Kotlin) sont atteints par [DadbBridge] pour lui remettre un flux déjà chiffré.
+ * Port `_adb-tls-connect._tcp` d'un appareil appairé (AOSP `protocol.txt`, `adb.cpp`) : CNXN en clair, STLS
+ * (`0x534C5453`, version `0x01000000`) dans les deux sens, TLS 1.3, puis ADB habituel confié à dadb.
+ * dadb 2.0.0 ne gère pas STLS : [DadbBridge] atteint ses internes pour lui remettre un flux chiffré.
  */
 internal object AdbTlsConnection {
     const val CMD_CNXN = 0x4E584E43
@@ -58,7 +51,7 @@ internal object AdbTlsConnection {
         }
     }
 
-    /** Phase en clair : CNXN puis STLS ; échoue si l'appareil ne demande pas TLS. */
+    /** Échoue si l'appareil ne demande pas TLS. */
     internal fun startTls(input: InputStream, output: OutputStream) {
         writeMessage(output, CMD_CNXN, DadbBridge.connectVersion(), DadbBridge.connectMaxData(), DadbBridge.connectPayload())
         val reply = readHeader(DataInputStream(input))
@@ -73,7 +66,7 @@ internal object AdbTlsConnection {
 
     internal data class Header(val command: Int, val arg0: Int, val arg1: Int, val length: Int)
 
-    /** Lit un en-tête (et ignore sa charge utile) ; STLS n'en a pas. */
+    /** Ignore la charge utile ; STLS n'en a pas. */
     internal fun readHeader(input: DataInputStream): Header {
         val buffer = ByteArray(24).also(input::readFully)
         val b = ByteBuffer.wrap(buffer).order(ByteOrder.LITTLE_ENDIAN)
@@ -95,7 +88,7 @@ internal object AdbTlsConnection {
         output.flush()
     }
 
-    /** Fonctionnalités annoncées : `device::cle=valeur;features=a,b,c`. */
+    /** `device::cle=valeur;features=a,b,c`. */
     @JvmStatic
     fun parseFeatures(banner: String): Set<String> =
         banner.substringAfter("::", "").trimEnd('\u0000').split(';')
@@ -118,14 +111,8 @@ internal object AdbTlsConnection {
 }
 
 /**
- * Connexion ADB classique (port 5555, sans TLS) ouverte par nos soins plutôt que par
- * `Dadb.create`, qui applique un seul délai de lecture à toute la vie de la connexion :
- * - pendant la poignée de main (CNXN/AUTH), le délai [handshakeTimeoutMs] laisse le temps
- *   d'accepter la clé sur le téléviseur à la première connexion ;
- * - une fois connecté, le délai [readTimeoutMs], court, borne chaque commande : une connexion
- *   morte (téléviseur en veille) est détectée vite au lieu de bloquer le verrou 30 s par commande.
- *
- * [onSocket] reçoit le socket avant sa connexion, pour qu'une ouverture abandonnée puisse le fermer.
+ * Port 5555, ouverte par nos soins car `Dadb.create` applique un seul délai de lecture : [handshakeTimeoutMs]
+ * laisse le temps d'accepter la clé, puis [readTimeoutMs], court, détecte vite une connexion morte (veille).
  */
 internal object AdbClassicConnection {
     fun open(
@@ -144,7 +131,6 @@ internal object AdbClassicConnection {
             socket.soTimeout = handshakeTimeoutMs
             socket.connect(InetSocketAddress(host, port), connectTimeoutMs)
             val connection = DadbBridge.connect(socket, keyPair)
-            // Le délai de lecture du socket s'applique à chaque lecture suivante.
             socket.soTimeout = readTimeoutMs
             return BridgedDadb(connection, "ClassicDadb")
         } catch (e: Exception) {
@@ -154,7 +140,7 @@ internal object AdbClassicConnection {
     }
 }
 
-/** Façade dadb sur une connexion déjà établie (les commandes de haut niveau sont celles de l'interface). */
+/** Les commandes de haut niveau sont celles de l'interface. */
 private class BridgedDadb(private val connection: DadbBridge.Connection, private val label: String) : Dadb {
     override fun open(destination: String): AdbStream = connection.open(destination)
     override fun supportsFeature(feature: String): Boolean = connection.supportsFeature(feature)

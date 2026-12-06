@@ -16,13 +16,12 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Fichier publié : nom (avec extension, utile aux lecteurs), type, taille et ouverture à un décalage. */
+/** [name] : avec extension, utile aux lecteurs. */
 class LocalMedia(
     val name: String,
     val mimeType: String,
-    /** Taille en octets ; négative si inconnue (pas de reprise ni de saut possible). */
+    /** Négative si inconnue (pas de reprise ni de saut possible). */
     val length: Long,
-    /** Flux positionné à [offset] octets du début. */
     val open: (offset: Long) -> InputStream,
 )
 
@@ -41,6 +40,7 @@ class LocalMediaServer(
     private val maxConnections: Int = 8,
     private val socketTimeoutMs: Int = 30_000,
     private val headerTimeoutMs: Int = 15_000,
+    private val nanoTime: () -> Long = System::nanoTime,
 ) {
     private val random = SecureRandom()
     private val media = ConcurrentHashMap<String, LocalMedia>()
@@ -52,10 +52,9 @@ class LocalMediaServer(
 
     val isRunning: Boolean get() = socket?.isClosed == false
 
-    /** Nombre de fichiers publiés. */
     val publishedCount: Int get() = media.size
 
-    /** Démarre (si besoin) sur [bindAddress], port libre choisi par le système. */
+    /** Port libre choisi par le système. */
     @Synchronized
     fun start(bindAddress: InetAddress) {
         if (isRunning && host == bindAddress.hostAddress) return
@@ -78,7 +77,6 @@ class LocalMediaServer(
         executor.execute { acceptLoop(server, executor) }
     }
 
-    /** Arrête le serveur et oublie tous les fichiers publiés. */
     @Synchronized
     fun stop() {
         media.clear()
@@ -90,9 +88,8 @@ class LocalMediaServer(
     }
 
     /**
-     * Publie [item] et renvoie son adresse ; le serveur doit être démarré. Synchronisé avec
-     * [start]/[stop] : le socket et l'hôte lus ici restent cohérents, et une publication
-     * concurrente d'un arrêt n'est pas conservée après lui.
+     * Le serveur doit être démarré. Synchronisé avec [start]/[stop] : une publication concurrente
+     * d'un arrêt n'est pas conservée après lui.
      */
     @Synchronized
     fun publish(item: LocalMedia): String {
@@ -104,7 +101,6 @@ class LocalMediaServer(
         return "http://$address:${server.localPort}/m/$token/${encodeName(item.name)}"
     }
 
-    /** Retire un fichier publié (adresse renvoyée par [publish]). */
     fun unpublish(url: String) {
         tokenOf(url)?.let(media::remove)
     }
@@ -152,7 +148,7 @@ class LocalMediaServer(
 
     private fun handle(client: Socket) {
         client.soTimeout = socketTimeoutMs
-        val deadline = HeaderDeadline(client, client.getInputStream(), socketTimeoutMs, headerTimeoutMs.toLong())
+        val deadline = HeaderDeadline(client, client.getInputStream(), socketTimeoutMs, headerTimeoutMs.toLong(), nanoTime)
         val input = BufferedInputStream(deadline)
         val out = client.getOutputStream()
         val requestLine = readLine(input) ?: return
@@ -169,7 +165,7 @@ class LocalMediaServer(
         val (method, path) = parts
         if (method != "GET" && method != "HEAD") return respond(out, 405, "Method Not Allowed", "Allow: GET, HEAD")
         val item = tokenOf(path)?.let(media::get) ?: return respond(out, 404, "Not Found")
-        // En-têtes reçus : seul le délai par opération s'applique désormais à l'envoi.
+        // En-têtes reçus : pour l'envoi, seul le délai par opération s'applique.
         deadline.finish()
         send(out, item, method == "HEAD", headers["range"])
     }
@@ -201,7 +197,7 @@ class LocalMediaServer(
         }
         val head = buildString {
             append(if (range != null) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
-            append("Content-Type: ${item.mimeType}\r\n")
+            append("Content-Type: ${safeMimeType(item.mimeType)}\r\n")
             if (count >= 0) append("Content-Length: $count\r\n")
             if (range != null) append("Content-Range: bytes ${range.first}-${range.last}/$length\r\n")
             if (length >= 0) append("Accept-Ranges: bytes\r\n")
@@ -245,13 +241,14 @@ class LocalMediaServer(
         private val source: InputStream,
         private val idleMs: Int,
         budgetMs: Long,
+        private val nanoTime: () -> Long,
     ) : InputStream() {
-        private val deadline = System.nanoTime() + budgetMs * 1_000_000
+        private val deadline = nanoTime() + budgetMs * 1_000_000
         private var active = true
 
         private fun arm() {
             if (!active) return
-            val remaining = (deadline - System.nanoTime()) / 1_000_000
+            val remaining = (deadline - nanoTime()) / 1_000_000
             if (remaining <= 0) throw SocketTimeoutException("Requête reçue trop lentement")
             socket.soTimeout = minOf(remaining, idleMs.toLong()).toInt().coerceAtLeast(1)
         }
@@ -275,24 +272,28 @@ class LocalMediaServer(
     companion object {
         private const val MAX_LINE = 8 * 1024
         private const val MAX_HEADERS = 64
+        private val MIME_TYPE = Regex("^[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+$")
+
+        /**
+         * Type MIME fourni par le système de fichiers (fournisseur de contenu tiers) : seul un
+         * `type/sous-type` simple est recopié, pour qu'un CR/LF ne puisse pas injecter d'en-tête.
+         */
+        internal fun safeMimeType(raw: String): String = raw.takeIf(MIME_TYPE::matches) ?: "application/octet-stream"
+
         private val TOKEN = Regex("^/m/([0-9a-f]{32})(/[^?#]*)?(\\?.*)?$")
 
-        /** Jeton d'un chemin ou d'une adresse `…/m/<jeton>/<nom>`, `null` sinon. */
         internal fun tokenOf(pathOrUrl: String): String? {
             val path = pathOrUrl.substringAfter("://", "").let { if (it.isEmpty()) pathOrUrl else "/" + it.substringAfter('/', "") }
             return TOKEN.find(path)?.groupValues?.get(1)
         }
 
-        /** Nom de fichier sûr dans une URL (extension conservée pour que le lecteur devine le format). */
+        /** Extension conservée pour que le lecteur devine le format. */
         internal fun encodeName(name: String): String {
             val clean = name.replace(Regex("[\\\\/\\p{Cntrl}]"), "_").ifBlank { "media" }.take(120)
             return URLEncoder.encode(clean, "UTF-8").replace("+", "%20")
         }
 
-        /**
-         * Plage `bytes=a-b`, `bytes=a-` ou `bytes=-n` (une seule) ; `null` si invalide ou hors du
-         * fichier de [length] octets.
-         */
+        /** Une seule plage `bytes=a-b`, `bytes=a-` ou `bytes=-n` ; `null` si invalide ou hors du fichier. */
         internal fun parseRange(header: String, length: Long): LongRange? {
             val spec = header.trim().removePrefix("bytes=").takeIf { header.trim().startsWith("bytes=") } ?: return null
             if (',' in spec || length <= 0) return null
@@ -309,7 +310,7 @@ class LocalMediaServer(
             }
         }
 
-        /** Ligne terminée par CRLF (ou LF), bornée ; `null` en fin de flux. */
+        /** CRLF ou LF, bornée ; `null` en fin de flux. */
         private fun readLine(input: InputStream): String? {
             val sb = StringBuilder()
             while (true) {

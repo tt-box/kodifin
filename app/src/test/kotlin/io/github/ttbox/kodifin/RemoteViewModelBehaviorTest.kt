@@ -284,7 +284,7 @@ class RemoteViewModelBehaviorTest {
         assertEquals(1, old.disconnects)
         assertEquals(1, current.subscriptions)
         assertTrue(vm.state.value.connected)
-        // Plus aucune réabonnement de l'ancien contrôleur, même bien plus tard.
+        // Plus aucun réabonnement de l'ancien contrôleur, même bien plus tard.
         advanceTimeBy(10_000)
         runCurrent()
         assertEquals(1, old.subscriptions)
