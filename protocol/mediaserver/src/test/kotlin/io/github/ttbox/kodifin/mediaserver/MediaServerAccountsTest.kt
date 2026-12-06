@@ -7,6 +7,7 @@ import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.model.Setup
+import io.github.ttbox.kodifin.testing.awaitRequest
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -59,7 +60,7 @@ class MediaServerAccountsTest {
 
         assertEquals(listOf("Alice", "Enfants", "Bob"), users.map { it.name })
         assertEquals(listOf(true, false, true), users.map { it.requiresPassword })
-        val request = server.next()
+        val request = server.awaitRequest()
         assertEquals("GET", request.method)
         assertEquals("/Users/Public", request.url.encodedPath)
         val auth = request.headers["Authorization"]!!
@@ -72,7 +73,7 @@ class MediaServerAccountsTest {
         server.enqueue(json("""[{"Id":"e1","Name":"Salon","HasPassword":false}]"""))
         val users = client(MediaServerFlavor.EMBY).publicUsers()
         assertEquals(listOf(PublicUserDto("e1", "Salon")), users)
-        val request = server.next()
+        val request = server.awaitRequest()
         assertTrue(request.headers["X-Emby-Authorization"]!!.contains("DeviceId=\"dev-1\""))
         assertNull(request.headers["X-Emby-Token"])
     }
@@ -87,22 +88,22 @@ class MediaServerAccountsTest {
         assertEquals("/jellyfin", client.locateBasePath())
         assertEquals(listOf("Alice"), client.publicUsers().map { it.name })
 
-        assertEquals("/System/Info/Public", server.next().url.encodedPath)
-        assertEquals("/jellyfin/System/Info/Public", server.next().url.encodedPath)
-        assertEquals("/jellyfin/Users/Public", server.next().url.encodedPath)
+        assertEquals("/System/Info/Public", server.awaitRequest().url.encodedPath)
+        assertEquals("/jellyfin/System/Info/Public", server.awaitRequest().url.encodedPath)
+        assertEquals("/jellyfin/Users/Public", server.awaitRequest().url.encodedPath)
     }
 
     @Test
     fun `locate base path keeps a working url and reports an unreachable api`() = runTest {
         server.enqueue(json("""{"Id":"srv"}"""))
         assertEquals("", client().locateBasePath())
-        assertEquals("/System/Info/Public", server.next().url.encodedPath)
+        assertEquals("/System/Info/Public", server.awaitRequest().url.encodedPath)
 
         repeat(3) { server.enqueue(MockResponse.Builder().code(404).build()) }
         assertNull(client().locateBasePath())
         assertEquals(
             listOf("/System/Info/Public", "/jellyfin/System/Info/Public", "/emby/System/Info/Public"),
-            List(3) { server.next().url.encodedPath },
+            List(3) { server.awaitRequest().url.encodedPath },
         )
     }
 
@@ -111,7 +112,7 @@ class MediaServerAccountsTest {
         server.enqueue(MockResponse.Builder().code(401).build())
         val e = runCatching { client().locateBasePath() }.exceptionOrNull()
         assertTrue("$e", e is HttpStatusException && e.code == 401)
-        assertEquals("/System/Info/Public", server.next().url.encodedPath)
+        assertEquals("/System/Info/Public", server.awaitRequest().url.encodedPath)
         assertNoMoreRequests()
     }
 
@@ -151,17 +152,17 @@ class MediaServerAccountsTest {
         assertEquals("le client garde le jeton obtenu", "tok-qc", client.accessToken)
         assertEquals(listOf(3_000L, 3_000L), sleeps)
 
-        assertEquals("/QuickConnect/Enabled", server.next().url.encodedPath)
-        val initiate = server.next()
+        assertEquals("/QuickConnect/Enabled", server.awaitRequest().url.encodedPath)
+        val initiate = server.awaitRequest()
         assertEquals("POST", initiate.method)
         assertEquals("/QuickConnect/Initiate", initiate.url.encodedPath)
         assertTrue(initiate.headers["Authorization"]!!.contains("DeviceId=\"dev-1\""))
         repeat(2) {
-            val poll = server.next()
+            val poll = server.awaitRequest()
             assertEquals("/QuickConnect/Connect", poll.url.encodedPath)
             assertEquals("s3cr3t", poll.url.queryParameter("secret"))
         }
-        val auth = server.next()
+        val auth = server.awaitRequest()
         assertEquals("POST", auth.method)
         assertEquals("/Users/AuthenticateWithQuickConnect", auth.url.encodedPath)
         assertEquals("""{"Secret":"s3cr3t"}""", auth.body!!.utf8())
@@ -176,9 +177,9 @@ class MediaServerAccountsTest {
 
         assertEquals("654321", quickConnect(client()).start().code)
 
-        server.next()
-        assertEquals("POST", server.next().method)
-        val retry = server.next()
+        server.awaitRequest()
+        assertEquals("POST", server.awaitRequest().method)
+        val retry = server.awaitRequest()
         assertEquals("GET", retry.method)
         assertEquals("/QuickConnect/Initiate", retry.url.encodedPath)
     }
@@ -188,7 +189,7 @@ class MediaServerAccountsTest {
         server.enqueue(json("false"))
         val e = expectFailure<QuickConnectUnavailableException> { quickConnect(client()).start() }
         assertEquals(RemoteError.SetupRequired(Setup.QUICK_CONNECT_DISABLED), e.reason)
-        assertEquals("/QuickConnect/Enabled", server.next().url.encodedPath)
+        assertEquals("/QuickConnect/Enabled", server.awaitRequest().url.encodedPath)
         assertNoMoreRequests()
     }
 
@@ -196,7 +197,7 @@ class MediaServerAccountsTest {
     fun `missing quick connect endpoint means unavailable`() = runTest {
         server.enqueue(MockResponse.Builder().code(404).build())
         expectFailure<QuickConnectUnavailableException> { quickConnect(client(MediaServerFlavor.EMBY)).start() }
-        server.next()
+        server.awaitRequest()
         assertNoMoreRequests()
     }
 
@@ -215,7 +216,7 @@ class MediaServerAccountsTest {
         val e = expectFailure<QuickConnectExpiredException> { qc.awaitApproval(QuickConnectDto("s", "1")) }
         assertEquals(RemoteError.CodeExpired, e.reason)
         assertEquals(listOf(3_000L, 3_000L, 3_000L), sleeps)
-        repeat(3) { assertEquals("/QuickConnect/Connect", server.next().url.encodedPath) }
+        repeat(3) { assertEquals("/QuickConnect/Connect", server.awaitRequest().url.encodedPath) }
         assertNoMoreRequests()
     }
 
@@ -224,7 +225,7 @@ class MediaServerAccountsTest {
         server.enqueue(MockResponse.Builder().code(404).build())
         expectFailure<QuickConnectExpiredException> { quickConnect(client()).awaitApproval(QuickConnectDto("s", "1")) }
         assertEquals(1, sleeps.size)
-        server.next()
+        server.awaitRequest()
         assertNoMoreRequests()
     }
 
@@ -258,13 +259,13 @@ class MediaServerAccountsTest {
         controller.connect()
         controller.send(RemoteKey.SELECT)
 
-        val auth = server.next()
+        val auth = server.awaitRequest()
         assertEquals("/Users/AuthenticateByName", auth.url.encodedPath)
         assertEquals("""{"Username":"Salon","Pw":""}""", auth.body!!.utf8())
         assertTrue(auth.headers["X-Emby-Authorization"]!!.startsWith("Emby Client=\"Kodifin\""))
         assertNull("aucun jeton avant authentification", auth.headers["X-Emby-Token"])
-        assertEquals("tok-e", server.next().headers["X-Emby-Token"])
-        assertEquals("/Sessions/tv/Command", server.next().url.encodedPath)
+        assertEquals("tok-e", server.awaitRequest().headers["X-Emby-Token"])
+        assertEquals("/Sessions/tv/Command", server.awaitRequest().url.encodedPath)
         assertEquals("tok-e", controller.persistableExtras()["token"])
     }
 
@@ -280,11 +281,11 @@ class MediaServerAccountsTest {
         controller.connect()
         controller.send(RemoteKey.PLAY_PAUSE)
 
-        val sessions = server.next()
+        val sessions = server.awaitRequest()
         assertEquals("/Sessions", sessions.url.encodedPath)
         assertEquals("u9", sessions.url.queryParameter("ControllableByUserId"))
         assertTrue(sessions.headers["Authorization"]!!.contains("Token=\"tok-qc\""))
-        assertEquals("/Sessions/tv/Playing/PlayPause", server.next().url.encodedPath)
+        assertEquals("/Sessions/tv/Playing/PlayPause", server.awaitRequest().url.encodedPath)
         assertNoMoreRequests()
     }
 }

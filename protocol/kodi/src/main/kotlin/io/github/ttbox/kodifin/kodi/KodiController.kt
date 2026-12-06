@@ -698,8 +698,10 @@ class KodiController(
         )
 
         /**
-         * Noms de la table clavier (`KB`) de Kodi, dont les actions par défaut (keyboard.xml) équivalent aux appels
-         * JSON-RPC. HOME reste en JSON-RPC (pas de touche clavier dédiée).
+         * Noms de la table clavier (`KB`) de Kodi. Seules les touches dont l'action par défaut (keyboard.xml) reste
+         * celle de l'appel JSON-RPC y figurent : en lecture plein écran, `period`/`comma` font StepForward/StepBack,
+         * `c` ouvre la liste de lecture et `f`/`r` changent la vitesse. NEXT, PREVIOUS, REWIND, FAST_FORWARD, MENU
+         * et HOME (sans touche dédiée) passent donc toujours par JSON-RPC.
          */
         internal val EVENT_BUTTONS: Map<RemoteKey, String> = mapOf(
             RemoteKey.UP to "up",
@@ -708,14 +710,9 @@ class KodiController(
             RemoteKey.RIGHT to "right",
             RemoteKey.SELECT to "enter",
             RemoteKey.BACK to "backspace",
-            RemoteKey.MENU to "c",
             RemoteKey.INFO to "i",
             RemoteKey.PLAY_PAUSE to "space",
             RemoteKey.STOP to "x",
-            RemoteKey.NEXT to "period",
-            RemoteKey.PREVIOUS to "comma",
-            RemoteKey.REWIND to "r",
-            RemoteKey.FAST_FORWARD to "f",
         )
     }
 }

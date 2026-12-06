@@ -36,6 +36,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
@@ -86,6 +87,11 @@ class CapabilityContractTest {
 
     private fun check(kind: DeviceKind) = runBlocking {
         assertHonorsCapabilities(factory().create(device(kind)))
+    }
+
+    @Test
+    fun `every kind outside fire tv and chromecast is covered here`() {
+        assertEquals(DeviceKind.entries.toSet() - DeviceKind.FIRE_TV - DeviceKind.CHROMECAST, TESTED_KINDS)
     }
 
     @Test fun kodi() = check(DeviceKind.KODI)
@@ -189,6 +195,12 @@ class CapabilityContractTest {
     }
 
     private companion object {
+        /** À compléter avec un test simple et un test avec serveur pour chaque nouveau type. */
+        val TESTED_KINDS = setOf(
+            DeviceKind.KODI, DeviceKind.JELLYFIN, DeviceKind.EMBY, DeviceKind.PLEX,
+            DeviceKind.UPNP_RENDERER, DeviceKind.ROKU, DeviceKind.AIRPLAY,
+        )
+
         val RESTRICTED_COMMANDS = listOf(
             "SetVolume", "VolumeUp", "VolumeDown", "ToggleMute", "DisplayMessage",
             "SetAudioStreamIndex", "SetSubtitleStreamIndex", "SetRepeatMode", "SetShuffleQueue",

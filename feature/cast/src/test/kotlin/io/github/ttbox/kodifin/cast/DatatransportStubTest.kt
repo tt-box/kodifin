@@ -14,25 +14,42 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
 
 class DatatransportStubTest {
 
     @Test
-    fun `le parcours du SDK Cast fonctionne sans rien envoyer`() {
+    fun `le parcours du SDK Cast fonctionne sans rien encoder`() {
         TransportRuntime.initialize(null)
         val factory = TransportRuntime.getInstance().newFactory(CCTDestination.INSTANCE)
-        val transport = factory.getTransport("CAST_SENDER_SDK", String::class.java, Encoding.of("proto")) { it.toByteArray() }
+        // Un envoi réel passerait par l'encodeur : jamais appelé, aucune charge utile n'est produite.
+        val encoded = AtomicInteger()
+        val transport = factory.getTransport("CAST_SENDER_SDK", String::class.java, Encoding.of("proto")) {
+            encoded.incrementAndGet()
+            it.toByteArray()
+        }
         transport.send(Event.ofData(1, "donnee"))
         transport.send(Event.ofTelemetry(2, "telemetrie"))
+        assertEquals(0, encoded.get())
+        assertSame(TransportRuntime.getInstance(), TransportRuntime.getInstance())
     }
 
     @Test
     fun `les surcharges depreciees renvoient aussi un transport inerte`() {
         @Suppress("DEPRECATION")
         val factory = TransportRuntime.getInstance().newFactory("cct")
+        assertSame(TransportRuntime.getInstance().newFactory(CCTDestination.INSTANCE), factory)
+        val encoded = AtomicInteger()
         @Suppress("DEPRECATION")
-        val transport = factory.getTransport("x", String::class.java) { it.toByteArray() }
+        val transport = factory.getTransport("x", String::class.java) {
+            encoded.incrementAndGet()
+            it.toByteArray()
+        }
         transport.send(Event.ofUrgent("x"))
+        val results = mutableListOf<Exception?>()
+        transport.schedule(Event.ofUrgent("x")) { results += it }
+        assertEquals(listOf<Exception?>(null), results)
+        assertEquals(0, encoded.get())
     }
 
     @Test

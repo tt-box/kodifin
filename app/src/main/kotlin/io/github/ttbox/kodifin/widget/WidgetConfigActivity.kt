@@ -29,6 +29,8 @@ import io.github.ttbox.kodifin.container
 import io.github.ttbox.kodifin.data.ThemeMode
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.ui.theme.KodifinTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -46,11 +48,13 @@ class WidgetConfigActivity : ComponentActivity() {
             finish()
             return
         }
+        val themeFlow: Flow<ThemeMode?> = container.settings.theme
         setContent {
-            val themeMode by container.settings.theme.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+            // Comme MainActivity : rien n'est dessiné avant la lecture du thème, qui sinon basculerait visiblement.
+            val themeMode = themeFlow.collectAsStateWithLifecycle(initialValue = null).value
             // null tant que le fichier des appareils n'est pas lu : « Aucun appareil » serait faux.
             val devices by container.devices.saved.collectAsStateWithLifecycle<List<Device>?>(initialValue = null)
-            KodifinTheme(themeMode = themeMode) {
+            if (themeMode != null) KodifinTheme(themeMode = themeMode) {
                 Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.widget_config_title)) }) }) { padding ->
                     val list = devices
                     LazyColumn(Modifier.fillMaxSize().padding(padding)) {
@@ -88,8 +92,14 @@ class WidgetConfigActivity : ComponentActivity() {
         val container = container
         val connects = KodifinWidgetReceiver.connects(this, widgetId)
         lifecycleScope.launch {
-            withTimeoutOrNull(BIND_TIMEOUT_MS) {
-                if (connects) container.widgets.bind(widgetId, device.id) else container.widgets.configure(widgetId, device.id, readState = false)
+            // Une écriture en échec ne doit pas tuer le processus : le widget s'affichera « Non configuré ».
+            try {
+                withTimeoutOrNull(BIND_TIMEOUT_MS) {
+                    if (connects) container.widgets.bind(widgetId, device.id) else container.widgets.configure(widgetId, device.id, readState = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
             }
             if (connects) {
                 sendBroadcast(WidgetRefreshReceiver.intent(this@WidgetConfigActivity, WidgetRefreshReceiver.ACTION_REFRESH, widgetId))

@@ -35,6 +35,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -156,6 +157,7 @@ fun LibraryPanel(
     onBack: () -> Unit,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
+    onRetryPage: () -> Unit,
     modifier: Modifier = Modifier,
     onSearch: (() -> Unit)? = null,
     /** Affiches disponibles : grille au lieu de la liste dès qu'un élément a une image. */
@@ -210,7 +212,24 @@ fun LibraryPanel(
                 }
             }
         } else {
-            if (level.endReached && level.entries.isEmpty()) EmptyText(stringResource(R.string.remote_folder_empty))
+            val pageError = level.error
+            if (pageError != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        pageError.asString(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onRetryPage, enabled = !library.loading) { Text(stringResource(R.string.remote_retry)) }
+                }
+            } else if (level.endReached && level.entries.isEmpty()) {
+                EmptyText(stringResource(R.string.remote_folder_empty))
+            }
+            val autoLoad = !level.endReached && pageError == null
             val grid = images && level.entries.any { it.imageKey != null }
             // Hors du `if (grid)` : un dossier qui s'ouvre (encore vide, donc en liste) ne doit pas
             // faire oublier la position de la grille du parent.
@@ -221,8 +240,8 @@ fun LibraryPanel(
                     last >= listState.layoutInfo.totalItemsCount - LOAD_MORE_THRESHOLD
                 }
             }
-            LaunchedEffect(nearEnd, level.entries.size, level.endReached) {
-                if (!grid && nearEnd && !level.endReached) onLoadMore()
+            LaunchedEffect(nearEnd, level.entries.size, autoLoad) {
+                if (!grid && nearEnd && autoLoad) onLoadMore()
             }
             if (grid) {
                 MediaGrid(
@@ -230,7 +249,7 @@ fun LibraryPanel(
                     onEntry = { if (it.browsable) onOpenEntry(it) else sheetEntry = it },
                     onEntryLongPress = { sheetEntry = it },
                     state = gridState,
-                    onLoadMore = onLoadMore.takeIf { !level.endReached },
+                    onLoadMore = onLoadMore.takeIf { autoLoad },
                     modifier = Modifier.weight(1f),
                 )
             } else {

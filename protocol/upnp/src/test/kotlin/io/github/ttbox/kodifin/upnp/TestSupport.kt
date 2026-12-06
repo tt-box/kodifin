@@ -1,12 +1,6 @@
 package io.github.ttbox.kodifin.upnp
 
-import mockwebserver3.MockWebServer
-import mockwebserver3.RecordedRequest
 import org.junit.Assert.assertTrue
-import java.util.concurrent.TimeUnit
-
-internal fun MockWebServer.next(): RecordedRequest =
-    takeRequest(1, TimeUnit.SECONDS) ?: throw AssertionError("requête attendue sous une seconde")
 
 internal suspend inline fun <reified T : Throwable> expectFailure(block: suspend () -> Unit): T {
     val error = try {

@@ -10,7 +10,6 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ttbox.kodifin.R
+import io.github.ttbox.kodifin.ui.components.InfoTag
 import io.github.ttbox.kodifin.voice.VoiceEngine
 
 @Composable
@@ -47,10 +47,9 @@ fun VoiceListeningBar(voice: VoiceState, onStop: () -> Unit, modifier: Modifier 
             )
             voice.engine?.let { engine ->
                 val cloud = engine == VoiceEngine.CLOUD
-                AssistChip(
-                    onClick = {},
-                    label = { Text(stringResource(if (cloud) R.string.voice_engine_cloud else R.string.voice_engine_on_device)) },
-                    leadingIcon = { Icon(if (cloud) Icons.Filled.Cloud else Icons.Filled.PhoneAndroid, contentDescription = null) },
+                InfoTag(
+                    stringResource(if (cloud) R.string.voice_engine_cloud else R.string.voice_engine_on_device),
+                    icon = if (cloud) Icons.Filled.Cloud else Icons.Filled.PhoneAndroid,
                 )
             }
             IconButton(onClick = onStop) {

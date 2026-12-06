@@ -54,6 +54,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -197,7 +198,8 @@ private fun androidDependencies(context: Context): AdbPairingDependencies {
             try {
                 shell.shell("echo ok")
             } finally {
-                shell.close()
+                // Annulé (écran quitté), close() suspendu ne s'exécuterait pas et la socket TLS fuirait.
+                withContext(NonCancellable) { shell.close() }
             }
         }
 

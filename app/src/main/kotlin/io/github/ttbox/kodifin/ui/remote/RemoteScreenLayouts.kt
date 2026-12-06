@@ -584,6 +584,7 @@ private fun LibraryContent(content: RemoteContent) {
         onBack = { content.vm.library.back() },
         onLoadMore = content.vm.library::loadMore,
         onRetry = content.vm.library::open,
+        onRetryPage = content.vm.library::retry,
         onSearch = if (content.features.search) content.vm.search::open else null,
         images = content.features.images,
         onPlay = content.vm::playEntry,

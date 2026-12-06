@@ -6,6 +6,7 @@ import io.github.ttbox.kodifin.model.HttpStatusException
 import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.RemoteKey
+import io.github.ttbox.kodifin.testing.awaitRequest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
@@ -46,7 +47,7 @@ class MediaServerRobustnessTest {
             "dev",
         )
         controller.send(RemoteKey.UP)
-        val request = server.next()
+        val request = server.awaitRequest()
         assertEquals("/Sessions/..%2FUsers%2Fx%3Fy=1/Command", request.url.encodedPath)
         assertNull(request.url.queryParameter("y"))
     }
@@ -63,13 +64,13 @@ class MediaServerRobustnessTest {
         )
         val e = expectFailure<RemoteException> { controller.send(RemoteKey.STOP) }
         assertEquals(RemoteError.NoControllableClient, e.reason)
-        assertEquals("/Sessions/old/Playing/Stop", server.next().url.encodedPath)
+        assertEquals("/Sessions/old/Playing/Stop", server.awaitRequest().url.encodedPath)
         assertEquals("Stop jamais envoyé à une autre session", 1, server.requestCount)
         assertNull("la session disparue ne doit pas être reconduite", controller.persistableExtras()["sessionId"])
         // Commande suivante : nouvelle sélection automatique.
         controller.send(RemoteKey.UP)
-        assertEquals("/Sessions", server.next().url.encodedPath)
-        assertEquals("/Sessions/tv2/Command", server.next().url.encodedPath)
+        assertEquals("/Sessions", server.awaitRequest().url.encodedPath)
+        assertEquals("/Sessions/tv2/Command", server.awaitRequest().url.encodedPath)
     }
 
     @Test
@@ -83,9 +84,9 @@ class MediaServerRobustnessTest {
             "dev",
         )
         controller.send(RemoteKey.STOP)
-        assertTrue(server.next().headers["Authorization"]!!.contains("Token=\"vieux\""))
-        assertEquals("/Users/AuthenticateByName", server.next().url.encodedPath)
-        assertTrue(server.next().headers["Authorization"]!!.contains("Token=\"neuf\""))
+        assertTrue(server.awaitRequest().headers["Authorization"]!!.contains("Token=\"vieux\""))
+        assertEquals("/Users/AuthenticateByName", server.awaitRequest().url.encodedPath)
+        assertTrue(server.awaitRequest().headers["Authorization"]!!.contains("Token=\"neuf\""))
         val persisted = controller.persistableExtras()
         assertEquals("neuf", persisted["token"])
         assertNull(persisted["password"])
@@ -122,7 +123,7 @@ class MediaServerRobustnessTest {
             assertFalse(t.message.orEmpty().contains("S3cret!"))
             t = t.cause
         }
-        assertFalse(server.next().url.toString().contains("S3cret"))
+        assertFalse(server.awaitRequest().url.toString().contains("S3cret"))
     }
 
     @Test
@@ -137,8 +138,8 @@ class MediaServerRobustnessTest {
         server.enqueue(status(204))
         val controller = MediaServerController.create(device(DeviceKind.JELLYFIN, mapOf("token" to "t")), OkHttpClient(), "dev")
         controller.send(RemoteKey.SELECT)
-        server.next()
-        assertEquals("/Sessions/film/Command", server.next().url.encodedPath)
+        server.awaitRequest()
+        assertEquals("/Sessions/film/Command", server.awaitRequest().url.encodedPath)
     }
 
     @Test
@@ -171,9 +172,9 @@ class MediaServerRobustnessTest {
         )
         assertNull(controller.playbackState().first().title)
         controller.send(RemoteKey.UP)
-        server.next()
-        server.next()
-        assertEquals("/Sessions/autre/Command", server.next().url.encodedPath)
+        server.awaitRequest()
+        server.awaitRequest()
+        assertEquals("/Sessions/autre/Command", server.awaitRequest().url.encodedPath)
     }
 
     @Test
@@ -185,7 +186,7 @@ class MediaServerRobustnessTest {
             "dev\"x",
         )
         controller.send(RemoteKey.UP)
-        val request = server.next()
+        val request = server.awaitRequest()
         val auth = request.headers["X-Emby-Authorization"]!!
         // Le jeton reste confiné dans sa propre valeur entre guillemets.
         assertTrue(auth.endsWith(", Token=\"abc Token=pirate\""))
@@ -202,7 +203,7 @@ class MediaServerRobustnessTest {
             "dev",
         )
         controller.seekTo(-5_000)
-        assertEquals("0", server.next().url.queryParameter("seekPositionTicks"))
+        assertEquals("0", server.awaitRequest().url.queryParameter("seekPositionTicks"))
     }
 
     @Test

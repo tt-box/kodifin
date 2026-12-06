@@ -1,5 +1,6 @@
 package io.github.ttbox.kodifin.mediaserver
 
+import io.github.ttbox.kodifin.model.ControlFeature
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.model.HttpStatusException
@@ -12,9 +13,11 @@ import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.model.RepeatMode
+import io.github.ttbox.kodifin.model.SupportsSpeed
 import io.github.ttbox.kodifin.model.UiCommand
 import io.github.ttbox.kodifin.model.UnsupportedAction
 import io.github.ttbox.kodifin.model.UnsupportedActionException
+import io.github.ttbox.kodifin.testing.awaitRequest
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -97,7 +100,7 @@ class MediaServerControlsTest {
         assertEquals(true, d.shuffle)
         assertEquals(0, d.speed)
         assertEquals(1, d.chapterCount)
-        val sessions = server.next()
+        val sessions = server.awaitRequest()
         assertEquals("/Sessions", sessions.path())
         assertEquals("u1", sessions.url.queryParameter("ControllableByUserId"))
 
@@ -105,20 +108,20 @@ class MediaServerControlsTest {
         json("[" + session(nowPlaying = """{"Id":"i1",$streams,"Chapters":[{"StartPositionTicks":0}]}""", playState = """{"SubtitleStreamIndex":-1}""") + "]")
         noContent()
         c.nextSubtitle()
-        server.next()
-        val cmd = server.next()
+        server.awaitRequest()
+        val cmd = server.awaitRequest()
         assertEquals("/Sessions/s1/Command", cmd.path())
         assertEquals("""{"Name":"SetSubtitleStreamIndex","Arguments":{"Index":"3"}}""", cmd.text())
 
         // Dernier sous-titre → désactivés (-1) ; audio : dernière piste → première.
         noContent()
         c.setSubtitle(null)
-        assertEquals("""{"Name":"SetSubtitleStreamIndex","Arguments":{"Index":"-1"}}""", server.next().text())
+        assertEquals("""{"Name":"SetSubtitleStreamIndex","Arguments":{"Index":"-1"}}""", server.awaitRequest().text())
         json("[" + session(nowPlaying = """{"Id":"i1",$streams,"Chapters":[{"StartPositionTicks":0}]}""", playState = """{"AudioStreamIndex":2}""") + "]")
         noContent()
         c.nextAudioTrack()
-        server.next()
-        assertEquals("""{"Name":"SetAudioStreamIndex","Arguments":{"Index":"1"}}""", server.next().text())
+        server.awaitRequest()
+        assertEquals("""{"Name":"SetAudioStreamIndex","Arguments":{"Index":"1"}}""", server.awaitRequest().text())
     }
 
     @Test
@@ -135,8 +138,8 @@ class MediaServerControlsTest {
         assertEquals(listOf(MediaTrack(1, "Bonne")), d.audioTracks)
         assertEquals(5, d.currentSubtitle)
         assertEquals(2, d.chapterCount)
-        server.next()
-        val item = server.next()
+        server.awaitRequest()
+        val item = server.awaitRequest()
         assertEquals("/Items/i1", item.path())
         assertEquals("u1", item.url.queryParameter("userId"))
     }
@@ -148,8 +151,8 @@ class MediaServerControlsTest {
         json("""{"Id":"i1","MediaSources":[{"MediaStreams":[{"Type":"Audio","Index":1}]}]}""")
         // Ni nom ni langue : libellé vide, l'interface numérote la piste dans sa langue.
         assertEquals(listOf(MediaTrack(1, "")), c.mediaDetails().audioTracks)
-        server.next()
-        val item = server.next()
+        server.awaitRequest()
+        val item = server.awaitRequest()
         assertEquals("/Users/u1/Items/i1", item.path())
         assertEquals("tok", item.headers["X-Emby-Token"])
         assertEquals(
@@ -163,8 +166,8 @@ class MediaServerControlsTest {
     fun `jellyfin keeps the MediaBrowser authorization header`() = runTest {
         val c = controller()
         noContent()
-        c.faster()
-        val r = server.next()
+        c.send(RemoteKey.FAST_FORWARD)
+        val r = server.awaitRequest()
         assertEquals("/Sessions/s1/Playing/FastForward", r.path())
         assertEquals(
             "MediaBrowser Client=\"Kodifin\", Device=\"Android\", DeviceId=\"dev-1\", Version=\"1.0\", Token=\"tok\"",
@@ -172,8 +175,17 @@ class MediaServerControlsTest {
         )
         assertNull(r.headers["X-Emby-Token"])
         noContent()
-        c.slower()
-        assertEquals("/Sessions/s1/Playing/Rewind", server.next().path())
+        c.send(RemoteKey.REWIND)
+        assertEquals("/Sessions/s1/Playing/Rewind", server.awaitRequest().path())
+    }
+
+    @Test
+    fun `fast forward and rewind are jumps so no speed control is advertised`() {
+        val c = controller()
+        assertFalse((c as Any) is SupportsSpeed)
+        assertFalse(c.isAvailable(ControlFeature.SPEED))
+        assertTrue(RemoteKey.FAST_FORWARD in c.supportedKeys)
+        assertTrue(RemoteKey.REWIND in c.supportedKeys)
     }
 
     @Test
@@ -182,22 +194,22 @@ class MediaServerControlsTest {
         json("[" + session(nowPlaying = """{"Id":"i1","RunTimeTicks":1200000000}""", playState = """{"PositionTicks":1000000000}""") + "]")
         noContent()
         c.seekBy(30_000)
-        server.next()
-        val seek = server.next()
+        server.awaitRequest()
+        val seek = server.awaitRequest()
         assertEquals("/Sessions/s1/Playing/Seek", seek.path())
         assertEquals("1200000000", seek.url.queryParameter("seekPositionTicks"))
 
         json("[" + session(nowPlaying = """{"Id":"i1","RunTimeTicks":1200000000}""", playState = """{"PositionTicks":100000000}""") + "]")
         noContent()
         c.seekBy(-15_000)
-        server.next()
-        assertEquals("0", server.next().url.queryParameter("seekPositionTicks"))
+        server.awaitRequest()
+        assertEquals("0", server.awaitRequest().url.queryParameter("seekPositionTicks"))
 
         json("[" + session(nowPlaying = """{"Id":"i1","RunTimeTicks":1200000000}""", playState = """{"PositionTicks":100000000}""") + "]")
         noContent()
         c.seekBy(5_000)
-        server.next()
-        assertEquals("150000000", server.next().url.queryParameter("seekPositionTicks"))
+        server.awaitRequest()
+        assertEquals("150000000", server.awaitRequest().url.queryParameter("seekPositionTicks"))
     }
 
     @Test
@@ -205,16 +217,16 @@ class MediaServerControlsTest {
         val c = controller()
         noContent()
         c.setRepeat(RepeatMode.ONE)
-        assertEquals("""{"Name":"SetRepeatMode","Arguments":{"RepeatMode":"RepeatOne"}}""", server.next().text())
+        assertEquals("""{"Name":"SetRepeatMode","Arguments":{"RepeatMode":"RepeatOne"}}""", server.awaitRequest().text())
         noContent()
         c.setRepeat(RepeatMode.OFF)
-        assertEquals("""{"Name":"SetRepeatMode","Arguments":{"RepeatMode":"RepeatNone"}}""", server.next().text())
+        assertEquals("""{"Name":"SetRepeatMode","Arguments":{"RepeatMode":"RepeatNone"}}""", server.awaitRequest().text())
         noContent()
         c.setShuffle(true)
-        assertEquals("""{"Name":"SetShuffleQueue","Arguments":{"ShuffleMode":"Shuffle"}}""", server.next().text())
+        assertEquals("""{"Name":"SetShuffleQueue","Arguments":{"ShuffleMode":"Shuffle"}}""", server.awaitRequest().text())
         noContent()
         c.setShuffle(false)
-        assertEquals("""{"Name":"SetShuffleQueue","Arguments":{"ShuffleMode":"Sorted"}}""", server.next().text())
+        assertEquals("""{"Name":"SetShuffleQueue","Arguments":{"ShuffleMode":"Sorted"}}""", server.awaitRequest().text())
     }
 
     @Test
@@ -230,7 +242,7 @@ class MediaServerControlsTest {
             ) + "]",
         )
         c.targets()
-        server.next()
+        server.awaitRequest()
         assertTrue(RemoteKey.UP in c.supportedKeys)
         assertFalse("MoveLeft non déclaré", RemoteKey.LEFT in c.supportedKeys)
         assertFalse(RemoteKey.VOLUME_UP in c.supportedKeys)
@@ -239,7 +251,7 @@ class MediaServerControlsTest {
 
         noContent()
         c.uiCommand(UiCommand.CODEC_INFO)
-        assertEquals("""{"Name":"ToggleStats","Arguments":{}}""", server.next().text())
+        assertEquals("""{"Name":"ToggleStats","Arguments":{}}""", server.awaitRequest().text())
         expectFailure<UnsupportedActionException> { c.uiCommand(UiCommand.GUIDE) }
         expectFailure<UnsupportedActionException> { c.send(RemoteKey.LEFT) }
         expectFailure<UnsupportedActionException> { c.setRepeat(RepeatMode.ALL) }
@@ -259,11 +271,11 @@ class MediaServerControlsTest {
         val c = controller(DeviceKind.EMBY)
         json("[" + session(extra = """"SupportedCommands":["MoveUp","MoveDown"]""") + "]")
         c.targets()
-        server.next()
+        server.awaitRequest()
         assertTrue(RemoteKey.INFO in c.supportedKeys)
         noContent()
         c.send(RemoteKey.INFO)
-        assertEquals("""{"Name":"MoveUp","Arguments":{}}""", server.next().text())
+        assertEquals("""{"Name":"MoveUp","Arguments":{}}""", server.awaitRequest().text())
     }
 
     @Test
@@ -287,7 +299,7 @@ class MediaServerControlsTest {
         for ((command, name) in expected) {
             noContent()
             c.uiCommand(command)
-            assertEquals("""{"Name":"$name","Arguments":{}}""", server.next().text())
+            assertEquals("""{"Name":"$name","Arguments":{}}""", server.awaitRequest().text())
         }
     }
 
@@ -296,7 +308,7 @@ class MediaServerControlsTest {
         val c = controller()
         noContent()
         c.showMessage("Titre", "Bonjour \"vous\"")
-        val r = server.next()
+        val r = server.awaitRequest()
         assertEquals("POST", r.method)
         assertEquals("/Sessions/s1/Message", r.path())
         assertEquals("""{"Header":"Titre","Text":"Bonjour \"vous\"","TimeoutMs":5000}""", r.text())
@@ -307,7 +319,7 @@ class MediaServerControlsTest {
         val c = controller()
         noContent()
         c.scanLibrary()
-        val r = server.next()
+        val r = server.awaitRequest()
         assertEquals("POST", r.method)
         assertEquals("/Library/Refresh", r.path())
 
@@ -324,7 +336,7 @@ class MediaServerControlsTest {
         val c = controller()
         json("""{"Items":[{"Id":"v1","Name":"Films","CollectionType":"movies"},{"Id":"v2","Name":"Séries"}],"TotalRecordCount":2}""")
         assertEquals(listOf(MediaSection("v1", "Films"), MediaSection("v2", "Séries")), c.sections())
-        val views = server.next()
+        val views = server.awaitRequest()
         assertEquals("/UserViews", views.path())
         assertEquals("u1", views.url.queryParameter("userId"))
 
@@ -346,7 +358,7 @@ class MediaServerControlsTest {
             ),
             entries,
         )
-        val browse = server.next()
+        val browse = server.awaitRequest()
         assertEquals("/Items", browse.path())
         assertEquals("u1", browse.url.queryParameter("userId"))
         assertEquals("v1", browse.url.queryParameter("ParentId"))
@@ -356,7 +368,7 @@ class MediaServerControlsTest {
 
         noContent()
         c.play("m1")
-        val play = server.next()
+        val play = server.awaitRequest()
         assertEquals("POST", play.method)
         assertEquals("/Sessions/s1/Playing", play.path())
         assertEquals("PlayNow", play.url.queryParameter("playCommand"))
@@ -364,10 +376,39 @@ class MediaServerControlsTest {
 
         noContent()
         c.enqueue("m1", next = true)
-        assertEquals("PlayNext", server.next().url.queryParameter("playCommand"))
+        assertEquals("PlayNext", server.awaitRequest().url.queryParameter("playCommand"))
         noContent()
         c.enqueue("m1")
-        assertEquals("PlayLast", server.next().url.queryParameter("playCommand"))
+        assertEquals("PlayLast", server.awaitRequest().url.queryParameter("playCommand"))
+    }
+
+    @Test
+    fun `jellyfin before 10_9 falls back to user routes and remembers them`() = runTest {
+        val c = controller()
+        server.enqueue(MockResponse.Builder().code(404).build())
+        json("""{"Items":[{"Id":"v1","Name":"Films"}]}""")
+        assertEquals(listOf(MediaSection("v1", "Films")), c.sections())
+        assertEquals("/UserViews", server.awaitRequest().path())
+        assertEquals("/Users/u1/Views", server.awaitRequest().path())
+
+        json("""{"Id":"i1","Name":"Alien","Type":"Movie"}""")
+        assertTrue(c.itemInfo("i1") != null)
+        assertEquals("/Users/u1/Items/i1", server.awaitRequest().path())
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun `a missing item on a recent jellyfin keeps the recent routes`() = runTest {
+        val c = controller()
+        server.enqueue(MockResponse.Builder().code(404).build())
+        server.enqueue(MockResponse.Builder().code(404).build())
+        assertNull(c.itemInfo("absent"))
+        assertEquals("/Items/absent", server.awaitRequest().path())
+        assertEquals("/Users/u1/Items/absent", server.awaitRequest().path())
+
+        json("""{"Items":[]}""")
+        c.sections()
+        assertEquals("/UserViews", server.awaitRequest().path())
     }
 
     @Test
@@ -375,10 +416,10 @@ class MediaServerControlsTest {
         val c = controller(DeviceKind.EMBY)
         json("""{"Items":[{"Id":"v1","Name":"Films"}]}""")
         c.sections()
-        assertEquals("/Users/u1/Views", server.next().path())
+        assertEquals("/Users/u1/Views", server.awaitRequest().path())
         json("""{"Items":[]}""")
         c.browse("v1")
-        val r = server.next()
+        val r = server.awaitRequest()
         assertEquals("/Users/u1/Items", r.path())
         assertNull(r.url.queryParameter("userId"))
         assertEquals("v1", r.url.queryParameter("ParentId"))
@@ -394,9 +435,9 @@ class MediaServerControlsTest {
         expectFailure<UnsupportedActionException> { c.play("a1") }
         noContent()
         c.play("m1")
-        server.next()
-        server.next()
-        assertEquals("m1", server.next().url.queryParameter("itemIds"))
+        server.awaitRequest()
+        server.awaitRequest()
+        assertEquals("m1", server.awaitRequest().url.queryParameter("itemIds"))
     }
 
     @Test
@@ -409,20 +450,20 @@ class MediaServerControlsTest {
         json(s)
         json("""{"Items":[{"Id":"c","Name":"Trois"},{"Id":"a","Name":"Un"},{"Id":"b","Name":"Deux"}]}""")
         assertEquals(listOf("Un", "Deux", "Trois"), c.queue().map { it.title })
-        server.next()
-        val items = server.next()
+        server.awaitRequest()
+        val items = server.awaitRequest()
         assertEquals("/Items", items.path())
         assertEquals("a,b,c", items.url.queryParameter("Ids"))
 
         json(s)
         assertEquals(1, c.queuePosition())
-        server.next()
+        server.awaitRequest()
 
         json(s)
         noContent()
         c.playQueueItem(2)
-        server.next()
-        val play = server.next()
+        server.awaitRequest()
+        val play = server.awaitRequest()
         assertEquals("/Sessions/s1/Playing", play.path())
         assertEquals("PlayNow", play.url.queryParameter("playCommand"))
         assertEquals("a,b,c", play.url.queryParameter("itemIds"))
@@ -439,12 +480,12 @@ class MediaServerControlsTest {
         // Lecteur arrêté sur « b » : plus de NowPlayingItem, file et position conservées.
         json("[" + session(extra = """$queue,"PlaylistItemId":"p2"""") + "]")
         c.targets()
-        server.next()
+        server.awaitRequest()
 
         for ((key, index) in listOf(RemoteKey.NEXT to "2", RemoteKey.PREVIOUS to "0", RemoteKey.PLAY_PAUSE to "1")) {
             noContent()
             c.send(key)
-            val play = server.next()
+            val play = server.awaitRequest()
             assertEquals("/Sessions/s1/Playing", play.path())
             assertEquals("PlayNow", play.url.queryParameter("playCommand"))
             assertEquals("a,b,c", play.url.queryParameter("itemIds"))
@@ -454,18 +495,18 @@ class MediaServerControlsTest {
         // Dernier élément : « suivant » reste une commande NextTrack ordinaire.
         json("[" + session(extra = """$queue,"PlaylistItemId":"p3"""") + "]")
         c.targets()
-        server.next()
+        server.awaitRequest()
         noContent()
         c.send(RemoteKey.NEXT)
-        assertEquals("/Sessions/s1/Playing/NextTrack", server.next().path())
+        assertEquals("/Sessions/s1/Playing/NextTrack", server.awaitRequest().path())
 
         // En lecture : commandes de lecture habituelles.
         json("[" + session(nowPlaying = """{"Id":"b"}""", extra = """$queue,"PlaylistItemId":"p2"""") + "]")
         c.targets()
-        server.next()
+        server.awaitRequest()
         noContent()
         c.send(RemoteKey.NEXT)
-        assertEquals("/Sessions/s1/Playing/NextTrack", server.next().path())
+        assertEquals("/Sessions/s1/Playing/NextTrack", server.awaitRequest().path())
     }
 
     @Test
@@ -475,21 +516,21 @@ class MediaServerControlsTest {
         json("[" + session(nowPlaying = """{"Id":"i1",$chapters}""", playState = """{"PositionTicks":700000000}""") + "]")
         noContent()
         c.nextChapter()
-        server.next()
-        assertEquals("1200000000", server.next().url.queryParameter("seekPositionTicks"))
+        server.awaitRequest()
+        assertEquals("1200000000", server.awaitRequest().url.queryParameter("seekPositionTicks"))
 
         // 1 s après le début du chapitre 2 : « précédent » remonte au chapitre 1.
         json("[" + session(nowPlaying = """{"Id":"i1",$chapters}""", playState = """{"PositionTicks":610000000}""") + "]")
         noContent()
         c.previousChapter()
-        server.next()
-        assertEquals("0", server.next().url.queryParameter("seekPositionTicks"))
+        server.awaitRequest()
+        assertEquals("0", server.awaitRequest().url.queryParameter("seekPositionTicks"))
 
         json("[" + session(nowPlaying = """{"Id":"i1",$chapters}""", playState = """{"PositionTicks":700000000}""") + "]")
         noContent()
         c.previousChapter()
-        server.next()
-        assertEquals("600000000", server.next().url.queryParameter("seekPositionTicks"))
+        server.awaitRequest()
+        assertEquals("600000000", server.awaitRequest().url.queryParameter("seekPositionTicks"))
     }
 
     @Test
@@ -509,23 +550,23 @@ class MediaServerControlsTest {
             ),
             c.targets(),
         )
-        server.next()
+        server.awaitRequest()
 
         json(sessions)
         c.connect()
-        server.next()
+        server.awaitRequest()
         assertEquals("web", c.currentTargetId)
         assertNull("sélection automatique non persistée", c.persistableExtras()["sessionId"])
 
         json(sessions)
         c.selectTarget("tv")
-        server.next()
+        server.awaitRequest()
         assertEquals("tv", c.currentTargetId)
         assertEquals("tv", c.persistableExtras()[MediaServerController.EXTRA_SESSION_ID])
 
         noContent()
         c.send(RemoteKey.SELECT)
-        assertEquals("/Sessions/tv/Command", server.next().path())
+        assertEquals("/Sessions/tv/Command", server.awaitRequest().path())
 
         json(sessions)
         expectFailure<RemoteException> { c.selectTarget("dlna") }

@@ -9,6 +9,7 @@ import io.github.ttbox.kodifin.model.UdpOptions
 import io.github.ttbox.kodifin.model.UdpSocket
 import io.github.ttbox.kodifin.model.UdpSocketFactory
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -93,6 +94,7 @@ private class FakeUdp : UdpSocketFactory, UdpSocket {
     var opened = 0
     var closed = 0
     var failing = false
+    var onReceive: () -> Unit = {}
 
     override fun open(options: UdpOptions): UdpSocket = also { opened++ }
 
@@ -101,7 +103,10 @@ private class FakeUdp : UdpSocketFactory, UdpSocket {
         sent += destination to data
     }
 
-    override fun receive(timeoutMs: Int): UdpDatagram? = null
+    override fun receive(timeoutMs: Int): UdpDatagram? {
+        onReceive()
+        return null
+    }
 
     override fun close() {
         closed++
@@ -157,6 +162,26 @@ class KodiEventServerTest {
     }
 
     @Test
+    fun `a start cancelled during the probe leaves no socket and the next send says helo again`() = runTest {
+        val es = server()
+        val starting = launch { es.start() }
+        fake.onReceive = {
+            fake.onReceive = {}
+            starting.cancel()
+        }
+        runCurrent()
+        assertTrue(starting.isCancelled)
+        assertEquals(1, fake.closed)
+        es.sendButton("up")
+        assertEquals(listOf(0x01, 0x01, 0x03), fake.types())
+        assertEquals(2, fake.opened)
+        advanceTimeBy(1_500)
+        assertEquals(listOf(0x01, 0x01, 0x03, 0x05), fake.types(), "un seul pinger, celui du socket conservé")
+        es.close()
+        runCurrent()
+    }
+
+    @Test
     fun `factory reads the fixed extras`() {
         val base = Device("k", "Kodi", DeviceKind.KODI, "10.0.0.2")
         assertNull(KodiEventServer.fromDevice(base, fake))
@@ -205,6 +230,19 @@ class KodiControllerEventServerTest {
         assertEquals(KodiController.EVENT_BUTTONS.values.toList(), buttons)
         c.disconnect()
         assertEquals(0x02, fake.types().last())
+    }
+
+    @Test
+    fun `keys mapped differently in fullscreen video stay on json-rpc`() = runTest {
+        val transport = RecordingTransport()
+        val c = controller(transport)
+        for (key in listOf(RemoteKey.NEXT, RemoteKey.PREVIOUS, RemoteKey.REWIND, RemoteKey.FAST_FORWARD, RemoteKey.MENU)) {
+            c.send(key)
+        }
+        assertTrue(fake.sent.isEmpty())
+        assertTrue(KodiMethod.INPUT_CONTEXT_MENU in transport.calls)
+        assertEquals(4, transport.calls.count { it == KodiMethod.PLAYER_GET_ACTIVE })
+        c.disconnect()
     }
 
     @Test

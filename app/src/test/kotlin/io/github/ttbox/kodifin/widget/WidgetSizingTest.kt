@@ -31,6 +31,23 @@ class WidgetSizingTest {
     }
 
     @Test
+    fun `raccourci - reveil a droite, en bas ou en pastille de coin selon la taille`() {
+        assertEquals(WakePlacement.NONE, WidgetSizing.shortcutWake(57.dp, 57.dp, canWake = false))
+        assertEquals(WakePlacement.SIDE, WidgetSizing.shortcutWake(120.dp, 57.dp, canWake = true))
+        assertEquals(WakePlacement.BOTTOM, WidgetSizing.shortcutWake(57.dp, 120.dp, canWake = true))
+        // 1 x 1 : une bande de 48 dp occuperait presque tout le widget.
+        assertEquals(WakePlacement.CORNER, WidgetSizing.shortcutWake(57.dp, 57.dp, canWake = true))
+    }
+
+    @Test
+    fun `raccourci - la pastille de coin laisse la zone d'ouverture majoritaire`() {
+        assertEquals(WidgetSizing.MIN_TOUCH, WidgetSizing.shortcutCornerWake(57.dp, 57.dp))
+        val pill = WidgetSizing.shortcutCornerWake(99.dp, 99.dp)
+        assertEquals(33.dp, pill)
+        assertTrue(pill * 2 < 99.dp)
+    }
+
+    @Test
     fun `pave - trois rangees tiennent sous l'en-tete`() {
         // Taille minimale (110 dp, ligne d'état) et seuil DpadWidget.LARGE (180 dp, nom et état).
         listOf(110.dp to WidgetSizing.STATUS_LINE, 180.dp to WidgetSizing.DPAD_HEADER).forEach { (side, header) ->

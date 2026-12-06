@@ -42,7 +42,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -69,6 +68,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.ttbox.kodifin.R
+import io.github.ttbox.kodifin.ui.components.SwitchRow
 import io.github.ttbox.kodifin.container
 import io.github.ttbox.kodifin.ui.text.asString
 import java.io.IOException
@@ -176,10 +176,12 @@ fun TransferScreen(deviceId: String? = null, onBack: () -> Unit) {
                     Text(stringResource(R.string.transfer_import), Modifier.padding(start = 8.dp))
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.transfer_replace_existing), Modifier.weight(1f))
-                Switch(checked = state.replaceExisting, onCheckedChange = vm::setReplaceExisting)
-            }
+            SwitchRow(
+                title = stringResource(R.string.transfer_replace_existing),
+                checked = state.replaceExisting,
+                onChange = vm::setReplaceExisting,
+                titleStyle = MaterialTheme.typography.bodyMedium,
+            )
             Text(
                 if (state.replaceExisting) {
                     stringResource(R.string.transfer_replace_existing_on)

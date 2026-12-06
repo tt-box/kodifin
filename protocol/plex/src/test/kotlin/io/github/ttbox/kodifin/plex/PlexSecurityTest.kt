@@ -4,6 +4,7 @@ import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.model.UdpDestination
+import io.github.ttbox.kodifin.testing.awaitRequest
 import kotlinx.coroutines.test.runTest
 import okhttp3.Dns
 import okhttp3.Interceptor
@@ -109,7 +110,7 @@ class PlexTokenTest {
             val http = OkHttpClient.Builder().dns(rebinding).build()
             val device = Device("PLEX:abc", "Lecteur", DeviceKind.PLEX, "htpc", server.port, mapOf("token" to "secret", "clientIdentifier" to "abc"))
             PlexController(device, http, identity).send(RemoteKey.SELECT)
-            val recorded = server.takeRequest()
+            val recorded = server.awaitRequest()
             assertEquals("secret", recorded.headers["X-Plex-Token"])
             assertEquals("une seule résolution : la connexion réutilise les adresses vérifiées", 1, lookups.get())
         } finally {

@@ -14,6 +14,7 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.ActionCallback
 import io.github.ttbox.kodifin.container
 import io.github.ttbox.kodifin.model.RemoteKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -100,6 +101,10 @@ class WidgetRefreshReceiver : BroadcastReceiver() {
                 withTimeoutOrNull(WidgetCommands.ACTION_BUDGET_MS) {
                     if (action == ACTION_REFRESH) app.container.widgets.refresh(widgetId) else GlanceWidgetUpdater(app).update(widgetId)
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Une portée sans gestionnaire tuerait le processus ; le prochain rendu réessaiera.
             } finally {
                 result.finish()
             }

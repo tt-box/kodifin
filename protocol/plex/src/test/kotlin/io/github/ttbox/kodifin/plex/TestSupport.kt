@@ -5,12 +5,9 @@ import io.github.ttbox.kodifin.model.UdpDestination
 import io.github.ttbox.kodifin.model.UdpOptions
 import io.github.ttbox.kodifin.model.UdpSocket
 import io.github.ttbox.kodifin.model.UdpSocketFactory
-import mockwebserver3.MockWebServer
-import mockwebserver3.RecordedRequest
 import org.junit.Assert.assertTrue
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 
@@ -57,10 +54,6 @@ internal class FakeUdpSocket(
 }
 
 internal fun datagram(text: String, source: String?) = UdpDatagram(text.toByteArray(Charsets.UTF_8), source)
-
-/** Au plus une seconde. */
-internal fun MockWebServer.next(): RecordedRequest =
-    takeRequest(1, TimeUnit.SECONDS) ?: throw AssertionError("requête attendue sous une seconde")
 
 internal suspend inline fun <reified T : Throwable> expectFailure(block: suspend () -> Unit): T {
     val error = try {

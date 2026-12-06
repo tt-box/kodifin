@@ -155,7 +155,12 @@ class UpnpRendererController(
         when (key) {
             RemoteKey.PLAY_PAUSE -> {
                 val state = avTransport("GetTransportInfo")["CurrentTransportState"]
-                if (state == "PLAYING") avTransport("Pause") else avTransport("Play", "Speed" to "1")
+                when {
+                    state != "PLAYING" -> avTransport("Play", "Speed" to "1")
+                    // Pause est facultative dans AVTransport:1 : sans elle, seul Stop interrompt la lecture.
+                    avTransportActions?.contains("Pause") == false -> avTransport("Stop")
+                    else -> avTransport("Pause")
+                }
             }
             RemoteKey.STOP -> avTransport("Stop")
             RemoteKey.NEXT -> avTransport("Next")

@@ -1,5 +1,6 @@
 package io.github.ttbox.kodifin.ui.remote
 
+import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.model.MediaEntry
 import io.github.ttbox.kodifin.model.MediaSection
 import io.github.ttbox.kodifin.model.SupportsLibrary
@@ -54,7 +55,13 @@ class LibraryFeature internal constructor(
     fun loadMore() {
         val lib = session.value.library
         val level = lib.current ?: return
-        if (lib.loading || level.endReached) return
+        if (lib.loading || level.endReached || level.error != null) return
+        loadPage()
+    }
+
+    fun retry() {
+        val lib = session.value.library
+        if (lib.loading || lib.current?.error == null) return
         loadPage()
     }
 
@@ -73,10 +80,9 @@ class LibraryFeature internal constructor(
                     return@update s.copy(library = s.library.copy(loading = false))
                 }
                 val updated = if (page == null) {
-                    // Échec : on arrête le chargement automatique (évite une boucle d'erreurs).
-                    path.last().copy(endReached = true)
+                    path.last().copy(error = UiText.Res(R.string.remote_folder_failed))
                 } else {
-                    path.last().copy(entries = path.last().entries + page, endReached = page.size < LIBRARY_PAGE_SIZE)
+                    path.last().copy(entries = path.last().entries + page, endReached = page.size < LIBRARY_PAGE_SIZE, error = null)
                 }
                 s.copy(library = s.library.copy(path = path.dropLast(1) + updated, loading = false))
             }

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
@@ -40,7 +41,7 @@ import androidx.glance.text.TextStyle
 import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.container
 
-/** Réveil dans une zone distincte de 48 dp (à droite si la largeur le permet, sinon en bas). Aucune connexion à l'affichage. */
+/** Réveil placé par [WidgetSizing.shortcutWake]. Aucune connexion à l'affichage. */
 class DeviceShortcutWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
@@ -59,15 +60,21 @@ class DeviceShortcutWidget : GlanceAppWidget() {
     private fun Content(m: WidgetUiModel) {
         val size = LocalSize.current
         Box(GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(16.dp).background(GlanceTheme.colors.widgetBackground)) {
-            when {
-                !m.canWake -> Open(m, GlanceModifier.fillMaxSize(), icon = true)
-                size.width >= SIDE_BY_SIDE_WIDTH -> Row(GlanceModifier.fillMaxSize()) {
+            when (WidgetSizing.shortcutWake(size.width, size.height, m.canWake)) {
+                WakePlacement.NONE -> Open(m, GlanceModifier.fillMaxSize(), icon = true)
+                WakePlacement.SIDE -> Row(GlanceModifier.fillMaxSize()) {
                     Open(m, GlanceModifier.defaultWeight().fillMaxHeight(), icon = size.height >= ICON_MIN_HEIGHT)
                     Wake(GlanceModifier.width(TOUCH).fillMaxHeight())
                 }
-                else -> Column(GlanceModifier.fillMaxSize()) {
+                WakePlacement.BOTTOM -> Column(GlanceModifier.fillMaxSize()) {
                     Open(m, GlanceModifier.defaultWeight().fillMaxWidth(), icon = size.height >= ICON_MIN_HEIGHT + TOUCH)
                     Wake(GlanceModifier.height(TOUCH).fillMaxWidth())
+                }
+                // Dessinée après la zone d'ouverture : la pastille reçoit l'appui sur sa surface.
+                WakePlacement.CORNER -> Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.TopEnd) {
+                    Open(m, GlanceModifier.fillMaxSize(), icon = size.height >= ICON_MIN_HEIGHT)
+                    val pill = WidgetSizing.shortcutCornerWake(size.width, size.height)
+                    Wake(GlanceModifier.size(pill).cornerRadius(pill / 2).background(GlanceTheme.colors.secondaryContainer), iconSize = WidgetSizing.icon(pill))
                 }
             }
         }
@@ -98,21 +105,19 @@ class DeviceShortcutWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun Wake(modifier: GlanceModifier) {
+    private fun Wake(modifier: GlanceModifier, iconSize: Dp = 20.dp) {
         Box(modifier.clickable(actionRunCallback<WakeAction>()), contentAlignment = Alignment.Center) {
             Image(
                 ImageProvider(R.drawable.ic_widget_power),
                 contentDescription = LocalContext.current.getString(R.string.widget_wake),
                 colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurface),
-                modifier = GlanceModifier.size(20.dp),
+                modifier = GlanceModifier.size(iconSize),
             )
         }
     }
 
     private companion object {
         val TOUCH = 48.dp
-
-        val SIDE_BY_SIDE_WIDTH = 100.dp
 
         val ICON_MIN_HEIGHT = 64.dp
     }

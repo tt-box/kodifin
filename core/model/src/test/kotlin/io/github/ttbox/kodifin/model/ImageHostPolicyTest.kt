@@ -1,5 +1,6 @@
 package io.github.ttbox.kodifin.model
 
+import io.github.ttbox.kodifin.testing.awaitRequest
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -118,7 +119,7 @@ class ImageHostPolicyTest {
                 if (it == "nas.lan") pinned else null
             }
             assertArrayEquals(byteArrayOf(4, 2), bytes)
-            assertEquals("nas.lan:${web.port}", web.takeRequest().headers["Host"])
+            assertEquals("nas.lan:${web.port}", web.awaitRequest().headers["Host"])
             assertNull(http.fetchVettedImage("http://autre.lan:${web.port}/x.png", DEFAULT_MAX_BODY_BYTES) { null })
             assertEquals(1, web.requestCount)
         }

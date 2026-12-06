@@ -6,6 +6,7 @@ import io.github.ttbox.kodifin.model.HttpStatusException
 import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.RemoteKey
+import io.github.ttbox.kodifin.testing.awaitRequest
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -62,7 +63,7 @@ class PlexAccountsTest {
             users,
         )
         assertEquals(listOf("Papa", null), users.map { it.displayName })
-        val request = server.next()
+        val request = server.awaitRequest()
         assertEquals("GET", request.method)
         assertEquals("/api/v2/home/users", request.url.encodedPath)
         assertEquals("tok-compte", request.headers["X-Plex-Token"])
@@ -84,12 +85,12 @@ class PlexAccountsTest {
         assertEquals("tok-papa", account.switchHomeUser("tok-compte", "aa11", "1234"))
         assertEquals("tok-enfant", account.switchHomeUser("tok-compte", "bb22", null))
 
-        val first = server.next()
+        val first = server.awaitRequest()
         assertEquals("POST", first.method)
         assertEquals("/api/v2/home/users/aa11/switch", first.url.encodedPath)
         assertEquals("1234", first.url.queryParameter("pin"))
         assertEquals("tok-compte", first.headers["X-Plex-Token"])
-        val second = server.next()
+        val second = server.awaitRequest()
         assertEquals("/api/v2/home/users/bb22/switch", second.url.encodedPath)
         assertNull(second.url.queryParameter("pin"))
     }
@@ -98,7 +99,7 @@ class PlexAccountsTest {
     fun `uuid cannot escape its path segment`() = runTest {
         server.enqueue(json("""{"authToken":"t"}"""))
         account().switchHomeUser("tok", "../../pins/1", null)
-        assertEquals("/api/v2/home/users/..%2F..%2Fpins%2F1/switch", server.next().url.encodedPath)
+        assertEquals("/api/v2/home/users/..%2F..%2Fpins%2F1/switch", server.awaitRequest().url.encodedPath)
     }
 
     @Test

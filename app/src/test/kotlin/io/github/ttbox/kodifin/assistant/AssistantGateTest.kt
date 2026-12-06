@@ -6,6 +6,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.File
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class AssistantGateTest {
 
@@ -35,8 +37,9 @@ class AssistantGateTest {
 
     @Test
     fun `identifiants alignes sur le schema genere`() {
-        val schema = File("build/generated/ksp/debug/resources/assets/kodifin_app_function_service.xml")
-        if (!schema.exists()) return // Variante sans génération (exécution hors Gradle debug).
+        val path = assertNotNull(System.getProperty("kodifin.appFunctionSchema"), "propriété kodifin.appFunctionSchema absente (fixée par app/build.gradle.kts)")
+        val schema = File(path)
+        assertTrue(schema.isFile, "schéma KSP introuvable : $schema")
         val ids = Regex("<functionId>([^<]+)</functionId>").findAll(schema.readText()).map { it.groupValues[1] }.toSet()
         assertEquals(ids, AssistantGate.FUNCTION_IDS.toSet())
         // Désactivées par défaut dans le schéma.

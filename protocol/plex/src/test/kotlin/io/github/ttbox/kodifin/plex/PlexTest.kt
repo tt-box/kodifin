@@ -3,6 +3,7 @@ package io.github.ttbox.kodifin.plex
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.model.RemoteKey
+import io.github.ttbox.kodifin.testing.awaitRequest
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -35,13 +36,13 @@ class PlexTest {
         controller.send(RemoteKey.UP)
         controller.send(RemoteKey.PLAY_PAUSE)
 
-        val first = server.next()
+        val first = server.awaitRequest()
         assertEquals("/player/navigation/moveUp", first.url.encodedPath)
         assertEquals("1", first.url.queryParameter("commandID"))
         assertEquals("abc", first.headers["X-Plex-Target-Client-Identifier"])
         assertEquals("tk", first.headers["X-Plex-Token"])
         assertEquals("kodifin-test", first.headers["X-Plex-Client-Identifier"])
-        val second = server.next()
+        val second = server.awaitRequest()
         assertEquals("/player/playback/playPause", second.url.encodedPath)
         assertEquals("2", second.url.queryParameter("commandID"))
     }
@@ -56,8 +57,8 @@ class PlexTest {
         assertEquals("ABCD", pin.code)
         assertNull(account.checkPin(pin))
         assertEquals("secret", account.checkPin(pin))
-        assertEquals("POST", server.next().method)
-        assertEquals("/api/v2/pins/42", server.next().url.encodedPath)
+        assertEquals("POST", server.awaitRequest().method)
+        assertEquals("/api/v2/pins/42", server.awaitRequest().url.encodedPath)
     }
 
     @Test

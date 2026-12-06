@@ -9,6 +9,7 @@ import io.github.ttbox.kodifin.model.Setup
 import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.model.UnsupportedActionException
 import io.github.ttbox.kodifin.model.SsdpResponse
+import io.github.ttbox.kodifin.testing.awaitRequest
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -41,47 +42,47 @@ class RokuTest {
     fun `keys are posted to keypress endpoint`() = runTest {
         controller().send(RemoteKey.HOME)
         controller().send(RemoteKey.FAST_FORWARD)
-        val first = server.takeRequest()
+        val first = server.awaitRequest()
         assertEquals("POST", first.method)
         assertEquals("/keypress/Home", first.url.encodedPath)
-        assertEquals("/keypress/Fwd", server.takeRequest().url.encodedPath)
+        assertEquals("/keypress/Fwd", server.awaitRequest().url.encodedPath)
     }
 
     @Test
     fun `text is sent as literal keypresses and url-encoded`() = runTest {
         controller().sendText("a b")
-        assertEquals("/keypress/Lit_a", server.takeRequest().url.encodedPath)
-        assertEquals("/keypress/Lit_%20", server.takeRequest().url.encodedPath)
-        assertEquals("/keypress/Lit_b", server.takeRequest().url.encodedPath)
+        assertEquals("/keypress/Lit_a", server.awaitRequest().url.encodedPath)
+        assertEquals("/keypress/Lit_%20", server.awaitRequest().url.encodedPath)
+        assertEquals("/keypress/Lit_b", server.awaitRequest().url.encodedPath)
     }
 
     @Test
     fun `text reserved characters and non BMP code points are fully encoded`() = runTest {
         controller().sendText("+/?#é\uD83D\uDE00")
-        assertEquals("/keypress/Lit_%2B", server.takeRequest().url.encodedPath)
-        assertEquals("/keypress/Lit_%2F", server.takeRequest().url.encodedPath)
-        assertEquals("/keypress/Lit_%3F", server.takeRequest().url.encodedPath)
-        assertEquals("/keypress/Lit_%23", server.takeRequest().url.encodedPath)
-        assertEquals("/keypress/Lit_%C3%A9", server.takeRequest().url.encodedPath)
+        assertEquals("/keypress/Lit_%2B", server.awaitRequest().url.encodedPath)
+        assertEquals("/keypress/Lit_%2F", server.awaitRequest().url.encodedPath)
+        assertEquals("/keypress/Lit_%3F", server.awaitRequest().url.encodedPath)
+        assertEquals("/keypress/Lit_%23", server.awaitRequest().url.encodedPath)
+        assertEquals("/keypress/Lit_%C3%A9", server.awaitRequest().url.encodedPath)
         // Un émoji (paire de substitution) = une seule touche, encodée en UTF-8 sur 4 octets.
-        assertEquals("/keypress/Lit_%F0%9F%98%80", server.takeRequest().url.encodedPath)
+        assertEquals("/keypress/Lit_%F0%9F%98%80", server.awaitRequest().url.encodedPath)
         assertEquals(6, server.requestCount)
     }
 
     @Test
     fun `playUrl derives video format from the url path only`() = runTest {
         controller().playUrl("http://192.168.1.2/stream")
-        val noExt = server.takeRequest().url
+        val noExt = server.awaitRequest().url
         assertEquals("v", noExt.queryParameter("t"))
         assertNull(noExt.queryParameter("videoFormat"))
         controller().playUrl("http://nas/live/index.m3u8?token=a.b")
-        assertEquals("hls", server.takeRequest().url.queryParameter("videoFormat"))
+        assertEquals("hls", server.awaitRequest().url.queryParameter("videoFormat"))
     }
 
     @Test
     fun `playUrl uses Play on Roku channel`() = runTest {
         controller().playUrl("http://nas/song.mp3", "Chanson")
-        val request = server.takeRequest()
+        val request = server.awaitRequest()
         assertEquals("/input/15985", request.url.encodedPath)
         assertEquals("a", request.url.queryParameter("t"))
         assertEquals("http://nas/song.mp3", request.url.queryParameter("u"))
@@ -141,9 +142,9 @@ class RokuTest {
         c.send(RemoteKey.VOLUME_UP)
         c.send(RemoteKey.VOLUME_DOWN)
         c.send(RemoteKey.MUTE)
-        assertEquals("/keypress/VolumeUp", server.takeRequest().url.encodedPath)
-        assertEquals("/keypress/VolumeDown", server.takeRequest().url.encodedPath)
-        assertEquals("/keypress/VolumeMute", server.takeRequest().url.encodedPath)
+        assertEquals("/keypress/VolumeUp", server.awaitRequest().url.encodedPath)
+        assertEquals("/keypress/VolumeDown", server.awaitRequest().url.encodedPath)
+        assertEquals("/keypress/VolumeMute", server.awaitRequest().url.encodedPath)
         try {
             c.setVolume(50)
             fail("volume absolu accepté")
@@ -155,7 +156,7 @@ class RokuTest {
     fun `menu is the options key and info is not supported`() = runTest {
         val c = controller()
         c.send(RemoteKey.MENU)
-        assertEquals("/keypress/Info", server.takeRequest().url.encodedPath)
+        assertEquals("/keypress/Info", server.awaitRequest().url.encodedPath)
         assertFalse(RemoteKey.INFO in c.supportedKeys)
         try {
             c.send(RemoteKey.INFO)
@@ -181,8 +182,9 @@ class RokuTest {
     @Test
     fun `literal keypress keeps percent encoding of reserved and percent characters`() = runTest {
         controller().sendText("%&=")
-        assertEquals("/keypress/Lit_%25", server.takeRequest().url.encodedPath)
-        assertEquals("/keypress/Lit_%26", server.takeRequest().url.encodedPath)
-        assertEquals("/keypress/Lit_%3D", server.takeRequest().url.encodedPath)
+        assertEquals("/keypress/Lit_%25", server.awaitRequest().url.encodedPath)
+        assertEquals("/keypress/Lit_%26", server.awaitRequest().url.encodedPath)
+        assertEquals("/keypress/Lit_%3D", server.awaitRequest().url.encodedPath)
     }
 }
+

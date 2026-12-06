@@ -125,11 +125,16 @@ class RemoteViewModelTransferTest {
 
     private class Share : LocalShare {
         val shared = mutableListOf<String>()
+        val unshared = mutableListOf<String>()
         override var isSharing = false
         override suspend fun share(uri: String): SharedFile {
             shared += uri
             isSharing = true
             return SharedFile("http://10.0.0.9:4000/m/abc/vacances.mp4", "vacances")
+        }
+        override fun unshare(file: SharedFile) {
+            unshared += file.url
+            isSharing = false
         }
         override fun stop() { isSharing = false }
     }
@@ -490,6 +495,18 @@ class RemoteViewModelTransferTest {
         env.vm.transfer.stopSharing()
         assertFalse(env.vm.state.value.sharing)
         assertFalse(env.deps.share.isSharing)
+        close(env)
+    }
+
+    @Test
+    fun `a local file refused by the device is no longer shared`() = runTest(dispatcher) {
+        val env = connected(null)
+        env.deps.created.getValue(source.id).failPlay = true
+        env.vm.transfer.sendLocalFile("content://docs/42")
+        advanceUntilIdle()
+        assertEquals(listOf("http://10.0.0.9:4000/m/abc/vacances.mp4"), env.deps.share.unshared)
+        assertFalse(env.deps.share.isSharing)
+        assertFalse(env.vm.state.value.sharing)
         close(env)
     }
 }

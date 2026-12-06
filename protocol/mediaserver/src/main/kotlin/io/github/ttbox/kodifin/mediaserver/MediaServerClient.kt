@@ -306,13 +306,28 @@ class MediaServerClient(
         http.fetchString(request(url("Library", "Refresh")).post(EMPTY_BODY).build())
     }
 
-    /** Jellyfin récent n'expose plus que `GET /UserViews?userId=…` ; Emby conserve `GET /Users/{userId}/Views`. */
-    suspend fun userViews(userId: String): List<ItemDto> {
-        val target = when (flavor) {
-            MediaServerFlavor.JELLYFIN -> url("UserViews", query = mapOf("userId" to userId))
-            MediaServerFlavor.EMBY -> url("Users", userId, "Views")
+    /**
+     * Jellyfin 10.9+ : `/UserViews`, `/Items/{id}`… avec `?userId=` ; Emby et Jellyfin plus ancien : `/Users/{userId}/…`.
+     * Retenu au premier repli réussi.
+     */
+    @Volatile
+    private var userScopedRoutes = flavor == MediaServerFlavor.EMBY
+
+    /** [modern] d'abord, puis [legacy] sur 404 : un 404 des deux (élément absent) laisse la variante inchangée. */
+    private suspend fun fetchUserRoute(modern: HttpUrl, legacy: HttpUrl): String {
+        if (userScopedRoutes) return http.fetchString(request(legacy).get().build())
+        return try {
+            http.fetchString(request(modern).get().build())
+        } catch (e: HttpStatusException) {
+            if (e.code != 404) throw e
+            http.fetchString(request(legacy).get().build()).also { userScopedRoutes = true }
         }
-        return decode(ItemsResultDto.serializer(), http.fetchString(request(target).get().build())).items
+    }
+
+    /** `GET /UserViews?userId=…` ou `GET /Users/{userId}/Views`. */
+    suspend fun userViews(userId: String): List<ItemDto> {
+        val text = fetchUserRoute(url("UserViews", query = mapOf("userId" to userId)), url("Users", userId, "Views"))
+        return decode(ItemsResultDto.serializer(), text).items
     }
 
     /** `GET /Items?userId=…` (Jellyfin récent) ou `GET /Users/{userId}/Items` (Emby). */
@@ -326,11 +341,8 @@ class MediaServerClient(
 
     /** `GET /Items/{id}?userId=…` ou `GET /Users/{userId}/Items/{id}` ; pistes comprises. */
     suspend fun item(userId: String, itemId: String): ItemDto {
-        val target = when (flavor) {
-            MediaServerFlavor.JELLYFIN -> url("Items", itemId, query = mapOf("userId" to userId))
-            MediaServerFlavor.EMBY -> url("Users", userId, "Items", itemId)
-        }
-        return decode(ItemDto.serializer(), http.fetchString(request(target).get().build()))
+        val text = fetchUserRoute(url("Items", itemId, query = mapOf("userId" to userId)), url("Users", userId, "Items", itemId))
+        return decode(ItemDto.serializer(), text)
     }
 
     /** Pour `/Shows` et `/Artists`. */

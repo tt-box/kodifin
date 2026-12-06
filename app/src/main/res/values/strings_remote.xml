@@ -18,6 +18,7 @@
     <string name="remote_folder">Dossier</string>
     <string name="remote_playable">Élément jouable</string>
     <string name="remote_folder_empty">Dossier vide</string>
+    <string name="remote_folder_failed">Impossible de charger le dossier</string>
     <string name="remote_kind_others">Autres</string>
     <string name="remote_this_device">cet appareil</string>
     <string name="remote_the_device">l\'appareil</string>
@@ -220,7 +221,7 @@
     <string name="remote_transfer_bubble">%1$s · conversion par BubbleUPnP Server</string>
     <string name="remote_transfer_transcode">Conversion par le serveur (H.264 / AAC)</string>
     <string name="remote_transfer_transcode_detail">Pour un lecteur qui ne lit pas le fichier d\'origine</string>
-    <string name="remote_transfer_credentials_warning">L\'adresse envoyée au lecteur choisi contient l\'identifiant et le mot de passe de ce Kodi : il pourra les conserver. Préférez un compte Kodi dédié.</string>
+    <string name="remote_transfer_credentials_warning">L\'adresse envoyée au lecteur choisi contient un secret (mot de passe Kodi ou jeton d\'accès au serveur) : il pourra le conserver. Ne transférez que vers un lecteur de confiance ; pour Kodi, préférez un compte dédié.</string>
     <string name="remote_transfer_stop_here">Arrêter la lecture sur %1$s</string>
     <string name="remote_transfer_confirm">Transférer</string>
     <string name="remote_transfer_resume">Reprise à %1$s</string>

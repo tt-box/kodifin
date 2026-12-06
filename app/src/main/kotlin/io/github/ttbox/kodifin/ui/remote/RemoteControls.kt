@@ -218,28 +218,32 @@ fun NavigationCluster(
     maxDiameter: Dp = 420.dp,
 ) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        val corner = CORNER_BUTTON
-        val gap = 8.dp
-        val extras = UiCommand.OSD in uiCommands || UiCommand.FULLSCREEN in uiCommands
-        val height = maxHeight - if (extras) corner + gap else 0.dp
-        val diameter = min(min(maxWidth, height), min(maxDiameter, cornerFitDiameter(maxWidth, corner))).coerceAtLeast(168.dp)
+        val layout = navClusterLayout(
+            maxWidth, maxHeight, maxDiameter,
+            wantsExtras = UiCommand.OSD in uiCommands || UiCommand.FULLSCREEN in uiCommands,
+        )
+        val corner = layout.corner
+        val diameter = layout.diameter
+        val extras = layout.extras
         // Pas plus large que la roue et ses deux colonnes de coins (tablette) : les touches
         // restent près de la roue.
         val width = min(maxWidth, diameter + corner * 2)
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(gap)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(CLUSTER_GAP)) {
             Box(Modifier.size(width, diameter)) {
-                DPad(diameter, keys, actions.press, Modifier.align(Alignment.Center))
-                // Chaque touche dans son Box aligné : TooltipBox ne transmet pas Modifier.align.
-                // Menu contextuel : touche MENU, sinon la commande d'interface équivalente.
-                val contextMenu = stringResource(R.string.remote_key_context_menu)
-                if (RemoteKey.MENU !in keys && UiCommand.CONTEXT_MENU in uiCommands) {
-                    Box(Modifier.align(Alignment.TopStart)) { RemoteIconButton(Icons.Filled.Menu, contextMenu, { actions.uiCommand(UiCommand.CONTEXT_MENU) }, size = corner) }
-                } else {
-                    Box(Modifier.align(Alignment.TopStart)) { KeyButton(Icons.Filled.Menu, contextMenu, RemoteKey.MENU, keys, actions.press, size = corner) }
+                DPad(layout, keys, actions.press, Modifier.align(Alignment.Center))
+                if (layout.corners) {
+                    // Chaque touche dans son Box aligné : TooltipBox ne transmet pas Modifier.align.
+                    // Menu contextuel : touche MENU, sinon la commande d'interface équivalente.
+                    val contextMenu = stringResource(R.string.remote_key_context_menu)
+                    if (RemoteKey.MENU !in keys && UiCommand.CONTEXT_MENU in uiCommands) {
+                        Box(Modifier.align(Alignment.TopStart)) { RemoteIconButton(Icons.Filled.Menu, contextMenu, { actions.uiCommand(UiCommand.CONTEXT_MENU) }, size = corner) }
+                    } else {
+                        Box(Modifier.align(Alignment.TopStart)) { KeyButton(Icons.Filled.Menu, contextMenu, RemoteKey.MENU, keys, actions.press, size = corner) }
+                    }
+                    Box(Modifier.align(Alignment.TopEnd)) { KeyButton(Icons.Filled.Home, stringResource(R.string.remote_key_home), RemoteKey.HOME, keys, actions.press, size = corner) }
+                    Box(Modifier.align(Alignment.BottomStart)) { KeyButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.remote_back), RemoteKey.BACK, keys, actions.press, size = corner) }
+                    Box(Modifier.align(Alignment.BottomEnd)) { KeyButton(Icons.Filled.Info, stringResource(R.string.remote_key_info), RemoteKey.INFO, keys, actions.press, size = corner) }
                 }
-                Box(Modifier.align(Alignment.TopEnd)) { KeyButton(Icons.Filled.Home, stringResource(R.string.remote_key_home), RemoteKey.HOME, keys, actions.press, size = corner) }
-                Box(Modifier.align(Alignment.BottomStart)) { KeyButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.remote_back), RemoteKey.BACK, keys, actions.press, size = corner) }
-                Box(Modifier.align(Alignment.BottomEnd)) { KeyButton(Icons.Filled.Info, stringResource(R.string.remote_key_info), RemoteKey.INFO, keys, actions.press, size = corner) }
             }
             if (extras) {
                 Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -258,6 +262,67 @@ fun NavigationCluster(
 
 private val CORNER_BUTTON = 64.dp
 
+private val CLUSTER_GAP = 8.dp
+
+private val MIN_TOUCH = 48.dp
+
+/** Plus petite roue où flèches de 48 dp et OK de 64 dp ne se chevauchent pas ([dpadKeys]). */
+private val COMFORT_DIAMETER = 171.dp
+
+/** Plus petite roue où flèches et OK gardent 48 dp. */
+private val MIN_KEYS_DIAMETER = 154.dp
+
+private const val ARROW_RATIO = 0.28f
+private const val OK_RATIO = 0.36f
+private const val INSET_RATIO = 0.03f
+
+internal data class NavClusterLayout(
+    val diameter: Dp,
+    val corner: Dp,
+    /** Rangée OSD / plein écran sous la roue. */
+    val extras: Boolean,
+    /** Touches de coin : faute de hauteur pour deux touches superposées, elles se chevaucheraient. */
+    val corners: Boolean,
+    val arrow: Dp,
+    val ok: Dp,
+)
+
+/**
+ * La page ne défile pas : la roue, ses coins et la rangée OSD tiennent dans [maxWidth] × [maxHeight].
+ * Faute de place, les touches de coin rétrécissent jusqu'à 48 dp, puis la rangée OSD disparaît.
+ */
+internal fun navClusterLayout(maxWidth: Dp, maxHeight: Dp, maxDiameter: Dp, wantsExtras: Boolean): NavClusterLayout {
+    fun diameterFor(corner: Dp, extras: Boolean): Dp {
+        val height = maxHeight - if (extras) corner + CLUSTER_GAP else 0.dp
+        return min(min(maxWidth, height), min(maxDiameter, cornerFitDiameter(maxWidth, corner))).coerceAtLeast(0.dp)
+    }
+    var corner = CORNER_BUTTON
+    var extras = wantsExtras
+    var diameter = diameterFor(corner, extras)
+    if (diameter < COMFORT_DIAMETER) {
+        corner = (CORNER_BUTTON * (diameter / COMFORT_DIAMETER)).coerceIn(MIN_TOUCH, CORNER_BUTTON)
+        diameter = diameterFor(corner, extras)
+        if (extras && diameter < MIN_KEYS_DIAMETER) {
+            extras = false
+            diameter = diameterFor(corner, false)
+        }
+    }
+    val (arrow, ok) = dpadKeys(diameter)
+    return NavClusterLayout(diameter, corner, extras, corners = diameter >= corner * 2, arrow = arrow, ok = ok)
+}
+
+/**
+ * Flèche et OK sans chevauchement : de la marge à l'OK, flèche + OK / 2 ≤ 0,47 × diamètre.
+ * 48 dp minimum tant que la roue le permet, proportionnels en deçà.
+ */
+internal fun dpadKeys(diameter: Dp): Pair<Dp, Dp> {
+    val half = diameter * (0.5f - INSET_RATIO)
+    val arrow = (diameter * ARROW_RATIO).coerceAtLeast(MIN_TOUCH)
+    val okFit = (half - arrow) * 2
+    if (okFit >= MIN_TOUCH) return arrow to min((diameter * OK_RATIO).coerceAtLeast(CORNER_BUTTON), okFit)
+    return diameter * ARROW_RATIO to diameter * OK_RATIO
+}
+
 /**
  * Plus grand diamètre de roue, dans une zone de largeur [width] et de hauteur égale au diamètre,
  * qui laisse dans chaque coin une touche ronde de taille [button] sans chevauchement :
@@ -269,9 +334,10 @@ internal fun cornerFitDiameter(width: Dp, button: Dp): Dp {
 }
 
 @Composable
-private fun DPad(diameter: Dp, keys: Set<RemoteKey>, press: (RemoteKey) -> Unit, modifier: Modifier = Modifier) {
-    val arrow = (diameter * 0.28f).coerceAtLeast(48.dp)
-    val inset = diameter * 0.03f
+private fun DPad(layout: NavClusterLayout, keys: Set<RemoteKey>, press: (RemoteKey) -> Unit, modifier: Modifier = Modifier) {
+    val diameter = layout.diameter
+    val arrow = layout.arrow
+    val inset = diameter * INSET_RATIO
     Box(
         modifier.size(diameter).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
         contentAlignment = Alignment.Center,
@@ -292,7 +358,7 @@ private fun DPad(diameter: Dp, keys: Set<RemoteKey>, press: (RemoteKey) -> Unit,
             color = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
             shadowElevation = 2.dp,
-            modifier = Modifier.size((diameter * 0.36f).coerceAtLeast(64.dp)).semantics {
+            modifier = Modifier.size(layout.ok).semantics {
                 contentDescription = okDescription
                 role = Role.Button
             },

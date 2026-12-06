@@ -7,6 +7,7 @@ import io.github.ttbox.kodifin.model.Setup
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.isActive
@@ -242,9 +243,10 @@ class DadbShell internal constructor(
 
     /**
      * Sans attendre le verrou : fermer le socket débloque une commande en cours. Définitif : les commandes
-     * suivantes échouent au lieu de rouvrir une connexion qui ne serait jamais fermée.
+     * suivantes échouent au lieu de rouvrir une connexion qui ne serait jamais fermée. Exécuté même si
+     * l'appelant est annulé, sinon la connexion resterait ouverte.
      */
-    override suspend fun close() = withContext(Dispatchers.IO) {
+    override suspend fun close() = withContext(NonCancellable + Dispatchers.IO) {
         closed = true
         opening?.abort(RemoteException(RemoteError.Interrupted(host)))
         dropConnection()
@@ -299,12 +301,36 @@ class DadbShell internal constructor(
             return DadbLink(AdbTlsConnection.open(host, port, identity, t.connect, t.read) { closeOnAbort(it) })
         }
     }
+}
 
-    private class DadbLink(private val dadb: Dadb) : AdbLink {
-        override fun shell(command: String): ShellResult =
+/**
+ * `Dadb.shell` ouvre toujours `shell,v2,raw:`, que refusent les appareils sans `shell_v2` (Fire OS 5,
+ * Android 5.1) : ceux-ci passent par le protocole `shell:` d'origine, sans code de sortie, que
+ * [LEGACY_EXIT_MARKER] fait écrire à la suite de la sortie.
+ */
+internal class DadbLink(private val dadb: Dadb) : AdbLink {
+    override fun shell(command: String): ShellResult =
+        if (dadb.supportsFeature(SHELL_V2)) {
             dadb.shell(command).let { ShellResult(it.allOutput, it.exitCode) }
+        } else {
+            val raw = dadb.open("shell:$command; echo $LEGACY_EXIT_MARKER$?").use { it.source.readUtf8() }
+            parseLegacyShell(raw)
+        }
 
-        override fun close() = dadb.close()
+    override fun close() = dadb.close()
+
+    companion object {
+        const val SHELL_V2 = "shell_v2"
+        const val LEGACY_EXIT_MARKER = "__kodifin_exit="
+
+        /** Sans marqueur (sortie tronquée), la commande est réputée réussie : on ne peut rien en dire de plus. */
+        fun parseLegacyShell(raw: String): ShellResult {
+            val at = raw.lastIndexOf(LEGACY_EXIT_MARKER)
+            if (at < 0) return ShellResult(raw, 0)
+            // Pseudo-terminal des anciens adbd : fins de ligne en \r\n.
+            val code = raw.substring(at + LEGACY_EXIT_MARKER.length).trim().toIntOrNull() ?: 0
+            return ShellResult(raw.substring(0, at).removeSuffix("\n").removeSuffix("\r"), code)
+        }
     }
 }
 

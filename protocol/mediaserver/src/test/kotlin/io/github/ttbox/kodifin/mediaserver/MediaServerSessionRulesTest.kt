@@ -11,6 +11,7 @@ import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.model.TransferableMedia
 import io.github.ttbox.kodifin.model.UnsupportedAction
 import io.github.ttbox.kodifin.model.UnsupportedActionException
+import io.github.ttbox.kodifin.testing.awaitRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -58,7 +59,7 @@ class MediaServerSessionRulesTest {
         val c = controller()
         json(session(""""VolumeUp","VolumeDown","ToggleMute""""))
         c.connect()
-        assertEquals("/Sessions", server.next().url.encodedPath)
+        assertEquals("/Sessions", server.awaitRequest().url.encodedPath)
         assertFalse("lecteur sans interface", Capability.NAVIGATION in c.capabilities)
         assertFalse(Capability.TEXT_INPUT in c.capabilities)
         assertFalse("SetVolume non déclaré", Capability.VOLUME in c.capabilities)
@@ -75,11 +76,11 @@ class MediaServerSessionRulesTest {
         val c = controller()
         json(session(""""SetVolume""""))
         c.connect()
-        server.next()
+        server.awaitRequest()
         assertTrue(Capability.VOLUME in c.capabilities)
         server.enqueue(MockResponse.Builder().code(204).build())
         c.setVolume(140)
-        val r = server.next()
+        val r = server.awaitRequest()
         assertEquals("/Sessions/s1/Command", r.url.encodedPath)
         assertEquals("""{"Name":"SetVolume","Arguments":{"Volume":"100"}}""", r.body!!.utf8())
     }
@@ -111,7 +112,7 @@ class MediaServerSessionRulesTest {
         c.send(RemoteKey.STOP)
         assertEquals(
             listOf("/Sessions", "/Sessions/tv/Playing/Stop", "/Sessions", "/Sessions/tv-2/Playing/Stop"),
-            List(4) { server.next().url.encodedPath },
+            List(4) { server.awaitRequest().url.encodedPath },
         )
         assertEquals("tv-2", c.currentTargetId)
     }
@@ -124,7 +125,7 @@ class MediaServerSessionRulesTest {
         json("""[{"Id":"web","DeviceId":"d-web","SupportsRemoteControl":true,"NowPlayingItem":{"Name":"x"}}]""")
         val e = expectFailure<RemoteException> { c.seekTo(60_000) }
         assertEquals(RemoteError.NoControllableClient, e.reason)
-        assertEquals(listOf("/Sessions", "/Sessions/tv/Playing/Seek", "/Sessions"), List(3) { server.next().url.encodedPath })
+        assertEquals(listOf("/Sessions", "/Sessions/tv/Playing/Seek", "/Sessions"), List(3) { server.awaitRequest().url.encodedPath })
         assertEquals("aucune commande vers web", 3, server.requestCount)
         assertNull(c.currentTargetId)
     }
@@ -178,14 +179,14 @@ class MediaServerSessionRulesTest {
         val c = controller(auto)
         json("""[{"Id":"tv","DeviceId":"d-tv","SupportsRemoteControl":true},{"Id":"web","DeviceId":"d-web","SupportsRemoteControl":true}]""")
         c.selectTarget("tv")
-        server.next()
+        server.awaitRequest()
         val away = """[{"Id":"web","DeviceId":"d-web","SupportsRemoteControl":true,"NowPlayingItem":{"Name":"x"}}]"""
 
         notFound()
         json(away)
         assertEquals(RemoteError.NoControllableClient, expectFailure<RemoteException> { c.send(RemoteKey.STOP) }.reason)
-        server.next()
-        server.next()
+        server.awaitRequest()
+        server.awaitRequest()
         // Toujours imposée, avec sa machine, pour la retrouver après un redémarrage de l'application.
         assertEquals("tv", c.persistableExtras()[MediaServerController.EXTRA_SESSION_ID])
         assertEquals("d-tv", c.persistableExtras()[MediaServerController.EXTRA_SESSION_DEVICE_ID])
@@ -193,15 +194,15 @@ class MediaServerSessionRulesTest {
         // Commande suivante : la machine est cherchée, la session web n'est pas choisie à sa place.
         json(away)
         assertEquals(RemoteError.NoControllableClient, expectFailure<RemoteException> { c.send(RemoteKey.UP) }.reason)
-        assertEquals("/Sessions", server.next().url.encodedPath)
+        assertEquals("/Sessions", server.awaitRequest().url.encodedPath)
         assertEquals("aucune commande vers web", 4, server.requestCount)
 
         // La TV revient sous un nouvel identifiant.
         json("""[{"Id":"tv-3","DeviceId":"d-tv","SupportsRemoteControl":true}]""")
         noContent()
         c.send(RemoteKey.UP)
-        server.next()
-        assertEquals("/Sessions/tv-3/Command", server.next().url.encodedPath)
+        server.awaitRequest()
+        assertEquals("/Sessions/tv-3/Command", server.awaitRequest().url.encodedPath)
         assertEquals("tv-3", c.persistableExtras()[MediaServerController.EXTRA_SESSION_ID])
     }
 
@@ -223,8 +224,8 @@ class MediaServerSessionRulesTest {
         )
         server.enqueue(MockResponse.Builder().code(404).build())
         assertEquals(listOf(MediaEntry("a", "a")), c.queue())
-        assertEquals("/Sessions", server.next().url.encodedPath)
-        assertEquals("/Items", server.next().url.encodedPath)
+        assertEquals("/Sessions", server.awaitRequest().url.encodedPath)
+        assertEquals("/Items", server.awaitRequest().url.encodedPath)
         assertEquals("aucune resélection de session", 2, server.requestCount)
         assertEquals("s1", c.currentTargetId)
         assertEquals("s1", c.persistableExtras()[MediaServerController.EXTRA_SESSION_ID])

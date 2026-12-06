@@ -20,6 +20,7 @@ import io.github.ttbox.kodifin.remote.NetworkBlockedException
 import io.github.ttbox.kodifin.remote.OneShotRemote
 import io.github.ttbox.kodifin.ui.remote.RemoteDependencies
 import io.github.ttbox.kodifin.ui.remote.TRANSFER_TARGET_KINDS
+import io.github.ttbox.kodifin.ui.remote.carriesCredentials
 import io.github.ttbox.kodifin.ui.remote.transferPlayback
 import io.github.ttbox.kodifin.voice.normalizeVoice
 import io.github.ttbox.kodifin.voice.pickPlayable
@@ -214,6 +215,14 @@ class AssistantCommands(
             if (c !is SupportsTransferOut) unsupported(source, "le transfert de lecture")
             val media = c.currentMedia()
                 ?: throw AssistantException(AssistantException.Kind.NOT_FOUND, "Rien de transférable en lecture sur ${source.name}.")
+            // L'adresse du média donnerait au lecteur cible un mot de passe ou un jeton : l'application
+            // l'affiche avant l'envoi, l'assistant ne peut pas recueillir cet accord.
+            if (media.carriesCredentials()) {
+                throw AssistantException(
+                    AssistantException.Kind.NOT_SUPPORTED,
+                    "Ce média ne peut être transféré que depuis l'application Kodifin, qui demande d'abord votre accord.",
+                )
+            }
             remote.useUnconnected(target) { _, t -> transferPlayback(media, t, transcode = false) }
             if (RemoteKey.STOP in c.supportedKeys) runCatching { c.send(RemoteKey.STOP) }
             val what = media.title?.let { " de « $it »" }.orEmpty()

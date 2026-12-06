@@ -39,4 +39,21 @@ internal object WidgetSizing {
 
     fun dpadKey(width: Dp, height: Dp, header: Dp): Dp =
         touch(min(width - DPAD_PADDING * 2, height - DPAD_PADDING * 2 - header) / 3)
+
+    val SHORTCUT_SIDE_BY_SIDE_WIDTH = 100.dp
+
+    /** En dessous, une bande de 48 dp en bas laisserait trop peu de place pour ouvrir la télécommande. */
+    val SHORTCUT_BOTTOM_MIN_HEIGHT = 100.dp
+
+    fun shortcutWake(width: Dp, height: Dp, canWake: Boolean): WakePlacement = when {
+        !canWake -> WakePlacement.NONE
+        width >= SHORTCUT_SIDE_BY_SIDE_WIDTH -> WakePlacement.SIDE
+        height >= SHORTCUT_BOTTOM_MIN_HEIGHT -> WakePlacement.BOTTOM
+        else -> WakePlacement.CORNER
+    }
+
+    /** Pastille de coin : un tiers du petit côté. */
+    fun shortcutCornerWake(width: Dp, height: Dp): Dp = touch(min(width, height) / 3)
 }
+
+internal enum class WakePlacement { NONE, SIDE, BOTTOM, CORNER }

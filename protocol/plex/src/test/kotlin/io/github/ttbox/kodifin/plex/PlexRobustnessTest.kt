@@ -5,6 +5,7 @@ import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.RemoteKey
+import io.github.ttbox.kodifin.testing.awaitRequest
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -51,8 +52,8 @@ class PlexRobustnessTest {
         val controller = player()
         controller.send(RemoteKey.STOP)
         controller.send(RemoteKey.LEFT)
-        assertEquals("video", server.next().url.queryParameter("type"))
-        assertNull(server.next().url.queryParameter("type"))
+        assertEquals("video", server.awaitRequest().url.queryParameter("type"))
+        assertNull(server.awaitRequest().url.queryParameter("type"))
     }
 
     @Test
@@ -67,9 +68,9 @@ class PlexRobustnessTest {
         val controller = player()
         controller.send(RemoteKey.VOLUME_UP)
         controller.send(RemoteKey.VOLUME_UP)
-        assertEquals("/player/timeline/poll", server.next().url.encodedPath)
-        assertEquals("30", server.next().url.queryParameter("volume"))
-        assertEquals("40", server.next().url.queryParameter("volume"))
+        assertEquals("/player/timeline/poll", server.awaitRequest().url.encodedPath)
+        assertEquals("30", server.awaitRequest().url.queryParameter("volume"))
+        assertEquals("40", server.awaitRequest().url.queryParameter("volume"))
     }
 
     @Test
@@ -83,10 +84,10 @@ class PlexRobustnessTest {
         controller.send(RemoteKey.VOLUME_UP)
         time += PlexController.VOLUME_CACHE
         controller.send(RemoteKey.VOLUME_DOWN)
-        assertEquals("/player/timeline/poll", server.next().url.encodedPath)
-        assertEquals("30", server.next().url.queryParameter("volume"))
-        assertEquals("/player/timeline/poll", server.next().url.encodedPath)
-        assertEquals("60", server.next().url.queryParameter("volume"))
+        assertEquals("/player/timeline/poll", server.awaitRequest().url.encodedPath)
+        assertEquals("30", server.awaitRequest().url.queryParameter("volume"))
+        assertEquals("/player/timeline/poll", server.awaitRequest().url.encodedPath)
+        assertEquals("60", server.awaitRequest().url.queryParameter("volume"))
     }
 
     @Test
@@ -99,10 +100,10 @@ class PlexRobustnessTest {
         controller.send(RemoteKey.VOLUME_UP)
         time += PlexController.VOLUME_CACHE
         controller.send(RemoteKey.VOLUME_UP)
-        server.next()
-        assertEquals("30", server.next().url.queryParameter("volume"))
-        server.next()
-        assertEquals("40", server.next().url.queryParameter("volume"))
+        server.awaitRequest()
+        assertEquals("30", server.awaitRequest().url.queryParameter("volume"))
+        server.awaitRequest()
+        assertEquals("40", server.awaitRequest().url.queryParameter("volume"))
     }
 
     @Test
@@ -111,15 +112,15 @@ class PlexRobustnessTest {
         server.enqueue(MockResponse.Builder().build())
         val controller = player()
         controller.send(RemoteKey.VOLUME_DOWN)
-        server.next()
-        assertEquals("40", server.next().url.queryParameter("volume"))
+        server.awaitRequest()
+        assertEquals("40", server.awaitRequest().url.queryParameter("volume"))
     }
 
     @Test
     fun `negative seek is clamped`() = runTest {
         server.enqueue(MockResponse.Builder().build())
         player().seekTo(-1)
-        val request = server.next()
+        val request = server.awaitRequest()
         assertEquals("0", request.url.queryParameter("offset"))
         assertEquals("video", request.url.queryParameter("type"))
     }
@@ -135,15 +136,15 @@ class PlexRobustnessTest {
         val controller = player(extras = emptyMap(), id = "PLEX:10.0.0.8:32500")
         controller.connect()
         controller.send(RemoteKey.SELECT)
-        assertEquals("/resources", server.next().url.encodedPath)
-        assertEquals("m-42", server.next().headers["X-Plex-Target-Client-Identifier"])
+        assertEquals("/resources", server.awaitRequest().url.encodedPath)
+        assertEquals("m-42", server.awaitRequest().headers["X-Plex-Target-Client-Identifier"])
     }
 
     @Test
     fun `manual device id is never used as a client identifier`() = runTest {
         server.enqueue(MockResponse.Builder().build())
         player(extras = emptyMap(), id = "PLEX:10.0.0.8:32500").send(RemoteKey.SELECT)
-        assertNull(server.next().headers["X-Plex-Target-Client-Identifier"])
+        assertNull(server.awaitRequest().headers["X-Plex-Target-Client-Identifier"])
     }
 
     @Test

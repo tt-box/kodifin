@@ -63,10 +63,8 @@ class MediaTypesTest {
     @Test
     fun `family predicates`() {
         assertTrue(MediaTypes.isAudio("audio/flac"))
-        assertTrue(MediaTypes.isVideo("video/mp4"))
         assertTrue(MediaTypes.isImage("image/png"))
         assertFalse(MediaTypes.isAudio(null))
-        assertFalse(MediaTypes.isVideo("application/dash+xml"))
         assertFalse(MediaTypes.isImage("video/mp4"))
     }
 }

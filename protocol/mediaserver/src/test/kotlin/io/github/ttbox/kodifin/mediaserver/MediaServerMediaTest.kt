@@ -10,6 +10,7 @@ import io.github.ttbox.kodifin.model.MediaEntry
 import io.github.ttbox.kodifin.model.MediaKind
 import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
+import io.github.ttbox.kodifin.testing.awaitRequest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
@@ -99,8 +100,8 @@ class MediaServerMediaTest {
             ),
             series.seasons,
         )
-        assertEquals("/Sessions", server.next().path())
-        val seasons = server.next()
+        assertEquals("/Sessions", server.awaitRequest().path())
+        val seasons = server.awaitRequest()
         assertEquals("/Shows/se1/Seasons", seasons.path())
         assertEquals("u1", seasons.url.queryParameter("userId"))
 
@@ -124,7 +125,7 @@ class MediaServerMediaTest {
             ),
             episodes,
         )
-        val r = server.next()
+        val r = server.awaitRequest()
         assertEquals("/Shows/se1/Episodes", r.path())
         assertEquals("sa2", r.url.queryParameter("seasonId"))
         assertEquals("u1", r.url.queryParameter("userId"))
@@ -134,7 +135,7 @@ class MediaServerMediaTest {
         // Dossier inconnu : parcours générique.
         json("""{"Items":[]}""")
         c.browse("autre")
-        val generic = server.next()
+        val generic = server.awaitRequest()
         assertEquals("/Items", generic.path())
         assertEquals("autre", generic.url.queryParameter("ParentId"))
     }
@@ -144,10 +145,10 @@ class MediaServerMediaTest {
         val c = controller(DeviceKind.EMBY)
         json("""{"Items":[{"Id":"sa1","Name":"Saison 1","Type":"Season","SeriesId":"se1"}]}""")
         c.browse("se1")
-        assertEquals("/Users/u1/Items", server.next().path())
+        assertEquals("/Users/u1/Items", server.awaitRequest().path())
         json("""{"Items":[]}""")
         c.browse("sa1")
-        val r = server.next()
+        val r = server.awaitRequest()
         assertEquals("/Shows/se1/Episodes", r.path())
         assertEquals("u1", r.url.queryParameter("UserId"))
         assertEquals("sa1", r.url.queryParameter("seasonId"))
@@ -156,8 +157,8 @@ class MediaServerMediaTest {
         server.enqueue(MockResponse.Builder().code(404).build())
         json("""{"Items":[{"Id":"x","Name":"X"}]}""")
         assertEquals(listOf("x"), c.browse("sa1").map { it.id })
-        server.next()
-        val fallback = server.next()
+        server.awaitRequest()
+        val fallback = server.awaitRequest()
         assertEquals("/Users/u1/Items", fallback.path())
         assertEquals("sa1", fallback.url.queryParameter("ParentId"))
     }
@@ -167,7 +168,7 @@ class MediaServerMediaTest {
         val c = controller()
         json(session("""{"Id":"m1","Name":"Alien","Type":"Movie"}"""))
         assertNull(c.currentSeries())
-        server.next()
+        server.awaitRequest()
 
         json(session("""{"Id":"e5","Name":"Le Retour","Type":"Episode"}"""))
         json("""{"Id":"e5","Name":"Le Retour","Type":"Episode","SeriesId":"se1","SeasonId":"sa2","SeriesName":"Dark"}""")
@@ -176,9 +177,9 @@ class MediaServerMediaTest {
         assertEquals("se1", series.seriesId)
         assertEquals("Dark", series.title)
         assertEquals("sa2", series.currentSeasonId)
-        server.next()
-        assertEquals("/Items/e5", server.next().path())
-        assertEquals("/Shows/se1/Seasons", server.next().path())
+        server.awaitRequest()
+        assertEquals("/Items/e5", server.awaitRequest().path())
+        assertEquals("/Shows/se1/Seasons", server.awaitRequest().path())
     }
 
     @Test
@@ -227,7 +228,7 @@ class MediaServerMediaTest {
         val found = c.search(" alien ", setOf(MediaKind.MOVIE, MediaKind.EPISODE), limit = 20)
         assertEquals(listOf("m1", "e1"), found.map { it.id })
         assertEquals(listOf(MediaKind.MOVIE, MediaKind.EPISODE), found.map { it.kind })
-        val r = server.next()
+        val r = server.awaitRequest()
         assertEquals("/Items", r.path())
         assertEquals("u1", r.url.queryParameter("userId"))
         assertEquals("alien", r.url.queryParameter("searchTerm"))
@@ -240,10 +241,10 @@ class MediaServerMediaTest {
         json("""{"Items":[{"Id":"al1","Name":"Alice live","Type":"MusicAlbum"}]}""")
         val music = c.search("alice", setOf(MediaKind.ARTIST, MediaKind.ALBUM))
         assertEquals(listOf(MediaKind.ARTIST, MediaKind.ALBUM), music.map { it.kind })
-        val artists = server.next()
+        val artists = server.awaitRequest()
         assertEquals("/Artists", artists.path())
         assertEquals("alice", artists.url.queryParameter("searchTerm"))
-        assertEquals("MusicAlbum", server.next().url.queryParameter("IncludeItemTypes"))
+        assertEquals("MusicAlbum", server.awaitRequest().url.queryParameter("IncludeItemTypes"))
     }
 
     @Test
@@ -251,7 +252,7 @@ class MediaServerMediaTest {
         val c = controller(DeviceKind.EMBY)
         json("""{"Items":[]}""")
         c.search("dark", setOf(MediaKind.SERIES))
-        val r = server.next()
+        val r = server.awaitRequest()
         assertEquals("/Users/u1/Items", r.path())
         assertEquals("Series", r.url.queryParameter("IncludeItemTypes"))
     }
@@ -262,7 +263,7 @@ class MediaServerMediaTest {
         val bytes = byteArrayOf(1, 2, 3, 4)
         server.enqueue(MockResponse.Builder().body(Buffer().write(bytes)).build())
         assertArrayEquals(bytes, c.image("i1/Primary/abc", 300))
-        val r = server.next()
+        val r = server.awaitRequest()
         assertEquals("/Items/i1/Images/Primary", r.path())
         assertEquals("300", r.url.queryParameter("maxWidth"))
         assertEquals("85", r.url.queryParameter("quality"))
@@ -273,7 +274,7 @@ class MediaServerMediaTest {
 
         server.enqueue(MockResponse.Builder().code(404).build())
         assertNull(c.image("i1/Thumb", 99_999))
-        assertEquals("3840", server.next().url.queryParameter("maxWidth"))
+        assertEquals("3840", server.awaitRequest().url.queryParameter("maxWidth"))
 
         // Clés invalides : aucune requête.
         val before = server.requestCount
@@ -289,7 +290,7 @@ class MediaServerMediaTest {
         val c = controller(DeviceKind.EMBY)
         server.enqueue(MockResponse.Builder().body("x").build())
         c.image("42/Primary", 200)
-        val r = server.next()
+        val r = server.awaitRequest()
         assertEquals("tok", r.headers["X-Emby-Token"])
         assertNull(r.url.queryParameter("api_key"))
     }
@@ -300,7 +301,7 @@ class MediaServerMediaTest {
         server.enqueue(MockResponse.Builder().body(Buffer().write(ByteArray((MediaServerController.MAX_IMAGE_BYTES + 1).toInt()))).build())
         val big = expectFailure<RemoteException> { c.image("i1/Primary", 100) }
         assertEquals(RemoteError.ResponseTooLarge(server.url("/").host, MediaServerController.MAX_IMAGE_BYTES), big.reason)
-        server.next()
+        server.awaitRequest()
 
         MockWebServer().use { other ->
             other.start()

@@ -92,6 +92,8 @@ class MediaServerInfoTest {
         val c = controller()
         json("""{"Id":"e2","Name":"I'm Home","Type":"Episode","Overview":"Résumé"}""")
         assertEquals("Résumé", c.itemInfo("e2")!!.overview)
+        // 404 aussi sur la route `/Users/{userId}/Items/{id}` d'avant Jellyfin 10.9 : élément absent.
+        server.enqueue(MockResponse.Builder().code(404).build())
         server.enqueue(MockResponse.Builder().code(404).build())
         assertNull(c.itemInfo("absent"))
     }
