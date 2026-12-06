@@ -11,6 +11,7 @@ import io.github.ttbox.kodifin.data.ImportReport
 import io.github.ttbox.kodifin.data.InvalidExportException
 import io.github.ttbox.kodifin.data.QrPayload
 import io.github.ttbox.kodifin.model.Device
+import io.github.ttbox.kodifin.text.AppException
 import io.github.ttbox.kodifin.text.UiText
 import io.github.ttbox.kodifin.text.toUiText
 import kotlinx.coroutines.CoroutineDispatcher
@@ -78,8 +79,6 @@ class TransferViewModel(
 
     fun setReplaceExisting(replace: Boolean) = _state.update { it.copy(replaceExisting = replace) }
 
-    fun dismissMessage() = _state.update { it.copy(message = null, isError = false) }
-
     private suspend fun refreshQr() {
         val s = _state.value
         val ids = s.selectedId?.let { listOf(it) }
@@ -101,18 +100,29 @@ class TransferViewModel(
         UiText.Plural(R.plurals.transfer_exported, n)
     }
 
-    /** Texte à partager : export complet, compact. */
-    suspend fun shareText(): String = deps.export(null, prettyPrint = false)
+    /** Export complet compact remis à [send] (feuille de partage). */
+    fun shareWith(send: suspend (String) -> Unit) = run(R.string.transfer_error_write) {
+        send(deps.export(null, prettyPrint = false))
+        null
+    }
 
-    /** Import d'un texte lu par [read] (fichier, presse-papiers, QR code scanné). */
-    fun importFrom(read: suspend () -> String?) = run(R.string.transfer_error_read) {
+    /**
+     * Import d'un texte lu par [read] (fichier, QR code scanné). Texte vide : [empty] affiché
+     * comme erreur, ou rien si `null`.
+     */
+    fun importFrom(empty: UiText? = null, read: suspend () -> String?) = run(R.string.transfer_error_read) {
         val text = withContext(io) { read() }
-        if (text.isNullOrBlank()) return@run null
+        if (text.isNullOrBlank()) {
+            if (empty != null) throw AppException(empty)
+            return@run null
+        }
         val policy = if (_state.value.replaceExisting) ImportPolicy.REPLACE_EXISTING else ImportPolicy.SKIP_EXISTING
         importSummary(deps.import(text, policy))
     }
 
     fun importText(text: String) = importFrom { text }
+
+    fun importClipboard(read: suspend () -> String?) = importFrom(UiText.Res(R.string.transfer_clipboard_empty), read)
 
     /**
      * [block] renvoie le message de réussite (`null` : rien à signaler). [ioError] : format
@@ -125,6 +135,8 @@ class TransferViewModel(
             _state.update { it.copy(busy = false, message = message, isError = false) }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: AppException) {
+            _state.update { it.copy(busy = false, message = e.text, isError = true) }
         } catch (e: InvalidExportException) {
             // Raison du refus fournie par le format d'export (data/).
             _state.update { it.copy(busy = false, message = e.text, isError = true) }

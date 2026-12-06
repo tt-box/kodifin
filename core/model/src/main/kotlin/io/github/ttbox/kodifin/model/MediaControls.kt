@@ -81,19 +81,19 @@ interface SupportsChapters {
 }
 
 /** Commandes d'interface de l'appareil (affichage à l'écran). */
-enum class UiCommand(val label: String) {
-    OSD("Menu de lecture (OSD)"),
-    CONTEXT_MENU("Menu contextuel"),
-    CODEC_INFO("Informations codec"),
-    FULLSCREEN("Plein écran"),
-    HOME_SCREEN("Accueil"),
-    SETTINGS("Paramètres"),
-    SEARCH("Recherche"),
-    PAGE_UP("Page précédente"),
-    PAGE_DOWN("Page suivante"),
-    CHANNEL_UP("Chaîne suivante"),
-    CHANNEL_DOWN("Chaîne précédente"),
-    GUIDE("Guide TV"),
+enum class UiCommand {
+    OSD,
+    CONTEXT_MENU,
+    CODEC_INFO,
+    FULLSCREEN,
+    HOME_SCREEN,
+    SETTINGS,
+    SEARCH,
+    PAGE_UP,
+    PAGE_DOWN,
+    CHANNEL_UP,
+    CHANNEL_DOWN,
+    GUIDE,
 }
 
 /**
@@ -111,12 +111,12 @@ interface SupportsUiCommands {
     suspend fun uiCommand(command: UiCommand)
 }
 
-enum class PowerAction(val label: String) {
-    SUSPEND("Mettre en veille"),
-    HIBERNATE("Mettre en veille prolongée"),
-    SHUTDOWN("Éteindre"),
-    REBOOT("Redémarrer"),
-    QUIT_APP("Quitter l'application"),
+enum class PowerAction {
+    SUSPEND,
+    HIBERNATE,
+    SHUTDOWN,
+    REBOOT,
+    QUIT_APP,
 }
 
 /** Alimentation de la machine pilotée (à confirmer par l'utilisateur avant l'appel). */
@@ -139,17 +139,17 @@ interface SupportsLibraryMaintenance {
 }
 
 /** Nature d'un élément de bibliothèque (filtres de recherche, icône, action par défaut). */
-enum class MediaKind(val label: String) {
-    MOVIE("Films"),
-    SERIES("Séries"),
-    SEASON("Saisons"),
-    EPISODE("Épisodes"),
-    ARTIST("Artistes"),
-    ALBUM("Albums"),
-    SONG("Titres"),
-    CHANNEL("Chaînes TV"),
-    FOLDER("Dossiers"),
-    OTHER("Autres"),
+enum class MediaKind {
+    MOVIE,
+    SERIES,
+    SEASON,
+    EPISODE,
+    ARTIST,
+    ALBUM,
+    SONG,
+    CHANNEL,
+    FOLDER,
+    OTHER,
 }
 
 /** Élément de bibliothèque, de file d'attente, de chaîne TV ou de favori. */
@@ -299,4 +299,14 @@ interface SupportsTargets {
     suspend fun targets(): List<PlaybackTarget>
     val currentTargetId: String?
     suspend fun selectTarget(id: String)
+}
+
+/**
+ * Contrôleur dont [RemoteController.disconnect] agit sur l'appareil lui-même (fin de la session
+ * Cast, donc de la diffusion). [detach] ne libère que ce que le téléphone a ouvert : à utiliser
+ * quand la connexion est remplacée (reconnexion, perte de liaison, réseau refusé), pas quand
+ * l'utilisateur quitte la télécommande.
+ */
+interface DetachableController {
+    suspend fun detach()
 }

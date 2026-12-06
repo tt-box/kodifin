@@ -35,7 +35,13 @@ class RemoteSessionTest {
         var current: RemoteController? = Ctrl("ancien")
         val messages = Channel<UiText>(Channel.UNLIMITED)
         val closed = mutableListOf<RemoteController>()
-        val session = RemoteSession(MutableStateFlow(RemoteUiState(connected = true)), messages, scope, dispatcher, { closed += it }) { current }
+        val quits = mutableListOf<Boolean>()
+        var allowed = true
+        val session = RemoteSession(
+            MutableStateFlow(RemoteUiState(connected = true)), messages, scope, dispatcher,
+            disconnect = { c, quit -> closed += c; quits += quit },
+            networkAllowed = { allowed },
+        ) { current }
     }
 
     @Test
@@ -79,6 +85,31 @@ class RemoteSessionTest {
         // Usage terminé en double : sans effet, pas de seconde fermeture.
         env.session.releaseRetained(c)
         assertEquals(listOf(c), env.closed)
+    }
+
+    @Test
+    fun `a deferred release keeps whether the user was quitting`() = runTest {
+        val env = Env(this, StandardTestDispatcher(testScheduler))
+        val c = env.current!!
+        env.session.retain(c)
+        env.session.release(c)
+        env.session.release(c, quit = true)
+        env.session.releaseRetained(c)
+        assertEquals(listOf(true), env.quits)
+        env.session.release(c)
+        assertEquals(listOf(true, false), env.quits)
+    }
+
+    @Test
+    fun `nothing is sent when the network is no longer allowed`() = runTest {
+        val env = Env(this, StandardTestDispatcher(testScheduler))
+        env.allowed = false
+        var sent = false
+        env.session.run { sent = true }
+        assertNull(env.session.load { sent = true })
+        advanceUntilIdle()
+        assertEquals(false, sent)
+        assertNull(env.messages.tryReceive().getOrNull())
     }
 
     @Test

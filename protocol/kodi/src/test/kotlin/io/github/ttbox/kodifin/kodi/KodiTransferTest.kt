@@ -54,6 +54,12 @@ class KodiTransferTest {
     }
 
     @Test
+    fun `kodi header suffix of an http stream is never passed on`() = runTest {
+        item("https://cdn/flux.m3u8|User-Agent=Kodi&Authorization=Bearer%20secret")
+        assertEquals("https://cdn/flux.m3u8", controller(web = null).currentMedia()!!.url)
+    }
+
+    @Test
     fun `http streams are passed through, other cases give null`() = runTest {
         item("https://cdn/flux.m3u8")
         assertEquals("https://cdn/flux.m3u8", controller(web = null).currentMedia()!!.url)

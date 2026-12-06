@@ -97,13 +97,6 @@ class RokuController(
         post(listOf("input", PLAY_ON_ROKU), query)
     }
 
-    /** Lance une chaîne par son identifiant (numérique, ou « dev » pour la chaîne en développement). */
-    suspend fun launch(appId: String) {
-        // Identifiant inséré dans le chemin : tout autre format est refusé (traversée de chemin).
-        if (!APP_ID.matches(appId)) throw RemoteException(RemoteError.ItemNotFound)
-        post(listOf("launch", appId))
-    }
-
     /** Commandes ECP refusées par le Roku (réglage « Contrôle par applications mobiles »). */
     class RokuAccessDeniedException(cause: Throwable? = null) : RemoteException(RemoteError.SetupRequired(Setup.ROKU_NETWORK_ACCESS), cause)
 
@@ -129,8 +122,6 @@ class RokuController(
             RemoteKey.VOLUME_DOWN to "VolumeDown",
             RemoteKey.MUTE to "VolumeMute",
         )
-
-        private val APP_ID = Regex("[A-Za-z0-9_]{1,64}")
 
         /** Extension du chemin → valeur `videoFormat` attendue par « Play on Roku ». */
         private val VIDEO_FORMATS = mapOf(

@@ -4,6 +4,7 @@
     android:configure="io.github.ttbox.kodifin.widget.WidgetConfigActivity"
     android:description="@string/widget_now_playing_description"
     android:initialLayout="@layout/glance_default_loading_layout"
+    android:previewLayout="@layout/widget_preview_now_playing"
     android:minWidth="110dp"
     android:minHeight="40dp"
     android:minResizeWidth="110dp"

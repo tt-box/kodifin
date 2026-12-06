@@ -45,7 +45,7 @@ import kotlin.coroutines.resumeWithException
 // Câblage du SDK Google Cast / MediaRouter : sans logique propre, non testable unitairement
 // (exclu de la mesure Kover). La logique est dans CastController, testée avec des faux.
 
-/** Un seul thread d'initialisation pour tout le processus (auparavant : un nouveau thread, jamais arrêté, par appel). */
+/** Un seul thread d'initialisation pour tout le processus : un thread par appel ne serait jamais arrêté. */
 private val castInitExecutor: Executor by lazy {
     Executors.newSingleThreadExecutor { Thread(it, "kodifin-cast-init").apply { isDaemon = true } }
 }
@@ -294,7 +294,7 @@ private class SdkCastMedia(private val client: RemoteMediaClient) : CastMediaPor
 
     override val currentItemId: Int? get() = client.mediaStatus?.currentItemId?.takeIf { it != MediaQueueItem.INVALID_ITEM_ID }
 
-    // Chaque commande attend la réponse du récepteur (comme load) : un refus n'est plus ignoré.
+    // Chaque commande attend la réponse du récepteur (comme load) : sinon un refus passerait inaperçu.
     override suspend fun setActiveTracks(ids: Set<Long>) {
         client.setActiveMediaTracks(ids.toLongArray()).awaitResult()
     }

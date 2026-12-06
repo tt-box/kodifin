@@ -123,8 +123,8 @@ class PinnedTlsTest {
     private fun otherFingerprint() = (if (fingerprint.startsWith("00")) "11" else "00") + fingerprint.substring(2)
 
     private companion object {
-        // Mot de passe et CN d'origine : le magasin ci-dessous a été généré avant le renommage
-        // Zapette → Kodifin. Ne pas les renommer sans régénérer le magasin.
+        // Mot de passe et CN sont figés dans le magasin ci-dessous : ne pas les modifier sans
+        // régénérer le magasin.
         val PASSWORD = "zapette".toCharArray()
 
         /** Magasin PKCS12 de test : clé EC et certificat auto-signé « CN=zapette-test » (alias `zap`). */

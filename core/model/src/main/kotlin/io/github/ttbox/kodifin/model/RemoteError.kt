@@ -3,9 +3,9 @@ package io.github.ttbox.kodifin.model
 /**
  * Raison typée d'un échec de communication, portée par [RemoteException].
  *
- * Les protocoles ne rédigent plus de phrases : ils choisissent une raison et ses paramètres
+ * Les protocoles ne rédigent pas de phrases : ils choisissent une raison et ses paramètres
  * (hôte, code, nom de service), et l'application la traduit dans la langue de l'utilisateur.
- * Le `message` des exceptions ne sert plus qu'aux journaux.
+ * Le `message` des exceptions ne sert qu'aux journaux.
  *
  * Ajouter un cas oblige l'application à le traduire (le `when` qui les traduit est exhaustif).
  */

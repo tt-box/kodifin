@@ -1,12 +1,11 @@
 package io.github.ttbox.kodifin.ui.remote
 
 import io.github.ttbox.kodifin.voice.SpeechRecognizerPort
+import io.github.ttbox.kodifin.model.DetachableController
 import io.github.ttbox.kodifin.model.SupportsFullscreen
 import io.github.ttbox.kodifin.model.SupportsItemInfo
 import io.github.ttbox.kodifin.model.MediaItemInfo
 import kotlinx.coroutines.flow.first
-import io.github.ttbox.kodifin.model.DeviceKind
-import io.github.ttbox.kodifin.model.SupportsTransferOut
 import io.github.ttbox.kodifin.data.LocalShare
 import io.github.ttbox.kodifin.model.SupportsMediaDetails
 import androidx.lifecycle.SavedStateHandle
@@ -33,8 +32,6 @@ import io.github.ttbox.kodifin.model.Capability
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.MediaDetails
 import io.github.ttbox.kodifin.model.MediaEntry
-import io.github.ttbox.kodifin.model.MediaKind
-import io.github.ttbox.kodifin.model.MediaSection
 import io.github.ttbox.kodifin.model.PersistsCredentials
 import io.github.ttbox.kodifin.model.PlaybackState
 import io.github.ttbox.kodifin.model.PowerAction
@@ -48,9 +45,6 @@ import io.github.ttbox.kodifin.model.SupportsNotify
 import io.github.ttbox.kodifin.model.SupportsPlayMode
 import io.github.ttbox.kodifin.model.SupportsPower
 import io.github.ttbox.kodifin.model.SupportsImages
-import io.github.ttbox.kodifin.model.SupportsQueue
-import io.github.ttbox.kodifin.model.SupportsSearch
-import io.github.ttbox.kodifin.model.SupportsSeries
 import io.github.ttbox.kodifin.model.SupportsSeekStep
 import io.github.ttbox.kodifin.model.SupportsSpeed
 import io.github.ttbox.kodifin.model.SupportsSyncOffset
@@ -214,7 +208,8 @@ class RemoteViewModel(
     private val _messages = Channel<UiText>(Channel.BUFFERED)
     val messages: Flow<UiText> = _messages.receiveAsFlow()
 
-    private var controller: RemoteController? = null
+    // Lu aussi depuis io (chargement des images via connectedAs).
+    @Volatile private var controller: RemoteController? = null
     private var connectJob: Job? = null
     private var playbackJob: Job? = null
     private var cleared = false
@@ -233,7 +228,11 @@ class RemoteViewModel(
     private var detailsJob: Job? = null
     private var infoJob: Job? = null
 
-    private val session = RemoteSession(_state, _messages, viewModelScope, io, ::disconnectNow) { controller }
+    private val session = RemoteSession(
+        _state, _messages, viewModelScope, io,
+        disconnect = ::disconnectNow,
+        networkAllowed = ::networkStillAllowed,
+    ) { controller }
 
     /** Volets de l'écran, chacun avec sa propre logique de chargement. */
     val queue = QueueFeature(session)
@@ -252,6 +251,13 @@ class RemoteViewModel(
     ) { key, width ->
         // Pas (encore) connecté : échec passager, l'image sera redemandée une fois connecté.
         val c = connectedAs<SupportsImages>() ?: throw IllegalStateException("non connecté")
+        // Restriction réseau revérifiée ici aussi (identifiants ou jeton joints à la requête).
+        // Lecture seule sur io : la coupure elle-même se fait sur le fil principal.
+        val device = _state.value.device
+        if (device != null && NetworkGuard.check(DeviceOptions.networkPolicy(device), deps.network) is NetworkCheck.Blocked) {
+            viewModelScope.launch { networkStillAllowed() }
+            throw IllegalStateException("réseau non autorisé")
+        }
         c.image(key, width)
     }
 
@@ -279,9 +285,12 @@ class RemoteViewModel(
         val device = _state.value.device ?: return
         // Restriction réseau : le signal de réveil n'est pas envoyé hors des réseaux autorisés.
         val check = NetworkGuard.check(DeviceOptions.networkPolicy(device), deps.network)
-        if (check is NetworkCheck.Blocked) {
-            _messages.trySend(check.message)
-            return
+        when (check) {
+            is NetworkCheck.Blocked -> {
+                _messages.trySend(check.message)
+                return
+            }
+            is NetworkCheck.Allowed -> check.warning?.let { _messages.trySend(it) }
         }
         viewModelScope.launch {
             if (!sendWake(device)) return@launch
@@ -351,6 +360,8 @@ class RemoteViewModel(
 
     /** Reprise sans reconnexion : suivi relancé, état et volets visibles relus. */
     private fun resume(c: RemoteController) {
+        // Le téléphone a pu changer de réseau pendant l'absence, sans reconnexion pour le revérifier.
+        if (!networkStillAllowed()) return
         refreshAbilities(c)
         refreshFullscreen(force = true)
         refreshTargets()
@@ -370,7 +381,7 @@ class RemoteViewModel(
             playbackJob = null
             controller?.let { old ->
                 controller = null
-                release(old)
+                release(old, replaced = true)
             }
             detailsJob?.cancel()
             infoJob?.cancel()
@@ -528,10 +539,13 @@ class RemoteViewModel(
         val main = coroutineContext[ContinuationInterceptor] ?: Dispatchers.Main
         var failures = 0
         while (true) {
+            if (!networkStillAllowed()) return@launch
             try {
                 withContext(io) {
                     c.playbackState().collect { s ->
                         withContext(main) {
+                            // networkLost annule ce suivi : la prochaine suspension l'arrête.
+                            if (!networkStillAllowed()) return@withContext
                             failures = 0
                             resumedObservation = false
                             _state.update { it.copy(playback = s) }
@@ -579,6 +593,31 @@ class RemoteViewModel(
                 connectionError = connectionDiagnosis(e, R.string.remote_connection_lost),
             )
         }
+    }
+
+    /**
+     * Restriction réseau revérifiée pendant la connexion (le téléphone peut changer de Wi-Fi sans
+     * que la liaison tombe) : hors réseau autorisé, la connexion est coupée et rien n'est envoyé.
+     * Pas de rappel réseau Android ici : la vérification se fait avant chaque envoi.
+     */
+    private fun networkStillAllowed(): Boolean {
+        val device = _state.value.device ?: return true
+        val check = NetworkGuard.check(DeviceOptions.networkPolicy(device), deps.network)
+        if (check !is NetworkCheck.Blocked) return true
+        networkLost(check.message)
+        return false
+    }
+
+    private fun networkLost(message: UiText) {
+        val c = controller ?: return
+        controller = null
+        playbackJob?.cancel()
+        playbackJob = null
+        // Retour sur un réseau autorisé : la reconnexion se fait au retour au premier plan ou par « Reconnecter ».
+        reconnectOnForeground = true
+        release(c)
+        _state.update { it.copy(connecting = false, connected = false, playback = null, networkBlocked = message) }
+        _messages.trySend(message)
     }
 
     private fun run(after: (() -> Unit)? = null, action: suspend (RemoteController) -> Unit) = session.run(after, action)
@@ -644,7 +683,6 @@ class RemoteViewModel(
         }
     }
 
-    /** Changement de média : recharge les volets visibles qui en dépendent. */
     /**
      * Fonctions, touches et capacités relues sur le contrôleur : elles peuvent changer avec le
      * client piloté (autre session Jellyfin) ; l'état n'est mis à jour que s'il y a une différence.
@@ -851,19 +889,26 @@ class RemoteViewModel(
     /**
      * Libère [c] : fermeture différée par la session tant qu'une opération en cours l'utilise
      * encore (transfert qui doit arrêter la lecture sur cet appareil), sinon immédiate.
+     * [replaced] : une nouvelle connexion au même appareil prend le relais (session Cast gardée).
      */
-    private fun release(c: RemoteController) = session.release(c)
+    private fun release(c: RemoteController, replaced: Boolean = false) = session.release(c, quit = !replaced)
 
-    /** Fermeture dans une portée applicative : celle du ViewModel est déjà annulée ici. */
-    private fun disconnectNow(c: RemoteController) {
+    /**
+     * Fermeture dans une portée applicative : celle du ViewModel est déjà annulée ici. Une
+     * connexion remplacée par une nouvelle ([quit] faux) ne doit pas agir sur l'appareil : fermer
+     * la session Cast arrêterait la diffusion que la nouvelle connexion vient de reprendre.
+     */
+    private fun disconnectNow(c: RemoteController, quit: Boolean) {
         deps.backgroundScope.launch {
-            withTimeoutOrNull(disconnectTimeoutMs) { runCatching { c.disconnect() } }
+            withTimeoutOrNull(disconnectTimeoutMs) {
+                runCatching { if (!quit && c is DetachableController) c.detach() else c.disconnect() }
+            }
         }
     }
 
     override fun onCleared() {
         cleared = true
-        controller?.let(::release)
+        controller?.let { release(it) }
         controller = null
         _messages.close()
     }

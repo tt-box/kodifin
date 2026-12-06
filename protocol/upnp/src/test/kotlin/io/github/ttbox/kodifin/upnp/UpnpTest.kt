@@ -1,17 +1,15 @@
 package io.github.ttbox.kodifin.upnp
 
+import io.github.ttbox.kodifin.model.ControlFeature
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.model.HttpStatusException
 import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.RemoteKey
+import io.github.ttbox.kodifin.model.RepeatMode
+import io.github.ttbox.kodifin.model.UnsupportedActionException
 import io.github.ttbox.kodifin.model.SsdpResponse
-import io.github.ttbox.kodifin.model.UdpDatagram
-import io.github.ttbox.kodifin.model.UdpDestination
-import io.github.ttbox.kodifin.model.UdpOptions
-import io.github.ttbox.kodifin.model.UdpSocket
-import io.github.ttbox.kodifin.model.UdpSocketFactory
 import io.github.ttbox.kodifin.model.sameHostRedirectsOnly
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -36,11 +34,10 @@ import org.junit.Before
 import org.junit.Test
 import org.xml.sax.SAXException
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TestTimeSource
 
 class UpnpXmlTest {
     private fun assertRefused(xml: String, reason: String) {
@@ -201,13 +198,13 @@ class UpnpXmlTest {
         assertNull(UpnpRendererController.parseUpnpBoolean("peut-être"))
         assertNull(UpnpRendererController.parseUpnpBoolean(null))
         val didl = UpnpRendererController.didlMetadata("http://nas/a.wav", "Titre & co")
-        assertEquals("Titre & co", UpnpRendererController.didlTitle(didl))
+        assertEquals("Titre & co", UpnpRendererController.didlInfo(didl)?.title)
         assertTrue(didl.contains("http-get:*:audio/wav:*"))
         assertTrue(didl.contains("object.item.audioItem.musicTrack"))
         assertTrue(UpnpRendererController.didlMetadata("http://nas/p.jpg", null).contains("<dc:title>p.jpg</dc:title>"))
-        assertNull(UpnpRendererController.didlTitle("NOT_IMPLEMENTED"))
-        assertNull(UpnpRendererController.didlTitle(""))
-        assertNull(UpnpRendererController.didlTitle("<pas fermé"))
+        assertNull(UpnpRendererController.didlInfo("NOT_IMPLEMENTED"))
+        assertNull(UpnpRendererController.didlInfo(""))
+        assertNull(UpnpRendererController.didlInfo("<pas fermé"))
     }
 
     @Test
@@ -254,6 +251,17 @@ class UpnpRendererTest {
     /** SCPD annoncé mais en erreur (500) : erreur de transport lors de sa lecture. */
     @Volatile private var scpdFails = false
 
+    /** SCPD d'AVTransport servi sur /AVT/scpd.xml (et annoncé) s'il n'est pas nul. */
+    @Volatile private var avtScpd: String? = null
+
+    /** Code de la faute UPnP renvoyée à SetPlayMode ; `null` : action acceptée. */
+    @Volatile private var playModeFault: String? = null
+
+    /** Débloqué quand GetTransportInfo atteint le serveur ; [transportReleased] : réponse partie. */
+    private val transportArrived = CountDownLatch(1)
+
+    @Volatile private var transportReleased = false
+
     private fun description() = """<?xml version="1.0"?>
         <root xmlns="urn:schemas-upnp-org:device-1-0">
           <device>
@@ -261,7 +269,7 @@ class UpnpRendererTest {
             <friendlyName>TV &amp; Salon</friendlyName>
             <UDN>uuid:1234</UDN>
             <serviceList>
-              <service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>$avtControl</controlURL></service>
+              <service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>$avtControl</controlURL>${if (avtScpd != null) "<SCPDURL>/AVT/scpd.xml</SCPDURL>" else ""}</service>
               <service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><controlURL>RC/control</controlURL>${if (rcScpd != null) "<SCPDURL>/RC/scpd.xml</SCPDURL>" else ""}</service>
             </serviceList>
           </device>
@@ -286,6 +294,7 @@ class UpnpRendererTest {
                     if (scpdFails) return error500()
                     return MockResponse.Builder().body(rcScpd.orEmpty()).build()
                 }
+                if (request.url.encodedPath == "/AVT/scpd.xml") return MockResponse.Builder().body(avtScpd.orEmpty()).build()
                 soapRequests += request
                 val action = request.headers["SOAPACTION"]!!.substringAfter('#').trim('"')
                 return when (action) {
@@ -300,7 +309,11 @@ class UpnpRendererTest {
                         MockResponse.Builder().body(soapResponse(action, "")).build()
                     }
                     "GetTransportInfo" -> {
-                        transportGate?.await(5, TimeUnit.SECONDS)
+                        transportArrived.countDown()
+                        transportGate?.let {
+                            it.await(5, TimeUnit.SECONDS)
+                            transportReleased = true
+                        }
                         if (transportFails) return error500()
                         MockResponse.Builder()
                             .body(soapResponse(action, "<CurrentTransportState>$transportState</CurrentTransportState>")).build()
@@ -328,6 +341,14 @@ class UpnpRendererTest {
                             "</s:Fault></s:Body></s:Envelope>",
                     ).build()
                     "Pause" -> MockResponse.Builder().code(403).build()
+                    "SetPlayMode" -> playModeFault?.let { code ->
+                        MockResponse.Builder().code(500).body(
+                            """<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault>""" +
+                                """<detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>$code</errorCode>""" +
+                                "<errorDescription>Invalid Action</errorDescription></UPnPError></detail>" +
+                                "</s:Fault></s:Body></s:Envelope>",
+                        ).build()
+                    } ?: MockResponse.Builder().body(soapResponse(action, "")).build()
                     else -> MockResponse.Builder().body(soapResponse(action, "")).build()
                 }
             }
@@ -596,16 +617,65 @@ class UpnpRendererTest {
         assertEquals(listOf("GetTransportInfo"), actions())
     }
 
+    private fun avtScpdWith(vararg actions: String) =
+        """<?xml version="1.0"?><scpd xmlns="urn:schemas-upnp-org:service-1-0"><actionList>""" +
+            actions.joinToString("") { "<action><name>$it</name></action>" } +
+            "</actionList></scpd>"
+
+    @Test
+    fun `play mode is hidden when the avtransport scpd does not declare SetPlayMode`() = runTest {
+        avtScpd = avtScpdWith("Play", "Stop", "GetTransportSettings")
+        val c = controller()
+        assertTrue("disponible tant que le SCPD n'est pas lu", c.isAvailable(ControlFeature.PLAY_MODE))
+        c.connect()
+        assertFalse(c.isAvailable(ControlFeature.PLAY_MODE))
+        assertTrue(c.isAvailable(ControlFeature.TRACKS))
+    }
+
+    @Test
+    fun `play mode stays available when the scpd declares it or cannot be read`() = runTest {
+        avtScpd = avtScpdWith("Play", "SetPlayMode")
+        val declared = controller().also { it.connect() }
+        assertTrue(declared.isAvailable(ControlFeature.PLAY_MODE))
+        avtScpd = null
+        val unknown = controller().also { it.connect() }
+        assertTrue(unknown.isAvailable(ControlFeature.PLAY_MODE))
+        avtScpd = "<scpd><pas-fermé>"
+        val unreadable = controller().also { it.connect() }
+        assertTrue(unreadable.isAvailable(ControlFeature.PLAY_MODE))
+    }
+
+    @Test
+    fun `a renderer answering invalid action hides play mode`() = runTest {
+        val c = controller()
+        playModeFault = "712"
+        expectFailure<UnsupportedActionException> { c.setShuffle(true) }
+        assertTrue("712 ne refuse que ce mode", c.isAvailable(ControlFeature.PLAY_MODE))
+        playModeFault = "401"
+        expectFailure<UnsupportedActionException> { c.setRepeat(RepeatMode.ALL) }
+        assertFalse(c.isAvailable(ControlFeature.PLAY_MODE))
+    }
+
+    @Test
+    fun `a location on another host than the device is never fetched`() = runTest {
+        val c = UpnpRendererController(
+            Device("u", "TV", DeviceKind.UPNP_RENDERER, "10.0.0.9", server.port, mapOf("location" to server.url("/desc.xml").toString())),
+            OkHttpClient(),
+        )
+        val e = expectFailure<RemoteException> { c.connect() }
+        assertEquals(RemoteError.InvalidAddress(server.url("/desc.xml").toString()), e.reason)
+        assertEquals(0, server.requestCount)
+    }
+
     @Test
     fun `cancelling the playback flow aborts the pending soap call`() = runBlocking {
         val gate = CountDownLatch(1).also { transportGate = it }
         val job = launch(Dispatchers.IO) { controller().playbackState().collect {} }
-        val waitStart = System.nanoTime()
-        while (soapRequests.isEmpty() && System.nanoTime() - waitStart < 5_000_000_000) Thread.sleep(5)
+        assertTrue(transportArrived.await(5, TimeUnit.SECONDS))
         assertEquals(listOf("GetTransportInfo"), actions())
-        val start = System.nanoTime()
         job.cancelAndJoin()
-        assertTrue("annulation trop lente", System.nanoTime() - start < 2_000_000_000)
+        // La porte est encore fermée : seule l'annulation de l'appel SOAP a pu rendre la main.
+        assertFalse("réponse du serveur attendue malgré l'annulation", transportReleased)
         assertTrue(job.isCancelled)
         gate.countDown()
     }
@@ -626,6 +696,19 @@ class SoapClientTest {
     }
 
     private val avt = "urn:schemas-upnp-org:service:AVTransport:1"
+
+    @Test
+    fun `connection failures are told apart`() = runTest {
+        fun failingWith(e: IOException) = OkHttpClient.Builder().addInterceptor { throw e }.build()
+        val timeout = expectFailure<RemoteException> {
+            SoapClient(failingWith(SocketTimeoutException())).invoke(server.url("/c").toString(), avt, "Stop")
+        }
+        assertEquals(RemoteError.Timeout, timeout.reason)
+        val refused = expectFailure<RemoteException> {
+            SoapClient(failingWith(IOException("refusée"))).invoke(server.url("/c").toString(), avt, "Stop")
+        }
+        assertEquals(RemoteError.Unreachable(server.hostName), refused.reason)
+    }
 
     @Test
     fun `oversized response is refused without being read whole`() = runTest {

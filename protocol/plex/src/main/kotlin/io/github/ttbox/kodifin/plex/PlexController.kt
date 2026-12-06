@@ -218,10 +218,6 @@ class PlexController(
         internal fun tokenAddresses(host: String, resolve: (String) -> List<InetAddress>): List<InetAddress>? =
             LocalNetwork.lanAddresses(host, resolve, allowLoopback = true)
 
-        /** Hôte du réseau local, boucle locale comprise : voir [LocalNetwork.isLocalHost]. */
-        internal fun isLocalHost(host: String, resolve: (String) -> List<InetAddress> = { emptyList() }): Boolean =
-            LocalNetwork.isLocalHost(host, resolve)
-
         /** Analyse une réponse GDM (`HTTP/1.0 200 OK` + en-têtes `Clé: valeur`). */
         fun parseGdm(payload: String, address: String): Device? {
             val lines = payload.split("\r\n", "\n")

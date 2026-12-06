@@ -123,9 +123,6 @@ class PlexAccountsTest {
     @Test
     fun `tokens never appear in toString`() {
         assertFalse(PlexPin(1, "ABCD", "secret-pin").toString().contains("secret-pin"))
-        val resource = PlexResource("Salon", "c1", accessToken = "secret-res").toString()
-        assertFalse(resource.contains("secret-res"))
-        assertTrue(resource.contains("Salon"))
     }
 
     // --- Lecteur en HTTPS : le client HTTP est fourni par l'appelant, le jeton reste local.

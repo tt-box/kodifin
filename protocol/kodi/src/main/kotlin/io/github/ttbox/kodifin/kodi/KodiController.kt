@@ -151,7 +151,9 @@ class KodiController(
 
     /**
      * Média en cours, servi par le serveur web de Kodi (`Files.PrepareDownload`) ; un flux déjà
-     * en HTTP est repris tel quel. Extensions, PVR et entrées sans fichier : `null`.
+     * en HTTP est repris sans le suffixe d'en-têtes de Kodi (`url|User-Agent=…&Authorization=…`),
+     * dont les identifiants ne doivent pas suivre l'adresse jusqu'à la cible. Extensions, PVR et
+     * entrées sans fichier : `null`.
      */
     override suspend fun currentMedia(): TransferableMedia? {
         val player = client.activePlayers().firstOrNull() ?: return null
@@ -162,7 +164,7 @@ class KodiController(
         }
         file ?: return null
         val url = when {
-            file.startsWith("http://") || file.startsWith("https://") -> file
+            file.startsWith("http://") || file.startsWith("https://") -> file.substringBefore('|')
             webBaseUrl == null -> return null
             else -> {
                 val path = try {

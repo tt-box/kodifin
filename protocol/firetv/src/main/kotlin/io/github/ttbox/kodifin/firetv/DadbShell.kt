@@ -26,7 +26,6 @@ import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Résultat brut d'une commande shell ADB. */
 internal data class ShellResult(val output: String, val exitCode: Int)
 
 /** Connexion ADB ouverte ; abstraite pour tester la logique de reconnexion sans appareil. */
@@ -99,14 +98,8 @@ class DadbShell internal constructor(
      */
     private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** Commande en cours : lien sur lequel elle est écrite, à fermer si l'appelant abandonne. */
-    private class Call {
-        @Volatile
-        var link: AdbLink? = null
-    }
-
     override suspend fun shell(command: String): String {
-        val call = Call()
+        val call = ShellCall(::dropLink)
         val work = worker.async { lock.withLock { execute(command, call) { isActive } } }
         return try {
             work.await()
@@ -114,12 +107,12 @@ class DadbShell internal constructor(
             // Appelant annulé : la commande non commencée est abandonnée, celle en cours est
             // interrompue en fermant son lien (elle échoue, la connexion sera rouverte).
             work.cancel()
-            call.link?.let(::dropLink)
+            call.abandon()
             throw e
         }
     }
 
-    private suspend fun execute(command: String, call: Call, active: () -> Boolean): String {
+    private suspend fun execute(command: String, call: ShellCall, active: () -> Boolean): String {
         val result = try {
             run(command, call, active)
         } catch (e: CancellationException) {
@@ -148,24 +141,29 @@ class DadbShell internal constructor(
      * Appelant parti entre-temps ([active] faux, après une connexion longue) : [command] n'est pas
      * écrite du tout.
      */
-    private suspend fun run(command: String, call: Call, active: () -> Boolean): ShellResult {
+    private suspend fun run(command: String, call: ShellCall, active: () -> Boolean): ShellResult {
         ensureOpen()
-        connection?.let { kept ->
-            call.link = kept
-            if (clock() - lastUse >= IDLE_PROBE_MS && !probe(kept)) {
-                dropConnection()
-                ensureOpen()
+        try {
+            connection?.let { kept ->
+                call.attach(kept)
+                if (clock() - lastUse >= IDLE_PROBE_MS && !probe(kept)) {
+                    dropConnection()
+                    ensureOpen()
+                }
             }
-        }
-        val link = connection ?: openLink()
-        if (!active()) throw CancellationException("commande abandonnée par l'appelant")
-        call.link = link
-        return try {
-            link.shell(command).also { lastUse = clock() }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            throw ShellFailure(e, connecting = false)
+            val link = connection ?: openLink()
+            if (!active()) throw CancellationException("commande abandonnée par l'appelant")
+            call.attach(link)
+            return try {
+                link.shell(command).also { lastUse = clock() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw ShellFailure(e, connecting = false)
+            }
+        } finally {
+            // Avant de rendre le verrou : le lien passe ensuite à la commande suivante.
+            call.detach()
         }
     }
 
@@ -360,7 +358,6 @@ internal class AdbOpening {
     private var link: AdbLink? = null
     private var claimed = false
 
-    /** Vrai une fois l'ouverture abandonnée. */
     @Volatile
     var aborted = false
         private set
@@ -410,6 +407,36 @@ internal class AdbOpening {
             (resources + listOfNotNull(link)).also { resources.clear() }
         }
         toClose.forEach { runCatching { it.close() } }
+    }
+}
+
+/**
+ * Lien utilisé par une commande, à fermer si son appelant abandonne. [abandon] et [detach] partagent
+ * un moniteur : un appelant parti après la fin de sa commande ne peut pas fermer le lien que la
+ * commande suivante vient de reprendre.
+ */
+internal class ShellCall(private val drop: (AdbLink) -> Unit) {
+    private var link: AdbLink? = null
+    private var abandoned = false
+
+    /** La commande va écrire sur [used] ; refusé si l'appelant est déjà parti. */
+    @Synchronized
+    fun attach(used: AdbLink) {
+        if (abandoned) throw CancellationException("commande abandonnée par l'appelant")
+        link = used
+    }
+
+    @Synchronized
+    fun detach() {
+        link = null
+    }
+
+    /** L'appelant est parti : le lien encore utilisé par sa commande est fermé. */
+    @Synchronized
+    fun abandon() {
+        abandoned = true
+        link?.let(drop)
+        link = null
     }
 }
 

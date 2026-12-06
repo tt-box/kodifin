@@ -71,6 +71,9 @@
     <string name="transfer_section_text">Texte</string>
     <string name="transfer_share">Partager</string>
     <string name="transfer_paste">Coller</string>
+    <string name="transfer_clipboard_empty">Presse-papiers vide.</string>
+    <string name="transfer_camera_blocked">Accès à la caméra refusé. Autorisez-le dans les réglages de l\'application pour scanner un QR code.</string>
+    <string name="transfer_open_app_settings">Ouvrir les réglages</string>
     <string name="transfer_section_qr">QR code</string>
     <string name="transfer_scan">Scanner un QR code</string>
     <string name="transfer_no_devices">Aucun appareil enregistré à afficher.</string>

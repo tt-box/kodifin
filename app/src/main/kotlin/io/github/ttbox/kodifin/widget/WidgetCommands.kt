@@ -162,12 +162,15 @@ class WidgetCommands(
             }
     }
 
-    /** Widgets supprimés de l'écran d'accueil. */
+    /**
+     * Widgets supprimés de l'écran d'accueil. Sous le verrou de chaque widget : une commande en
+     * cours se termine avant l'oubli, et celles qui suivent ne publient plus rien ([publish]).
+     */
     suspend fun forget(widgetIds: Collection<Int>) {
-        store.forget(widgetIds)
-        widgetIds.forEach {
-            locks.remove(it)
-            pendingKeys.remove(it)
+        widgetIds.forEach { id ->
+            locked(id) { store.forget(listOf(id)) }
+            locks.remove(id)
+            pendingKeys.remove(id)
         }
     }
 
@@ -268,7 +271,13 @@ class WidgetCommands(
         }
     }
 
+    /**
+     * Enregistre et affiche [model], seulement pour un widget associé : un widget oublié ne doit
+     * laisser ni contenu orphelin ni rendu programmé. Sans association, le widget affiche déjà
+     * « non configuré ».
+     */
     private suspend fun publish(widgetId: Int, model: WidgetUiModel) {
+        if (store.deviceFor(widgetId) == null) return
         store.save(widgetId, model)
         updater.update(widgetId)
         // État de lecture horodaté : nouveau rendu à son échéance, pour remplacer lecture/pause

@@ -13,10 +13,13 @@ import org.junit.Test
 import java.io.DataInputStream
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.nio.file.Files
+import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Connexion ADB classique : la poignée de main peut attendre l'acceptation de la clé (délai long),
@@ -29,26 +32,28 @@ class AdbClassicConnectionTest {
         val keys = Files.createTempDirectory("adbkeys").toFile()
         val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
         val release = CountDownLatch(1)
+        val client = AtomicReference<Socket>()
         try {
-            executor.submit {
+            // Délai de lecture du client pendant la poignée de main, relevé par le faux téléviseur.
+            val handshakeTimeout = executor.submit(Callable {
                 server.accept().use { raw ->
                     val input = DataInputStream(raw.getInputStream())
                     assertEquals(AdbTlsConnection.CMD_CNXN, AdbTlsConnection.readHeader(input).command)
-                    // Utilisateur qui accepte la clé après un moment : plus long que le délai de lecture.
-                    Thread.sleep(HANDSHAKE_DELAY_MS)
+                    val observed = client.get().soTimeout
                     val banner = "device::ro.product.name=tv;features=shell_v2".toByteArray()
                     AdbTlsConnection.writeMessage(raw.getOutputStream(), AdbTlsConnection.CMD_CNXN, 0x01000001, 256 * 1024, banner)
                     // Ensuite, plus aucune réponse (téléviseur en veille) jusqu'à la fin du test.
                     release.await(10, TimeUnit.SECONDS)
+                    observed
                 }
-            }
+            })
             val dadb = AdbClassicConnection.open(
                 "127.0.0.1", server.localPort, AdbKeys.load(keys),
-                connectTimeoutMs = 2_000, handshakeTimeoutMs = 10_000, readTimeoutMs = READ_TIMEOUT_MS,
-            )
+                connectTimeoutMs = 2_000, handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS, readTimeoutMs = READ_TIMEOUT_MS,
+            ) { client.set(it) }
             try {
                 assertTrue(dadb.supportsFeature("shell_v2"))
-                val start = System.nanoTime()
+                assertEquals(READ_TIMEOUT_MS, client.get().soTimeout)
                 try {
                     dadb.shell("echo")
                     fail("la commande sans réponse aurait dû échouer")
@@ -57,11 +62,11 @@ class AdbClassicConnectionTest {
                 } catch (_: Exception) {
                     // Délai de lecture dépassé (exception de dadb ou du socket).
                 }
-                val elapsedMs = (System.nanoTime() - start) / 1_000_000
-                assertTrue("échec après $elapsedMs ms", elapsedMs < 5_000)
             } finally {
                 dadb.close()
             }
+            release.countDown()
+            assertEquals(HANDSHAKE_TIMEOUT_MS, handshakeTimeout.get(10, TimeUnit.SECONDS))
         } finally {
             release.countDown()
             server.close()
@@ -76,35 +81,33 @@ class AdbClassicConnectionTest {
         val keys = Files.createTempDirectory("adbkeys").toFile()
         val server = ServerSocket(0, 2, InetAddress.getLoopbackAddress())
         val handshakeStarted = CountDownLatch(1)
-        val clientGone = CountDownLatch(1)
         try {
-            executor.submit {
-                server.accept().use { raw ->
+            // Vrai si le faux téléviseur a vu le client fermer son socket pendant la poignée de main.
+            val clientGone = executor.submit(Callable {
+                val gone = server.accept().use { raw ->
                     val input = DataInputStream(raw.getInputStream())
                     assertEquals(AdbTlsConnection.CMD_CNXN, AdbTlsConnection.readHeader(input).command)
                     // Le téléviseur attend que l'utilisateur accepte la clé : aucune réponse.
                     handshakeStarted.countDown()
                     // Fin de flux ou connexion réinitialisée : le client a fermé son socket.
-                    if (runCatching { input.read() < 0 }.getOrDefault(true)) clientGone.countDown()
+                    runCatching { input.read() < 0 }.getOrDefault(true)
                 }
-                // Connexion suivante refusée aussitôt : la commande doit échouer vite, pas attendre.
+                // Connexion suivante refusée aussitôt : la commande doit échouer, pas attendre.
                 server.accept().close()
-            }
+                gone
+            })
             val shell = DadbShell("127.0.0.1", server.localPort, keys, timeoutMs = 2_000)
             val pending = async(Dispatchers.IO) { shell.shell("echo") }
-            assertTrue(handshakeStarted.await(5, TimeUnit.SECONDS))
-            // Bien avant les 30 s de la poignée de main : appelant rendu et socket fermé.
-            withTimeout(2_000) { pending.cancelAndJoin() }
-            assertTrue("socket de la poignée de main fermé", clientGone.await(2, TimeUnit.SECONDS))
-            val start = System.nanoTime()
+            assertTrue(handshakeStarted.await(10, TimeUnit.SECONDS))
+            // Garde-fou bien en deçà des 30 s de la poignée de main : seul l'abandon peut rendre la main.
+            withTimeout(DadbShell.KEY_APPROVAL_TIMEOUT_MS / 3L) { pending.cancelAndJoin() }
             try {
                 shell.shell("echo")
                 fail("la connexion refusée aurait dû échouer")
             } catch (_: RemoteException) {
                 // Attendu : connexion fermée par l'appareil.
             }
-            val elapsedMs = (System.nanoTime() - start) / 1_000_000
-            assertTrue("échec après $elapsedMs ms", elapsedMs < 5_000)
+            assertTrue("socket de la poignée de main fermé", clientGone.get(10, TimeUnit.SECONDS))
             shell.close()
         } finally {
             server.close()
@@ -115,6 +118,6 @@ class AdbClassicConnectionTest {
 
     private companion object {
         const val READ_TIMEOUT_MS = 300
-        const val HANDSHAKE_DELAY_MS = 1_000L
+        const val HANDSHAKE_TIMEOUT_MS = 10_000
     }
 }

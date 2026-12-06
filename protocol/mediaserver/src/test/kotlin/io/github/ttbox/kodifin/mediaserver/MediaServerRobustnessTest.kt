@@ -53,7 +53,7 @@ class MediaServerRobustnessTest {
     }
 
     @Test
-    fun `stale session is forgotten, a new one is selected and the command retried`() = runTest {
+    fun `stale session fails the command instead of replaying it elsewhere`() = runTest {
         server.enqueue(status(404))
         server.enqueue(ok("""[{"Id":"tv2","SupportsRemoteControl":true}]"""))
         server.enqueue(status(204))
@@ -62,11 +62,15 @@ class MediaServerRobustnessTest {
             OkHttpClient(),
             "dev",
         )
-        controller.send(RemoteKey.PLAY_PAUSE)
-        assertEquals("/Sessions/old/Playing/PlayPause", server.next().url.encodedPath)
-        assertEquals("/Sessions", server.next().url.encodedPath)
-        assertEquals("/Sessions/tv2/Playing/PlayPause", server.next().url.encodedPath)
+        val e = expectFailure<RemoteException> { controller.send(RemoteKey.STOP) }
+        assertEquals(RemoteError.NoControllableClient, e.reason)
+        assertEquals("/Sessions/old/Playing/Stop", server.next().url.encodedPath)
+        assertEquals("Stop jamais envoyé à une autre session", 1, server.requestCount)
         assertNull("la session disparue ne doit pas être reconduite", controller.persistableExtras()["sessionId"])
+        // Commande suivante : nouvelle sélection automatique.
+        controller.send(RemoteKey.UP)
+        assertEquals("/Sessions", server.next().url.encodedPath)
+        assertEquals("/Sessions/tv2/Command", server.next().url.encodedPath)
     }
 
     @Test

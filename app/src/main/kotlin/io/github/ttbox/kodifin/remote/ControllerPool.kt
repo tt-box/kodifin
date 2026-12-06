@@ -19,25 +19,30 @@ import kotlinx.coroutines.sync.withLock
  * impose une nouvelle connexion, mais pas la réécriture des secrets et jetons (jeton Jellyfin/Emby
  * enregistré chiffré juste après la connexion), qui ne change pas la connexion déjà authentifiée.
  * [release] doit pouvoir s'exécuter depuis une coroutine annulée.
+ *
+ * Le minuteur seul ne suffit pas : il ne court pas tant que le processus est gelé (mis en cache)
+ * ou l'appareil en veille profonde. L'échéance est donc aussi vérifiée par [take], sur [clock]
+ * (ms, monotone et comptant la veille : `SystemClock.elapsedRealtime` en production).
  */
 class ControllerPool(
     private val scope: CoroutineScope,
     private val idleMs: Long,
+    private val clock: () -> Long,
     private val release: suspend (Device, RemoteController) -> Unit,
 ) {
-    private class Entry(val device: Device, val controller: RemoteController, val timer: Job)
+    private class Entry(val device: Device, val controller: RemoteController, val deadline: Long, val timer: Job)
 
     private val entries = HashMap<String, Entry>()
     private val lock = Mutex()
 
-    /** Connexion ouverte de [device] retirée du pool (usage exclusif), ou `null`. */
+    /** Connexion ouverte de [device] retirée du pool (usage exclusif), ou `null` (absente, périmée ou autres réglages). */
     suspend fun take(device: Device): RemoteController? {
         val stale: Entry?
         val reused: RemoteController?
         lock.withLock {
             val entry = entries.remove(device.id) ?: return null
             entry.timer.cancel()
-            if (sameConnection(entry.device, device)) {
+            if (clock() < entry.deadline && sameConnection(entry.device, device)) {
                 reused = entry.controller
                 stale = null
             } else {
@@ -62,7 +67,7 @@ class ControllerPool(
                 val expired = lock.withLock { entries[device.id]?.takeIf { it.controller === c }?.also { entries.remove(device.id) } }
                 expired?.let { release(it.device, it.controller) }
             }
-            entries.put(device.id, Entry(device, c, timer))
+            entries.put(device.id, Entry(device, c, clock() + idleMs, timer))
         }
         replaced?.let {
             it.timer.cancel()

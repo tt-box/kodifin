@@ -15,6 +15,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
+import java.net.URI
+import java.net.URISyntaxException
 import java.util.Base64
 import java.util.zip.DataFormatException
 import java.util.zip.Deflater
@@ -49,8 +51,9 @@ data class MergePlan(val toSave: List<Device>, val report: ImportReport)
  *
  * Seules les options de connexion d'une liste blanche sont exportées (et acceptées à l'import) :
  * mots de passe (chiffrés ou non), jetons, identifiants de session ou de client n'en sortent
- * jamais et ne peuvent pas être injectés par un fichier. Le nom d'utilisateur ne sort pas non
- * plus (donnée personnelle lisible dans un QR code).
+ * jamais et ne peuvent pas être injectés par un fichier. Le nom d'utilisateur et les réseaux
+ * Wi-Fi autorisés (`wifi_ssids`, qui situent le domicile) ne sortent pas non plus : données
+ * personnelles lisibles dans un QR code.
  *
  * Les décisions de confiance TLS (`tls_insecure`, `tls_pin`) restent LOCALES : ni exportées ni
  * acceptées à l'import. Un fichier ou un QR code ne peut donc pas faire passer un appareil en
@@ -73,9 +76,12 @@ object DeviceExport {
     private const val MAX_OPTION_VALUE = 1024
 
     private val EXACT_OPTIONS = setOf(
-        "scheme", "timeout_s", "base_path", "upnp_alt_didl", "location",
+        "scheme", "timeout_s", "base_path", "upnp_alt_didl", "location", DeviceOptions.WIFI_ONLY,
     )
-    private val OPTION_PREFIXES = listOf("kodi_ws", "kodi_eventserver", "wol_", "wifi_")
+    private val OPTION_PREFIXES = listOf("kodi_ws", "kodi_eventserver", "wol_")
+
+    /** Restriction réseau locale : un import peut la durcir, jamais l'assouplir. */
+    private val NETWORK_RESTRICTION = setOf(DeviceOptions.WIFI_ONLY, DeviceOptions.WIFI_SSIDS)
 
     /** Garde-fou : même un préfixe autorisé ne laisse pas passer une clé à l'allure de secret. */
     private val SECRET_MARKERS = listOf(
@@ -174,14 +180,14 @@ object DeviceExport {
         }
         val options = when (val o = obj["options"]) {
             null, JsonNull -> emptyMap()
-            is JsonObject -> parseOptions(o) ?: return null
+            is JsonObject -> parseOptions(o, host) ?: return null
             else -> return null
         }
         return Device(id = id, name = name, kind = kind, host = host, port = port, extras = options)
     }
 
     /** Options valides de la liste blanche ; les clés inconnues ou secrètes sont écartées sans bruit. */
-    private fun parseOptions(o: JsonObject): Map<String, String>? {
+    private fun parseOptions(o: JsonObject, host: String): Map<String, String>? {
         if (o.size > MAX_OPTIONS) return null
         val out = LinkedHashMap<String, String>()
         for ((key, value) in o) {
@@ -190,13 +196,28 @@ object DeviceExport {
             val text = primitive.content
             if (text.length > MAX_OPTION_VALUE || !text.isPrintable()) return null
             if (!OPTION_KEY.matches(key) || !isExportableOption(key)) continue
-            if (key == "location" && !(text.startsWith("http://") || text.startsWith("https://"))) return null
+            if (key == "location" && !isLocationOf(text, host)) return null
             // Adresse de réveil hors du réseau local (IP publique…) : écartée, le paquet magique
             // retombe sur la diffusion générale du réseau local.
             if (key == DeviceOptions.WOL_BROADCAST && !DeviceOptions.isLocalBroadcast(text.trim())) continue
             out[key] = text
         }
         return out
+    }
+
+    /**
+     * URL de description UPnP en http(s) sur l'hôte même de l'appareil : un fichier ne peut pas
+     * faire interroger une autre machine que celle qu'il déclare.
+     */
+    internal fun isLocationOf(location: String, host: String): Boolean {
+        val uri = try {
+            URI(location)
+        } catch (_: URISyntaxException) {
+            return false
+        }
+        if (uri.scheme?.lowercase() !in setOf("http", "https")) return false
+        val locationHost = uri.host?.removeSurrounding("[", "]") ?: return false
+        return locationHost.equals(host, ignoreCase = true)
     }
 
     /** Port 1–65535 ; 0 seulement pour un rendu UPnP (adresse portée par `location`). */
@@ -252,7 +273,8 @@ object DeviceExport {
      * non vérifié et empreinte de confiance) ne sont conservés que si la cible de connexion (type,
      * hôte, port, schéma) est inchangée : un fichier ne peut pas rediriger un mot de passe
      * enregistré vers une autre machine, ni le faire passer en clair, ni changer le certificat
-     * auquel il est envoyé (le mode TLS n'est jamais lu dans le fichier).
+     * auquel il est envoyé (le mode TLS n'est jamais lu dans le fichier). La restriction réseau
+     * locale (Wi-Fi uniquement, SSID autorisés) est toujours conservée, quelle que soit la cible.
      */
     fun merge(existing: List<Device>, imported: DecodedExport, policy: ImportPolicy): MergePlan {
         val byId = existing.associateBy { it.id }
@@ -266,7 +288,8 @@ object DeviceExport {
                 current == null -> { toSave += device; added++ }
                 policy == ImportPolicy.SKIP_EXISTING -> skipped++
                 else -> {
-                    val merged = device.copy(extras = device.extras + preservedLocal(current, device))
+                    val local = current.extras.filterKeys { it in NETWORK_RESTRICTION }
+                    val merged = device.copy(extras = device.extras + preservedLocal(current, device) + local)
                     if (merged == current) skipped++ else { toSave += merged; updated++ }
                 }
             }

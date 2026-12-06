@@ -53,7 +53,7 @@ class AppContainer(context: Context) {
     /** Chiffrement des mots de passe conservés (Kodi), clé non exportable de l'Android Keystore. */
     private val secrets: SecretStore = KeystoreSecretStore()
 
-    /** Même fichier que l'ancien délégué `preferencesDataStore("kodifin")` : aucune donnée perdue. */
+    /** Fichier « kodifin » : nom à conserver, les appareils enregistrés y sont stockés. */
     val devices = DeviceRepository(
         DeviceRepository.createStore { appContext.preferencesDataStoreFile("kodifin") },
         secrets,

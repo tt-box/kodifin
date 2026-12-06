@@ -146,7 +146,7 @@ class ControllerFactoryRoutingTest {
         val tm = factory.httpFor(pinned).x509TrustManager
         assertTrue(tm is PinnedTrustManager)
         assertEquals(pin, (tm as PinnedTrustManager).pin)
-        // Sans empreinte (appareil ancien) : toute connexion est refusée tant que le certificat n'est pas épinglé.
+        // Sans empreinte enregistrée : toute connexion est refusée tant que le certificat n'est pas épinglé.
         val legacy = device(DeviceKind.KODI, mapOf("scheme" to "https", "tls_insecure" to "true"))
         assertSame(UnpinnedTrustManager, factory.httpFor(legacy).x509TrustManager)
         // Empreinte ignorée hors mode non vérifié.

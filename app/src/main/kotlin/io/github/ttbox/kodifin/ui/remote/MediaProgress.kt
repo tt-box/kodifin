@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -158,15 +162,32 @@ fun MediaProgress(
             )
         }
         if (chapters.size > 1) {
-            // Bande de chapitres : largeur proportionnelle à la durée (avec une largeur minimale
-            // touchable), chapitre courant en évidence.
+            // Bande de chapitres : largeur proportionnelle à la durée, chapitre courant en évidence.
+            // Chaque chapitre garde une cible tactile minimale : au-delà, la bande défile.
             BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                val weights = remember(chapters, durationMs, maxWidth) {
-                    chapterWeights(chapters, durationMs, if (maxWidth > 0.dp) CHAPTER_MIN_WIDTH / maxWidth else 0f)
+                val count = chapters.size
+                val band = chapterBandWidth(count, maxWidth.value, CHAPTER_MIN_WIDTH.value, CHAPTER_GAP.value).dp
+                val usable = band - CHAPTER_GAP * (count - 1)
+                val weights = remember(chapters, durationMs, usable) {
+                    chapterWeights(chapters, durationMs, if (usable > 0.dp) CHAPTER_MIN_WIDTH / usable else 0f)
+                }
+                val scroll = rememberScrollState()
+                val density = LocalDensity.current
+                val viewport = maxWidth
+                LaunchedEffect(current, band, viewport) {
+                    if (current != null && band > viewport) {
+                        val offset = chapterScrollOffset(weights, current, usable.value, CHAPTER_GAP.value, viewport.value)
+                        scroll.animateScrollTo(with(density) { offset.dp.roundToPx() })
+                    }
                 }
                 Row(
-                    Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(8.dp)),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .horizontalScroll(scroll)
+                        .width(band)
+                        .height(CHAPTER_MIN_WIDTH),
+                    horizontalArrangement = Arrangement.spacedBy(CHAPTER_GAP),
                 ) {
                     chapters.forEachIndexed { i, c ->
                         val weight = weights[i]
@@ -177,7 +198,7 @@ fun MediaProgress(
                         Surface(
                             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier
-                                .weight(weight)
+                                .width(usable * weight)
                                 .fillMaxHeight()
                                 .clickable(enabled = canSeek, onClickLabel = goTo) {
                                     haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
@@ -185,7 +206,7 @@ fun MediaProgress(
                                 }
                                 .semantics { contentDescription = description },
                         ) {
-                            if (weight > 0.06f) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text(
                                     c.name ?: "${i + 1}",
                                     style = MaterialTheme.typography.labelMedium,
@@ -204,8 +225,29 @@ fun MediaProgress(
     }
 }
 
-/** Largeur minimale d'un chapitre dans la bande : assez pour le toucher du doigt. */
-private val CHAPTER_MIN_WIDTH = 16.dp
+/** Largeur minimale d'un chapitre (et hauteur de la bande) : cible tactile Material de 48 dp. */
+private val CHAPTER_MIN_WIDTH = 48.dp
+
+/** Espace entre deux chapitres, compté dans la largeur de la bande. */
+private val CHAPTER_GAP = 2.dp
+
+/**
+ * Largeur totale (dp) de la bande de [count] chapitres : la largeur [available], ou davantage
+ * (la bande défile alors) pour que chacun ait au moins [minWidth], espaces [gap] compris.
+ */
+internal fun chapterBandWidth(count: Int, available: Float, minWidth: Float, gap: Float): Float =
+    if (count <= 0) available else maxOf(available, count * minWidth + (count - 1) * gap)
+
+/**
+ * Défilement (dp) qui centre le chapitre [index] dans la fenêtre [viewport] de la bande, borné à
+ * ses extrémités ; [usable] : largeur de la bande hors espaces.
+ */
+internal fun chapterScrollOffset(weights: List<Float>, index: Int, usable: Float, gap: Float, viewport: Float): Float {
+    val band = usable + gap * (weights.size - 1)
+    val start = usable * weights.take(index).sum() + gap * index
+    val width = usable * weights[index]
+    return (start + width / 2 - viewport / 2).coerceIn(0f, (band - viewport).coerceAtLeast(0f))
+}
 
 /**
  * Carte « avancement » pleine largeur (tablettes et téléphone couché) : titre compact sur une

@@ -1,5 +1,6 @@
 package io.github.ttbox.kodifin.remote
 
+import android.os.SystemClock
 import io.github.ttbox.kodifin.connection.DeviceOptions
 import io.github.ttbox.kodifin.connection.NetworkCheck
 import io.github.ttbox.kodifin.connection.NetworkGuard
@@ -45,8 +46,10 @@ class OneShotRemote(
      */
     keepAliveScope: CoroutineScope? = null,
     keepAliveMs: Long = KEEP_ALIVE_MS,
+    /** Horloge de l'échéance des connexions maintenues (voir [ControllerPool]). */
+    keepAliveClock: () -> Long = SystemClock::elapsedRealtime,
 ) {
-    private val pool = keepAliveScope?.let { ControllerPool(it, keepAliveMs, ::release) }
+    private val pool = keepAliveScope?.let { ControllerPool(it, keepAliveMs, keepAliveClock, ::release) }
 
     /** Version enregistrée de [device] (secrets et jetons compris), sinon [device] tel quel. */
     suspend fun stored(device: Device): Device = deps.loadDevice(device.id) ?: device
@@ -111,7 +114,7 @@ class OneShotRemote(
 
     /**
      * Crée et connecte un contrôleur pour [stored], jeton obtenu enregistré. Rend le contrôleur et
-     * l'appareil tel qu'il est désormais enregistré (extras obtenus à la connexion fusionnés). En
+     * l'appareil tel qu'enregistré après la connexion (extras obtenus fusionnés). En
      * cas d'échec ou d'annulation après la création, le contrôleur est libéré avant de relancer
      * (sinon : WebSocket Kodi qui se reconnecte indéfiniment, session ADB laissée ouverte).
      */
@@ -210,7 +213,7 @@ class OneShotRemote(
 
     /**
      * Jeton obtenu à la connexion (Jellyfin/Emby) : enregistré comme le fait la télécommande. Rend
-     * [device] tel qu'il est désormais enregistré (extras fusionnés), pour que le pool reconnaisse
+     * [device] tel qu'enregistré (extras fusionnés), pour que le pool reconnaisse
      * l'appareil relu au prochain appui ; [device] inchangé si l'enregistrement a échoué.
      */
     private suspend fun persistCredentials(device: Device, c: RemoteController): Device {

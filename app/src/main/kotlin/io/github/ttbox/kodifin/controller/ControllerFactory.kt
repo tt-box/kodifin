@@ -21,7 +21,6 @@ import io.github.ttbox.kodifin.model.RemoteController
 import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.plex.PlexController
-import io.github.ttbox.kodifin.plex.PlexIdentity
 import io.github.ttbox.kodifin.roku.RokuController
 import io.github.ttbox.kodifin.upnp.UpnpRendererController
 import okhttp3.OkHttpClient

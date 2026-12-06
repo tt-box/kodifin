@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Widget « Lecture en cours » (écran d'accueil). -->
+    <string name="widget_now_playing_label">Lecture en cours</string>
     <string name="widget_now_playing_description">Titre en cours et commandes de lecture d\'un appareil</string>
     <string name="widget_config_title">Appareil du widget</string>
     <string name="widget_config_empty">Aucun appareil enregistré : ajoutez-en un dans Kodifin.</string>
@@ -20,6 +21,8 @@
     <string name="widget_refresh">Actualiser</string>
 
     <!-- Widget « Raccourci appareil » et « Pavé directionnel ». -->
+    <string name="widget_shortcut_label">Raccourci appareil</string>
+    <string name="widget_dpad_label">Pavé directionnel</string>
     <string name="widget_shortcut_description">Raccourci vers la télécommande d\'un appareil, avec réveil</string>
     <string name="widget_dpad_description">Pavé directionnel d\'un appareil</string>
     <string name="widget_wake">Réveiller</string>

@@ -19,11 +19,8 @@ import java.io.File
 interface WidgetStore {
     suspend fun deviceFor(widgetId: Int): String?
 
-    /** Toutes les associations widget → appareil. */
     suspend fun bindings(): Map<Int, String>
 
-    /** Widgets associés à l'appareil [deviceId] (recherche inverse). */
-    suspend fun widgetsOf(deviceId: String): List<Int> = bindings().filterValues { it == deviceId }.keys.sorted()
     suspend fun bind(widgetId: Int, deviceId: String)
     suspend fun forget(widgetIds: Collection<Int>)
     suspend fun model(widgetId: Int): WidgetUiModel?

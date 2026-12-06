@@ -45,7 +45,7 @@ object InsecureTls {
     /**
      * Applique le mode non vérifié à [builder]. Avec [pin] (empreinte enregistrée par
      * « Faire confiance à ce certificat »), seul ce certificat est accepté ([PinnedTrustManager]).
-     * Sans empreinte (appareil configuré avant l'épinglage, import, empreinte jamais validée),
+     * Sans empreinte (appareil enregistré sans empreinte, import, empreinte jamais validée),
      * toute connexion est refusée ([UnpinnedTrustManager]) : accepter n'importe quel certificat
      * indéfiniment laisserait passer une interception sans que l'utilisateur le sache. Il doit
      * refaire confiance au certificat depuis les réglages de l'appareil.

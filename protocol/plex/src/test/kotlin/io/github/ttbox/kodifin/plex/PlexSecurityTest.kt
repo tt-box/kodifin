@@ -13,7 +13,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,7 +74,7 @@ class PlexTokenTest {
             "192.168.1.5.evil.com", "10.0.0.8.nip.io",
             // Noms courts : non résolus, résolus vers une IP publique, partiellement publics ou sans adresse.
             "inconnu", "public", "mixed", "empty", "plex.mixed.example",
-            // Suffixe local qui ne résout pas, ou qui résout vers une IP publique : plus cru sur parole.
+            // Suffixe local qui ne résout pas, ou qui résout vers une IP publique : jamais cru sur parole.
             "public.local", "absent.local",
         )
         for (host in refused) {
@@ -130,22 +130,21 @@ class PlexTokenTest {
 
     @Test
     fun `boundary addresses outside private ranges are refused`() {
+        val noDns: (String) -> List<InetAddress> = { emptyList() }
         listOf("172.15.0.1", "172.32.0.1", "192.169.0.1", "11.0.0.1", "2a00::1", "", "[]", "a..b", "-x")
-            .forEach { assertFalse("« $it » ne doit pas être local", PlexController.isLocalHost(it)) }
-        assertTrue(PlexController.isLocalHost("[fd12::5]"))
+            .forEach { assertNull("« $it » ne doit pas être local", PlexController.tokenAddresses(it, noDns)) }
+        assertNotNull(PlexController.tokenAddresses("[fd12::5]", noDns))
         // Nom court : local seulement s'il résout vers une adresse privée.
-        assertFalse(PlexController.isLocalHost("HTPC"))
-        assertTrue(PlexController.isLocalHost("HTPC") { listOf(InetAddress.getByName("10.0.0.2")) })
-        assertFalse(PlexController.isLocalHost("HTPC") { listOf(InetAddress.getByName("1.1.1.1")) })
-        assertFalse(PlexController.isLocalHost("HTPC") { throw UnknownHostException(it) })
-        // Nom qualifié hors suffixe local : local seulement si TOUTES ses adresses sont privées.
-        assertTrue(PlexController.isLocalHost("htpc.home.loc") { listOf(InetAddress.getByName("192.168.1.20")) })
-        assertTrue(PlexController.isLocalHost("nas.example.org") { listOf(InetAddress.getByName("10.0.0.2"), InetAddress.getByName("fd00::2")) })
-        assertFalse(PlexController.isLocalHost("plex.example.org") { listOf(InetAddress.getByName("10.0.0.2"), InetAddress.getByName("8.8.8.8")) })
-        assertFalse(PlexController.isLocalHost("plex.example.org") { listOf(InetAddress.getByName("2a00::1")) })
-        assertFalse(PlexController.isLocalHost("htpc.home.loc") { emptyList() })
-        assertFalse(PlexController.isLocalHost("htpc.home.loc") { throw UnknownHostException(it) })
-        assertFalse("sans résolveur : non local", PlexController.isLocalHost("htpc.home.loc"))
+        assertNull(PlexController.tokenAddresses("HTPC", noDns))
+        assertNotNull(PlexController.tokenAddresses("HTPC") { listOf(InetAddress.getByName("10.0.0.2")) })
+        assertNull(PlexController.tokenAddresses("HTPC") { listOf(InetAddress.getByName("1.1.1.1")) })
+        assertNull(PlexController.tokenAddresses("HTPC") { throw UnknownHostException(it) })
+        // Local seulement si TOUTES les adresses résolues sont privées.
+        assertNotNull(PlexController.tokenAddresses("htpc.home.loc") { listOf(InetAddress.getByName("192.168.1.20")) })
+        assertNotNull(PlexController.tokenAddresses("nas.example.org") { listOf(InetAddress.getByName("10.0.0.2"), InetAddress.getByName("fd00::2")) })
+        assertNull(PlexController.tokenAddresses("plex.example.org") { listOf(InetAddress.getByName("10.0.0.2"), InetAddress.getByName("8.8.8.8")) })
+        assertNull(PlexController.tokenAddresses("plex.example.org") { listOf(InetAddress.getByName("2a00::1")) })
+        assertNull(PlexController.tokenAddresses("salon.local", noDns))
     }
 
     @Test

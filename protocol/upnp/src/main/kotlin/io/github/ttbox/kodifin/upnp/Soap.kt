@@ -7,6 +7,7 @@ import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.XML_MEDIA_TYPE
 import io.github.ttbox.kodifin.model.await
+import io.github.ttbox.kodifin.model.connectionFailure
 import io.github.ttbox.kodifin.upnp.UpnpXml.find
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -71,7 +72,7 @@ class SoapClient(private val http: OkHttpClient, private val maxBodyBytes: Long 
         } catch (e: RedirectRefusedException) {
             throw RemoteException(RemoteError.RedirectRefused, e)
         } catch (e: IOException) {
-            throw RemoteException(RemoteError.Unreachable(request.url.host), e)
+            throw RemoteException(connectionFailure(e, request.url.host), e)
         }
         val (code, body) = response.use { it.code to readBounded(it, request.url.host) }
         if (code !in 200..299 && code != 500) throw HttpStatusException(code)
@@ -123,9 +124,9 @@ class SoapClient(private val http: OkHttpClient, private val maxBodyBytes: Long 
     }
 
     private companion object {
-        /** `urn:<domaine>:service:<type>:<version>` (UPnP Device Architecture), ASCII seulement. */
         val UTF8_BOM = ByteString.of(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
 
+        /** `urn:<domaine>:service:<type>:<version>` (UPnP Device Architecture), ASCII seulement. */
         val SERVICE_TYPE = Regex("^urn:[A-Za-z0-9][A-Za-z0-9.-]*:service:[A-Za-z0-9_.-]+:[0-9]+$")
     }
 }

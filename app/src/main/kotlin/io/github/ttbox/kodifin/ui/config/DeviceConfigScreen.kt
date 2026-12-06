@@ -49,6 +49,7 @@ import io.github.ttbox.kodifin.connection.ConnectionTestResult
 import io.github.ttbox.kodifin.text.UiText
 import io.github.ttbox.kodifin.ui.text.asString
 import io.github.ttbox.kodifin.text.resolve
+import io.github.ttbox.kodifin.text.toUiText
 import io.github.ttbox.kodifin.connection.DeviceOptions
 import io.github.ttbox.kodifin.connection.NetworkGuard
 import io.github.ttbox.kodifin.connection.Problem
@@ -95,7 +96,6 @@ import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.container
 import io.github.ttbox.kodifin.data.DeviceSecrets
 import io.github.ttbox.kodifin.data.EditableDevice
-import io.github.ttbox.kodifin.mediaserver.MediaServerController
 import io.github.ttbox.kodifin.ui.config.accounts.MediaServerUserPicker
 import io.github.ttbox.kodifin.ui.config.accounts.QuickConnectPanel
 import io.github.ttbox.kodifin.model.Device
@@ -211,7 +211,8 @@ private fun DeviceConfigForm(
     // Empreinte du certificat de confiance (mode non vérifié) et options propres à Plex.
     var tlsPin by rememberSaveable { mutableStateOf(initial.tlsPin) }
     var plexClientId by rememberSaveable { mutableStateOf(initial.plexClientId) }
-    var plexTokenInput by rememberSaveable { mutableStateOf("") }
+    // Jeton saisi : jamais dans le Bundle d'état sauvegardé (comme le mot de passe).
+    var plexTokenInput by remember { mutableStateOf("") }
     var plexTokenCleared by rememberSaveable { mutableStateOf(false) }
     val hasStoredPlexToken = editing && prefill?.kind == DeviceKind.PLEX && prefill.extras.keys.any {
         it == DeviceSecrets.TOKEN || it == DeviceSecrets.ENCRYPTED_TOKEN
@@ -315,7 +316,7 @@ private fun DeviceConfigForm(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = resources.getString(R.string.config_save_failed, e.message.orEmpty())
+                error = resources.getString(R.string.config_save_failed, e.toUiText().resolve(resources))
             } finally {
                 saving = false
             }
@@ -324,7 +325,7 @@ private fun DeviceConfigForm(
 
     fun save() {
         val draft = draftOrNull() ?: return
-        // Désactive le bouton : un double appui enregistrait et ouvrait deux télécommandes.
+        // Bouton désactivé pendant l'enregistrement : un double appui ouvrirait deux télécommandes.
         saving = true
         scope.launch {
             try {
@@ -333,7 +334,7 @@ private fun DeviceConfigForm(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = resources.getString(R.string.config_save_failed, e.message.orEmpty())
+                error = resources.getString(R.string.config_save_failed, e.toUiText().resolve(resources))
             } finally {
                 saving = false
             }
@@ -395,7 +396,7 @@ private fun DeviceConfigForm(
                     TrustedCertificate(tlsPin, onForget = { tlsPin = "" })
                 }
             } else if (kind == DeviceKind.PLEX && mode.secure) {
-                // Réglage hérité d'une version antérieure : lu et reconduit, mais plus proposé.
+                // HTTPS non proposé pour Plex : un réglage déjà enregistré est reconduit, avec retour au HTTP possible.
                 WarningCard(stringResource(R.string.config_plex_legacy_https)) {
                     TextButton(onClick = { mode = ConnectionMode.HTTP; tlsPin = "" }) { Text(stringResource(R.string.config_switch_to_http)) }
                 }

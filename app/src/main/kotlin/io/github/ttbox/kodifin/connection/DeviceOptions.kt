@@ -64,7 +64,7 @@ data class AdvancedOptions(
     /** Plex : identifiant du lecteur ciblé (`clientIdentifier`), vide = résolu à la connexion. */
     val plexClientId: String = "",
 ) {
-    /** Compatibilité avec l'ancien interrupteur « HTTPS ». */
+    /** Connexion chiffrée, certificat vérifié ou non. */
     val https: Boolean get() = mode.secure
 }
 
@@ -125,18 +125,14 @@ object DeviceOptions {
 
     /**
      * Types pour lesquels le formulaire propose HTTPS. Plex en est retiré : l'API de contrôle du
-     * lecteur (port 32500) ne parle pas HTTPS en pratique. Un ancien appareil Plex enregistré
-     * avec `scheme=https` reste lu et reconduit tel quel ([readsHttps]).
+     * lecteur (port 32500) ne parle pas HTTPS en pratique. Un `scheme=https` déjà enregistré
+     * pour Plex reste lu et reconduit tel quel ([readsHttps]).
      */
     fun supportsHttps(kind: DeviceKind) =
         kind == DeviceKind.KODI || kind == DeviceKind.JELLYFIN || kind == DeviceKind.EMBY
 
-    /** Types dont un `scheme=https` enregistré est honoré (rétrocompatibilité Plex). */
+    /** Types dont un `scheme=https` enregistré est honoré (Plex compris, voir [supportsHttps]). */
     fun readsHttps(kind: DeviceKind) = supportsHttps(kind) || kind == DeviceKind.PLEX
-
-    /** HTTPS hérité d'une version antérieure, que le formulaire ne propose plus pour ce type. */
-    fun legacyHttps(device: Device?): Boolean =
-        device != null && !supportsHttps(device.kind) && connectionMode(device).secure
 
     /** Plex : identifiant client et jeton propres à l'appareil (options avancées). */
     fun supportsPlexOptions(kind: DeviceKind) = kind == DeviceKind.PLEX
@@ -207,7 +203,7 @@ object DeviceOptions {
      */
     fun apply(extras: Map<String, String>, kind: DeviceKind, o: AdvancedOptions): Map<String, String> = buildMap {
         putAll(extras - KEYS)
-        // Plex : le formulaire ne propose plus HTTPS, seul un réglage hérité est reconduit.
+        // Plex : HTTPS absent du formulaire, mais un réglage déjà enregistré est reconduit.
         if (readsHttps(kind) && o.mode.secure) {
             put(SCHEME, "https")
             if (o.mode == ConnectionMode.HTTPS_INSECURE) {
@@ -244,7 +240,7 @@ object DeviceOptions {
         }
     }
 
-    /** Mode de connexion enregistré ; un ancien `scheme=https` seul donne [ConnectionMode.HTTPS]. */
+    /** Mode de connexion enregistré ; `scheme=https` sans `tls_insecure` donne [ConnectionMode.HTTPS]. */
     fun connectionMode(device: Device): ConnectionMode = when {
         !readsHttps(device.kind) || device.extras[SCHEME] != "https" -> ConnectionMode.HTTP
         device.extras[TLS_INSECURE] == "true" -> ConnectionMode.HTTPS_INSECURE
@@ -256,7 +252,7 @@ object DeviceOptions {
 
     /**
      * Empreinte imposée aux connexions de l'appareil (mode non vérifié uniquement), ou `null` :
-     * appareil configuré avant l'épinglage ou importé, dont les connexions sont refusées
+     * appareil sans empreinte (importé, ou confiance jamais accordée), dont les connexions sont refusées
      * ([io.github.ttbox.kodifin.model.CertificatePinMissingException]) tant que l'utilisateur n'a
      * pas refait confiance au certificat.
      */
@@ -310,7 +306,7 @@ object DeviceOptions {
     fun wakeTarget(device: Device?): WakeTarget? {
         if (device == null || !supportsWakeOnLan(device.kind)) return null
         val mac = WakeOnLan.parseMac(device.extras[WOL_MAC].orEmpty()) ?: return null
-        // Adresse hors réseau local (enregistrée par une ancienne version ou un import) : ignorée.
+        // Adresse enregistrée hors réseau local : ignorée, repli sur la diffusion générale.
         val broadcast = device.extras[WOL_BROADCAST]?.trim()?.takeIf(::isLocalBroadcast) ?: DEFAULT_BROADCAST
         val port = device.extras[WOL_PORT]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: DEFAULT_WOL_PORT
         return WakeTarget(mac, broadcast, port)

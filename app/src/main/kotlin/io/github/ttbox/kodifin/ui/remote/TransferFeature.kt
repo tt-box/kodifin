@@ -179,8 +179,9 @@ class TransferFeature internal constructor(
                         val saved = deps.loadDevice(targetId)
                         val device = saved ?: listed?.device ?: return@withContext null
                         // Restriction réseau de la destination : rien ne lui est envoyé (ni adresse
-                        // du média, ni identifiants) hors des réseaux autorisés.
-                        val check = NetworkGuard.check(DeviceOptions.networkPolicy(device), deps.network)
+                        // du média, ni identifiants) hors des réseaux autorisés. Mode strict : la
+                        // destination n'est pas l'appareil affiché, un avertissement passerait inaperçu.
+                        val check = NetworkGuard.check(DeviceOptions.networkPolicy(device), deps.network, strict = true)
                         if (check is NetworkCheck.Blocked) throw AppException(check.message)
                         val target = deps.createController(device)
                         try {
@@ -201,7 +202,7 @@ class TransferFeature internal constructor(
                         ignoringFailure { source.send(RemoteKey.STOP) }
                     }
                     if (stopHere && sessionTarget?.session != null && source is SupportsTargets) {
-                        // La télécommande pilote désormais le lecteur qui a repris la lecture.
+                        // La télécommande pilote ensuite le lecteur qui a repris la lecture.
                         ignoringFailure {
                             source.selectTarget(sessionTarget.session.id)
                             val targets = source.targets()
@@ -210,9 +211,9 @@ class TransferFeature internal constructor(
                     }
                     result
                 }
-                // Télécommande passée à un autre appareil pendant le transfert : l'état de sa
-                // session n'est pas touché (ni destinations, ni navigation, ni message).
-                if (session.controller !== source) return@launch
+                // Une reconnexion au même appareil remplace le contrôleur sans changer de session :
+                // seul un autre appareil piloté entre-temps fait ignorer le résultat.
+                if (!stillSameDevice(source)) return@launch
                 if (outcome == null) {
                     session.update { it.copy(transfer = it.transfer.copy(busy = false)) }
                     session.message(UiText.Res(R.string.remote_device_not_found))
@@ -224,13 +225,19 @@ class TransferFeature internal constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (session.controller !== source) return@launch
+                if (!stillSameDevice(source)) return@launch
                 session.update { it.copy(transfer = it.transfer.copy(busy = false)) }
                 session.message(session.errorMessage(e))
             }
         }
         // Toujours appelé, même pour un transfert annulé avant d'avoir démarré : pas de fuite.
         if (source != null) job.invokeOnCompletion { session.releaseRetained(source) }
+    }
+
+    /** La télécommande pilote encore l'appareil de [source] (contrôleur absent : reconnexion en cours). */
+    private fun stillSameDevice(source: RemoteController?): Boolean {
+        val current = session.controller ?: return true
+        return source == null || current.device.id == source.device.id
     }
 
     /**

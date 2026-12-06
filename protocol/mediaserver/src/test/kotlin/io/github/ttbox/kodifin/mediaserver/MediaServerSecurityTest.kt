@@ -101,7 +101,7 @@ class MediaServerSecurityTest {
     }
 
     @Test
-    fun `session vanishing during a re-authentication is reselected`() = runTest {
+    fun `session vanishing during a re-authentication is not replaced by another`() = runTest {
         start { r ->
             when {
                 r.url.encodedPath == "/Users/AuthenticateByName" -> ok("""{"AccessToken":"neuf","User":{"Id":"u1"}}""")
@@ -112,19 +112,21 @@ class MediaServerSecurityTest {
             }
         }
         val c = controller(credentials)
-        c.send(RemoteKey.PLAY_PAUSE)
+        val e = expectFailure<RemoteException> { c.send(RemoteKey.PLAY_PAUSE) }
+        assertEquals(RemoteError.NoControllableClient, e.reason)
+        // Machine de la session inconnue : rien ne permet de la retrouver, aucune commande vers tv2.
         assertEquals(
-            listOf("/Sessions/tv/Playing/PlayPause", "/Users/AuthenticateByName", "/Sessions/tv/Playing/PlayPause", "/Sessions", "/Sessions/tv2/Playing/PlayPause"),
+            listOf("/Sessions/tv/Playing/PlayPause", "/Users/AuthenticateByName", "/Sessions/tv/Playing/PlayPause"),
             requests.map { it.url.encodedPath },
         )
-        assertEquals("u1", requests[3].url.queryParameter("ControllableByUserId"))
         assertNull(c.persistableExtras()["sessionId"])
     }
 
     @Test
     fun `second 404 after a reselection is surfaced`() = runTest {
-        start { r -> if (r.url.encodedPath == "/Sessions") ok("""[{"Id":"tv","SupportsRemoteControl":true}]""") else status(404) }
-        val e = expectFailure<HttpStatusException> { controller(mapOf("token" to "t", "sessionId" to "tv")).send(RemoteKey.UP) }
+        start { r -> if (r.url.encodedPath == "/Sessions") ok("""[{"Id":"tv","DeviceId":"d-tv","SupportsRemoteControl":true}]""") else status(404) }
+        val extras = mapOf("token" to "t", "sessionId" to "tv", MediaServerController.EXTRA_SESSION_DEVICE_ID to "d-tv")
+        val e = expectFailure<HttpStatusException> { controller(extras).send(RemoteKey.UP) }
         assertEquals(404, e.code)
         assertEquals(3, requests.size)
     }

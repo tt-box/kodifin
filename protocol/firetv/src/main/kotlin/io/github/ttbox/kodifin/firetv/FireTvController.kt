@@ -66,20 +66,9 @@ class FireTvController(
         }
     }
 
-    /**
-     * Lance l'application [packageName]. Un nom de paquet invalide (qui pourrait injecter une
-     * commande shell) est refusé par une erreur typée, traduisible par l'application.
-     */
-    suspend fun launchApp(packageName: String) {
-        if (!PACKAGE_NAME.matches(packageName)) throw RemoteException(RemoteError.InvalidAddress(packageName))
-        shell.shell("monkey -p $packageName -c android.intent.category.LAUNCHER 1")
-    }
-
     override suspend fun disconnect() = shell.close()
 
     companion object {
-        private val PACKAGE_NAME = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
-
         /** Codes `KeyEvent` Android. */
         val KEYCODES: Map<RemoteKey, Int> = mapOf(
             RemoteKey.UP to 19,

@@ -16,7 +16,6 @@ import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Before
@@ -67,21 +66,6 @@ class RokuTest {
         // Un émoji (paire de substitution) = une seule touche, encodée en UTF-8 sur 4 octets.
         assertEquals("/keypress/Lit_%F0%9F%98%80", server.takeRequest().url.encodedPath)
         assertEquals(6, server.requestCount)
-    }
-
-    @Test
-    fun `launch rejects path traversal in app id`() = runTest {
-        controller().launch("12")
-        assertEquals("/launch/12", server.takeRequest().url.encodedPath)
-        for (bad in listOf("..", "../query/apps", "12/x", "")) {
-            try {
-                controller().launch(bad)
-                fail("identifiant accepté : $bad")
-            } catch (e: RemoteException) {
-                assertEquals(RemoteError.ItemNotFound, e.reason)
-            }
-        }
-        assertEquals(1, server.requestCount)
     }
 
     @Test

@@ -23,25 +23,6 @@ data class PlexPin(val id: Long, val code: String, val authToken: String? = null
     override fun toString() = "PlexPin(id=$id, code=$code, authToken=${if (authToken == null) "null" else "***"})"
 }
 
-@Serializable
-data class PlexConnection(val uri: String, val local: Boolean = false, val relay: Boolean = false)
-
-@Serializable
-data class PlexResource(
-    val name: String,
-    val clientIdentifier: String,
-    val provides: String = "",
-    val product: String = "",
-    val accessToken: String? = null,
-    val connections: List<PlexConnection> = emptyList(),
-) {
-    val isPlayer: Boolean get() = provides.split(',').any { it.trim() == "player" }
-
-    override fun toString() =
-        "PlexResource(name=$name, clientIdentifier=$clientIdentifier, provides=$provides, product=$product, " +
-            "accessToken=${if (accessToken == null) "null" else "***"}, connections=$connections)"
-}
-
 /** Membre d'un foyer Plex (« Plex Home »), tel que listé par `GET /api/v2/home/users`. */
 @Serializable
 data class PlexHomeUser(
@@ -196,11 +177,5 @@ class PlexAccount(
         val result = decode(PlexSwitchDto.serializer(), text)
         return (result.authToken ?: result.authenticationToken)?.ifBlank { null }
             ?: throw RemoteException(RemoteError.UnexpectedResponse("plex.tv"))
-    }
-
-    suspend fun resources(token: String): List<PlexResource> {
-        val target = url("api", "v2", "resources").addQueryParameter("includeHttps", "1").build()
-        val request = identity.apply(Request.Builder().url(target)).header("X-Plex-Token", token).get().build()
-        return decode(ListSerializer(PlexResource.serializer()), http.fetchString(request))
     }
 }

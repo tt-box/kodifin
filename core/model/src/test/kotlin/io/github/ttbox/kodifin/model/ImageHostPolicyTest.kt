@@ -127,11 +127,11 @@ class ImageHostPolicyTest {
     }
 
     @Test
-    fun `plex local host rules are unchanged`() {
-        assertTrue(LocalNetwork.isLocalHost("127.0.0.1"))
-        assertTrue(LocalNetwork.isLocalHost("salon.local"))
-        assertFalse(LocalNetwork.isLocalHost("salon.local."))
-        assertFalse(LocalNetwork.isLocalHost("8.8.8.8"))
+    fun `local suffixes are never trusted without resolution`() {
+        assertNull(LocalNetwork.lanAddresses("salon.local", { emptyList() }))
+        assertNull(LocalNetwork.lanAddresses("nas.lan", { listOf(ip("8.8.8.8")) }))
+        assertNull(LocalNetwork.lanAddresses("salon.local.", { listOf(ip("10.0.0.2")) }))
+        assertEquals(listOf(ip("10.0.0.2")), LocalNetwork.lanAddresses("salon.local", { listOf(ip("10.0.0.2")) }))
         assertFalse(LocalNetwork.isLocalAddress(ip("127.0.0.1"), allowLoopback = false))
         assertTrue(LocalNetwork.isLocalAddress(ip("::ffff:10.0.0.1"), allowLoopback = false))
     }

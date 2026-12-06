@@ -67,6 +67,13 @@ class RemoteViewModelTransferTest {
         override fun canReadSsid() = true
     }
 
+    /** Wi-Fi dont le SSID est illisible (localisation coupée). */
+    private object LocationOff : NetworkInfo {
+        override fun isWifiConnected() = true
+        override fun currentSsid(): String? = null
+        override fun canReadSsid() = false
+    }
+
     /** Appareil factice : source (transférable) ou cible (lit les adresses, saute). */
     private open class Fake(override val device: Device, var media: TransferableMedia?, val seek: Boolean = true) :
         RemoteController, SupportsTransferOut {
@@ -308,6 +315,9 @@ class RemoteViewModelTransferTest {
         // L'arrêt atteint bien la source, puis sa connexion est fermée.
         assertEquals(listOf("key:STOP", "disconnect"), old.log.filter { it == "key:STOP" || it == "disconnect" })
         assertFalse("key:STOP" in env.deps.created.getValue(source.id).log)
+        // Même appareil après la reconnexion : le résultat est annoncé et la destination suivie.
+        assertTrue(UiText.Res(R.string.remote_transfer_done, "Chromecast") in env.messages)
+        assertEquals(tv.id, env.vm.state.value.transfer.followDeviceId)
         close(env)
     }
 
@@ -379,6 +389,20 @@ class RemoteViewModelTransferTest {
         assertTrue(env.messages.toString(), UiText.Res(R.string.sys_network_ssid_not_allowed, "Voisin") in env.messages)
         assertTrue(env.vm.state.value.transfer.open)
         assertFalse(env.vm.state.value.transfer.busy)
+        close(env)
+    }
+
+    @Test
+    fun `a restricted target is not contacted when the network cannot be verified`() = runTest(dispatcher) {
+        val env = connected(film, network = LocationOff)
+        assertTrue(env.vm.state.value.connected)
+        env.vm.transfer.open()
+        advanceUntilIdle()
+        env.vm.transfer.transferTo(homeOnly.id, transcode = false, stopHere = true)
+        advanceUntilIdle()
+        assertFalse(homeOnly.id in env.deps.created)
+        assertFalse("key:STOP" in env.deps.created.getValue(source.id).log)
+        assertTrue(env.messages.toString(), UiText.Res(R.string.sys_network_unverified_needs_location_blocked) in env.messages)
         close(env)
     }
 

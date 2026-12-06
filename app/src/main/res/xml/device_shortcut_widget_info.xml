@@ -4,6 +4,7 @@
     android:configure="io.github.ttbox.kodifin.widget.WidgetConfigActivity"
     android:description="@string/widget_shortcut_description"
     android:initialLayout="@layout/glance_default_loading_layout"
+    android:previewLayout="@layout/widget_preview_shortcut"
     android:minWidth="40dp"
     android:minHeight="40dp"
     android:targetCellWidth="1"

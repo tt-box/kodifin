@@ -192,5 +192,4 @@ data class UserDataDto(@SerialName("Played") val played: Boolean? = null)
 @Serializable
 data class ItemsResultDto(
     @SerialName("Items") val items: List<ItemDto> = emptyList(),
-    @SerialName("TotalRecordCount") val totalRecordCount: Int = 0,
 )

@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Cast
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.blur
+import android.os.Build
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
 import androidx.activity.compose.BackHandler
@@ -506,7 +507,10 @@ internal fun RemoteBackdrop(backdrop: String?, artwork: String?, connected: Bool
     Box(Modifier.fillMaxSize()) {
         val blurredArtwork: @Composable () -> Unit = {
             if (artwork != null) {
-                KeyedImage(artwork, Modifier.fillMaxSize().blur(BACKDROP_BLUR), alpha = BACKDROP_ALPHA, retryKey = connected)
+                KeyedImage(
+                    artwork, Modifier.fillMaxSize().blur(BACKDROP_BLUR),
+                    alpha = artworkBackdropAlpha(Build.VERSION.SDK_INT), retryKey = connected,
+                )
             }
         }
         if (backdrop != null) {
@@ -527,6 +531,13 @@ private val BACKDROP_BLUR = 3.dp
 
 /** Opacité de l'image de fond : présente sans gêner la lecture des commandes. */
 private const val BACKDROP_ALPHA = 0.35f
+
+/** Pochette nette (pas de flou avant Android 12) : plus atténuée pour ne pas gêner les commandes. */
+private const val SHARP_ARTWORK_ALPHA = 0.2f
+
+/** Opacité de la pochette de repli : [Modifier.blur] est sans effet avant l'API 31. */
+internal fun artworkBackdropAlpha(sdkInt: Int): Float =
+    if (sdkInt >= Build.VERSION_CODES.S) BACKDROP_ALPHA else SHARP_ARTWORK_ALPHA
 
 @Composable
 private fun QueueContent(content: RemoteContent) {

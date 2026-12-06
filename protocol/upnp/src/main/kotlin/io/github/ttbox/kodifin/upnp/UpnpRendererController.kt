@@ -12,6 +12,8 @@ import io.github.ttbox.kodifin.model.SupportsImages
 import io.github.ttbox.kodifin.model.RepeatMode
 import io.github.ttbox.kodifin.model.MediaDetails
 import io.github.ttbox.kodifin.model.Capability
+import io.github.ttbox.kodifin.model.ControlFeature
+import io.github.ttbox.kodifin.model.DeclaresAvailability
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.model.MediaTypes
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -46,7 +49,8 @@ class UpnpRendererController(
     private val pollIntervalMs: Long = 1_000,
     /** Résolveur des hôtes de pochette (politique de [fetchImage]) ; injectable pour les tests. */
     private val resolve: HostResolver = SYSTEM_HOST_RESOLVER,
-) : RemoteController, SupportsMediaDetails, SupportsPlayMode, SupportsSeekStep, SupportsImages, SupportsTransferOut {
+) : RemoteController, SupportsMediaDetails, SupportsPlayMode, SupportsSeekStep, SupportsImages, SupportsTransferOut,
+    DeclaresAvailability {
 
     override val capabilities = setOf(
         Capability.PLAYBACK, Capability.VOLUME, Capability.SEEK, Capability.PLAY_URL, Capability.NOW_PLAYING,
@@ -64,6 +68,9 @@ class UpnpRendererController(
             val location = device.extras[EXTRA_LOCATION] ?: throw RemoteException(RemoteError.UnexpectedResponse("UPnP"))
             val request = runCatching { Request.Builder().url(location).build() }
                 .getOrElse { throw RemoteException(RemoteError.InvalidAddress(location), it) }
+            // Une location importée ou modifiée à la main pourrait viser un autre hôte que
+            // l'appareil, voire Internet : seul l'appareil lui-même est contacté.
+            if (request.url.host != canonicalHost(device.host)) throw RemoteException(RemoteError.InvalidAddress(location))
             val xml = http.fetchString(request)
             val parsed = try {
                 UpnpXml.parseDescription(xml, location)
@@ -109,24 +116,46 @@ class UpnpRendererController(
      */
     private suspend fun volumeRange(): VolumeRange {
         volumeRange?.let { return it }
-        val scpdUrl = describe().service(UpnpXml.RENDERING_CONTROL)?.scpdUrl
-        val range = if (scpdUrl == null) {
-            VolumeRange.DEFAULT
-        } else {
-            val xml = try {
-                val request = runCatching { Request.Builder().url(scpdUrl).build() }.getOrNull()
-                request?.let { http.fetchString(it) }
-            } catch (_: RemoteException) {
-                null
-            }
-            xml?.let { runCatching { UpnpXml.parseVolumeRange(it) }.getOrNull() } ?: VolumeRange.DEFAULT
-        }
+        val range = scpd(UpnpXml.RENDERING_CONTROL)
+            ?.let { runCatching { UpnpXml.parseVolumeRange(it) }.getOrNull() }
+            ?: VolumeRange.DEFAULT
         volumeRange = range
         return range
     }
 
+    /** SCPD du service [prefix] ; `null` s'il n'est pas annoncé ou pas lisible. */
+    private suspend fun scpd(prefix: String): String? {
+        val url = describe().service(prefix)?.scpdUrl ?: return null
+        val request = runCatching { Request.Builder().url(url).build() }.getOrNull() ?: return null
+        return try {
+            http.fetchString(request)
+        } catch (_: RemoteException) {
+            null
+        }
+    }
+
+    /**
+     * Actions annoncées par le SCPD d'AVTransport, lues à la connexion ; `null` si inconnues
+     * (SCPD absent, illisible ou vide) : les fonctions facultatives restent alors proposées.
+     */
+    @Volatile
+    private var avTransportActions: Set<String>? = null
+
+    /** Le renderer a répondu que SetPlayMode n'existe pas, malgré son SCPD. */
+    @Volatile
+    private var playModeMissing = false
+
+    /** SetPlayMode est facultative dans AVTransport : beaucoup de téléviseurs ne l'ont pas. */
+    override fun isAvailable(feature: ControlFeature): Boolean = when (feature) {
+        ControlFeature.PLAY_MODE -> !playModeMissing && avTransportActions?.contains(SET_PLAY_MODE) != false
+        else -> true
+    }
+
     override suspend fun connect() {
         describe()
+        avTransportActions = scpd(UpnpXml.AV_TRANSPORT)
+            ?.let { runCatching { UpnpXml.parseActionNames(it) }.getOrNull() }
+            ?.takeIf { it.isNotEmpty() }
     }
 
     override suspend fun send(key: RemoteKey) {
@@ -212,8 +241,10 @@ class UpnpRendererController(
 
     private suspend fun setPlayMode(mode: String) {
         try {
-            avTransport("SetPlayMode", "NewPlayMode" to mode)
+            avTransport(SET_PLAY_MODE, "NewPlayMode" to mode)
         } catch (e: UpnpSoapFault) {
+            // 712 (mode refusé) ne vise que ce mode ; 401 et 602 disent que l'action n'existe pas.
+            if (e.errorCode == "401" || e.errorCode == "602") playModeMissing = true
             throw UnsupportedActionException(UnsupportedAction.PlayMode, device.kind, e)
         }
     }
@@ -312,6 +343,13 @@ class UpnpRendererController(
         /** Instance par défaut d'AVTransport et de RenderingControl (voir [avTransport]). */
         private const val INSTANCE_ID = "0"
 
+        private const val SET_PLAY_MODE = "SetPlayMode"
+
+        /** Hôte tel qu'OkHttp le normalise (casse, crochets et forme IPv6), pour comparer à une URL. */
+        private fun canonicalHost(host: String): String? = runCatching {
+            HttpUrl.Builder().scheme("http").host(host.trim().removeSurrounding("[", "]")).build().host
+        }.getOrNull()
+
         /** Métadonnées DIDL-Lite minimales ; le résultat est échappé une seconde fois dans l'enveloppe SOAP. */
         fun didlMetadata(url: String, title: String?): String {
             val mime = guessMime(url)
@@ -360,8 +398,6 @@ class UpnpRendererController(
             "0", "false", "no" -> false
             else -> null
         }
-
-        internal fun didlTitle(metadata: String): String? = didlInfo(metadata)?.title
 
         /** Métadonnées DIDL-Lite du morceau en cours ; `null` si absentes ou illisibles. */
         internal fun didlInfo(metadata: String): DidlInfo? = runCatching {

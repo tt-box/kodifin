@@ -73,7 +73,6 @@ import io.github.ttbox.kodifin.model.MediaDetails
 import io.github.ttbox.kodifin.model.PlaybackState
 import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.model.UiCommand
-import io.github.ttbox.kodifin.model.formatHms
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.res.stringResource
 import io.github.ttbox.kodifin.R
@@ -510,7 +509,7 @@ private fun Modifier.verticalRotation(): Modifier = this
 
 @Composable
 private fun VolumeSlider(volume: Int, onChange: (Int) -> Unit, modifier: Modifier = Modifier, vertical: Boolean = false) {
-    // Pas de remember(volume) : une valeur reçue pendant le glissement réinitialisait le curseur.
+    // Pas de remember(volume) : une valeur reçue pendant le glissement réinitialiserait le curseur.
     val slider = remember { RemoteSliderState(tolerance = 1f) }
     val remote = volume.toFloat()
     LaunchedEffect(remote) { slider.onRemoteValue(remote) }

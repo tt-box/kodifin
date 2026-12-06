@@ -61,19 +61,6 @@ class PlexTest {
     }
 
     @Test
-    fun `resources expose players`() = runTest {
-        server.enqueue(
-            MockResponse.Builder().body(
-                """[{"name":"Salon","clientIdentifier":"p1","provides":"client,player","connections":[{"uri":"http://10.0.0.8:32500","local":true}]},
-                   {"name":"NAS","clientIdentifier":"s1","provides":"server"}]""",
-            ).build(),
-        )
-        val resources = PlexAccount(OkHttpClient(), identity, server.url("/").toString().trimEnd('/')).resources("tok")
-        assertEquals(listOf("Salon"), resources.filter { it.isPlayer }.map { it.name })
-        assertEquals("tok", server.next().headers["X-Plex-Token"])
-    }
-
-    @Test
     fun `gdm reply parsing keeps players only`() {
         val reply = "HTTP/1.0 200 OK\r\nContent-Type: plex/media-player\r\nResource-Identifier: xyz\r\n" +
             "Name: Plex HTPC\r\nPort: 32500\r\nProduct: Plex HTPC\r\n"

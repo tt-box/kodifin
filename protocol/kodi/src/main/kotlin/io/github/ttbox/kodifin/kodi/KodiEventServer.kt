@@ -74,11 +74,6 @@ class KodiEventServer(
         send { KodiEventPacket.buttonByName(uid, map, name, flags) }
     }
 
-    /** Envoie une touche par son code numérique. */
-    suspend fun sendButtonCode(code: Int, map: String = "", flags: Int = KodiEventPacket.ButtonFlags.TAP) {
-        send { KodiEventPacket.buttonByCode(uid, code, map, flags) }
-    }
-
     private suspend fun send(packet: () -> ByteArray) {
         lock.withLock {
             val s = ensureStarted()
@@ -212,7 +207,6 @@ class KodiEventServer(
         const val PROBE_TIMEOUT_MS = 300
 
         const val MAP_KEYBOARD = "KB"
-        const val MAP_REMOTE = "R1"
 
         /** Extra « Event Server activé » (valeur `true`) et port associé. */
         const val EXTRA_ENABLED = "kodi_eventserver"

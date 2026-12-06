@@ -10,6 +10,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.SocketTimeoutException
+import java.security.GeneralSecurityException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.crypto.AEADBadTagException
@@ -62,12 +63,15 @@ class AdbPairingClient(
                 throw RemoteException(RemoteError.TlsFailed(host), e)
             } catch (e: IOException) {
                 throw RemoteException(RemoteError.TlsFailed(host), e)
+            } catch (e: GeneralSecurityException) {
+                throw RemoteException(RemoteError.TlsFailed(host), e)
             }
             ssl.use {
                 val exported = try {
                     exporter.export(ssl, EXPORTED_KEY_LABEL, EXPORTED_KEY_SIZE)
-                } catch (e: UnsupportedOperationException) {
-                    // Export de matériel de clé TLS absent du téléphone.
+                } catch (e: Exception) {
+                    // Export absent du téléphone ou refusé par la pile TLS : l'appairage ne peut
+                    // pas être lié au tunnel, quelle que soit la forme de l'erreur.
                     throw RemoteException(RemoteError.TlsFailed(host), e)
                 }
                 return try {

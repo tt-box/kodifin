@@ -180,6 +180,45 @@ class AdbPairingTest {
     }
 
     @Test
+    fun `any key export failure is reported as a tls failure`() {
+        val tv = FakeTv(AdbIdentity.load(tempKeys()))
+        val served = executor.submit {
+            tv.server.accept().use { raw ->
+                runCatching { tv.tls(raw).use { ssl -> ssl.inputStream.read() } }
+            }
+        }
+        try {
+            val failing = TlsKeyExporter { _, _, _ -> throw IllegalStateException("session sans export") }
+            AdbPairingClient(tempKeys(), exporter = failing).pair("127.0.0.1", tv.port, "123456")
+            fail("export en échec accepté")
+        } catch (e: RemoteException) {
+            assertEquals(RemoteError.TlsFailed("127.0.0.1"), e.reason)
+        } finally {
+            served.get(10, TimeUnit.SECONDS)
+            tv.server.close()
+        }
+    }
+
+    @Test
+    fun `reflection errors of the key exporter become unsupported operations`() {
+        for (error in listOf(NoSuchMethodException("absente"), IllegalArgumentException("refusé"), IllegalAccessException("privée"))) {
+            try {
+                TlsKeyExporter.reflective { throw error }
+                fail("$error non traduite")
+            } catch (e: UnsupportedOperationException) {
+                assertEquals(error, e.cause)
+            }
+        }
+        val io = java.io.IOException("coupé")
+        try {
+            TlsKeyExporter.reflective { throw io }
+            fail()
+        } catch (e: java.io.IOException) {
+            assertEquals(io, e)
+        }
+    }
+
+    @Test
     fun `full pairing over TLS against a simulated television`() {
         assumeTrue("JDK sans export de matériel de clé TLS", jdkExporterAvailable())
         val tvIdentity = AdbIdentity.load(tempKeys())

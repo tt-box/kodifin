@@ -50,8 +50,6 @@ import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.text.UiText
 import io.github.ttbox.kodifin.ui.text.asString
 import io.github.ttbox.kodifin.text.text
-import java.text.NumberFormat
-import java.util.Locale
 
 /** Actions du volet « Lecture en cours » (pistes, vitesse, synchronisation, modes). */
 class PlaybackActions(
@@ -67,20 +65,6 @@ class PlaybackActions(
     val previousChapter: () -> Unit,
     val nextChapter: () -> Unit,
 )
-
-/**
- * Libellé de vitesse : « En pause », « Normale », « ×2 » (Kodi, vitesses entières) ou « ×1,25 »
- * (Chromecast, [MediaDetails.playbackRate]) ; décimales selon [locale].
- */
-fun speedText(details: MediaDetails?, locale: Locale = Locale.getDefault()): UiText {
-    val speed = details?.speed ?: 1
-    if (speed == 0) return UiText.Res(R.string.remote_speed_paused)
-    val rate = details?.playbackRate
-        ?: return if (speed == 1) UiText.Res(R.string.remote_speed_normal) else UiText.Res(R.string.remote_speed_factor, speed.toString())
-    if (kotlin.math.abs(rate - 1.0) < 0.01) return UiText.Res(R.string.remote_speed_normal)
-    val text = NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 }.format(rate)
-    return UiText.Res(R.string.remote_speed_factor, text)
-}
 
 /** Contrôles avancés du média en cours ; chaque section n'apparaît que si l'appareil la gère. */
 @Composable

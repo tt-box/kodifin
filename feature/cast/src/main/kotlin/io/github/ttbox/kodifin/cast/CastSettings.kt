@@ -49,9 +49,9 @@ data class CastSubtitleStyle(
 }
 
 /**
- * Réglages Chromecast globaux. [autoDisconnect] : fermer la session Cast en quittant la
- * télécommande (comportement historique, d'où la valeur par défaut `true`) ; sinon la lecture
- * continue et la session reste ouverte pour d'autres applications.
+ * Réglages Chromecast globaux. [autoDisconnect] : fermer la session Cast quand l'utilisateur quitte
+ * la télécommande (pas lors d'une reconnexion) ; sinon la lecture continue et la session reste
+ * ouverte pour d'autres applications.
  */
 data class CastSettings(
     val maxBitrate: CastMaxBitrate = CastMaxBitrate.AUTO,

@@ -101,10 +101,6 @@ object KodiEventPacket {
     fun buttonByName(uid: Int, map: String, name: String, flags: Int = ButtonFlags.TAP, amount: Int = 0): ByteArray =
         button(uid, code = 0, flags = flags or ButtonFlags.USE_NAME, amount = amount, map = map, name = name)
 
-    /** BUTTON désigné par son code (table [map], ou code de touche brut si [map] est vide). */
-    fun buttonByCode(uid: Int, code: Int, map: String = "", flags: Int = ButtonFlags.TAP, amount: Int = 0): ByteArray =
-        button(uid, code = code, flags = flags and ButtonFlags.USE_NAME.inv(), amount = amount, map = map, name = "")
-
     private fun button(uid: Int, code: Int, flags: Int, amount: Int, map: String, name: String): ByteArray {
         val effectiveFlags = if (amount != 0) flags or ButtonFlags.USE_AMOUNT else flags
         val payload = ByteArrayOutputStream().apply {

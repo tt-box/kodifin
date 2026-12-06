@@ -41,7 +41,7 @@ class AndroidNetworkInfo(context: Context) : NetworkInfo {
         val caps = wifiCapabilities() ?: return null
         if (!hasLocationPermission()) return null
         // Android 12+ : WifiInfo porté par les capacités du réseau (SSID présent seulement si
-        // l'application a la localisation) ; à défaut, ancienne API WifiManager.
+        // l'application a la localisation) ; à défaut, API WifiManager dépréciée.
         val fromCaps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             (caps.transportInfo as? WifiInfo)?.ssid
         } else {

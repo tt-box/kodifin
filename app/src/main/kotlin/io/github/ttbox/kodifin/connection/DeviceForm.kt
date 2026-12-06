@@ -68,6 +68,9 @@ internal data class DeviceDraft(val device: Device, val password: String?) {
     }
 }
 
+/** Session imposée (Jellyfin/Emby) : propre à un compte et à une cible, comme dans [quickConnectDevice]. */
+private val PINNED_SESSION = setOf(MediaServerController.EXTRA_SESSION_ID, MediaServerController.EXTRA_SESSION_DEVICE_ID)
+
 /** Extras liés à l'ancien compte, invalides dès que de nouveaux identifiants sont saisis. */
 private val STALE_CREDENTIALS = setOf(
     DeviceSecrets.PASSWORD,
@@ -75,7 +78,7 @@ private val STALE_CREDENTIALS = setOf(
     MediaServerController.EXTRA_TOKEN,
     DeviceSecrets.ENCRYPTED_TOKEN,
     MediaServerController.EXTRA_USER_ID,
-)
+) + PINNED_SESSION
 
 /** Construction de l'appareil à partir du formulaire (logique pure, testée unitairement). */
 internal fun buildDevice(
@@ -120,7 +123,8 @@ internal fun buildDevice(
     }.let { if (options != null) DeviceOptions.apply(it, kind, options) else it }
         // Cible changée (hôte, port ou schéma) : mot de passe chiffré et jetons de l'ancienne cible
         // ne la suivent pas, sauf ressaisie (même règle que l'import, DeviceExport.preservedSecrets).
-        .let { if (base != null && !sameTarget(base, effectiveHost, effectivePort, it)) it - DeviceSecrets.SECRET_KEYS else it }
+        // La session imposée non plus : la machine visée n'existe pas forcément sur la nouvelle cible.
+        .let { if (base != null && !sameTarget(base, effectiveHost, effectivePort, it)) it - DeviceSecrets.SECRET_KEYS - PINNED_SESSION else it }
         .let { if (kind == DeviceKind.PLEX && plexToken != null) withPlexDeviceToken(it, plexToken) else it }
     val device = Device(
         id = base?.id ?: Device.manualId(kind, effectiveHost, effectivePort),
@@ -196,7 +200,7 @@ private fun withPlexDeviceToken(extras: Map<String, String>, token: String): Map
 
 /**
  * Quick Connect réussi : appareil à enregistrer avec le jeton obtenu, sans aucun mot de passe.
- * La session imposée (`sessionId`) n'est retirée que si la cible ou le compte change : même
+ * La session imposée (`sessionId`, `sessionDeviceId`) n'est retirée que si la cible ou le compte change : même
  * type, hôte, port et utilisateur que l'appareil enregistré, elle reste valable.
  */
 internal fun quickConnectDevice(prefill: Device?, draft: Device, token: String, userId: String, userName: String): Device {
@@ -204,7 +208,7 @@ internal fun quickConnectDevice(prefill: Device?, draft: Device, token: String, 
     val sameAccount = prefill?.extras?.get(MediaServerController.EXTRA_USER_ID)?.let { it == userId }
         ?: (prefill?.extras?.get(MediaServerController.EXTRA_USERNAME) == userName)
     val stale = setOf(DeviceSecrets.PASSWORD, DeviceSecrets.ENCRYPTED_PASSWORD, DeviceSecrets.ENCRYPTED_TOKEN) +
-        if (sameTarget && sameAccount) emptySet() else setOf(MediaServerController.EXTRA_SESSION_ID)
+        if (sameTarget && sameAccount) emptySet() else setOf(MediaServerController.EXTRA_SESSION_ID, MediaServerController.EXTRA_SESSION_DEVICE_ID)
     return draft.copy(
         extras = draft.extras - stale + mapOf(
             MediaServerController.EXTRA_TOKEN to token,

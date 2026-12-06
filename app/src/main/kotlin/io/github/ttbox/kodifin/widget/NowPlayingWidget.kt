@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,7 +44,8 @@ import io.github.ttbox.kodifin.container
  * périodique : l'état est relu à l'ajout, à chaque appui et sur « Actualiser ».
  */
 class NowPlayingWidget : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Responsive(setOf(SMALL, WIDE, LARGE))
+    /** Taille réelle : les boutons sont dimensionnés sur la place disponible ([WidgetSizing]). */
+    override val sizeMode = SizeMode.Exact
 
     override suspend fun onDelete(context: Context, glanceId: GlanceId) = forgetWidget(context, glanceId)
 
@@ -63,9 +65,11 @@ class NowPlayingWidget : GlanceAppWidget() {
         val large = size.height >= LARGE.height
         val wide = size.width >= WIDE.width
         val open = openRemote(context, model)
+        val touch = if (large) WidgetSizing.nowPlayingLarge(size.width) else WidgetSizing.nowPlayingCompact(size.height)
+        val paddingV = if (large) 8.dp else WidgetSizing.nowPlayingPaddingV(size.height)
         Column(
             GlanceModifier.fillMaxSize().appWidgetBackground().cornerRadius(16.dp)
-                .background(GlanceTheme.colors.widgetBackground).padding(horizontal = 12.dp, vertical = 8.dp),
+                .background(GlanceTheme.colors.widgetBackground).padding(horizontal = WidgetSizing.NOW_PLAYING_PADDING_H, vertical = paddingV),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -79,18 +83,18 @@ class NowPlayingWidget : GlanceAppWidget() {
                 }
                 if (!large) {
                     Spacer(GlanceModifier.width(4.dp))
-                    Controls(model, wide)
+                    Controls(model, wide, touch)
                 }
             }
             if (large) {
                 Spacer(GlanceModifier.size(6.dp))
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally) {
                     if (model.controllable && model.canVolume) {
-                        IconButton(R.drawable.ic_widget_volume_down, R.string.widget_volume_down, actionRunCallback<VolumeDownAction>())
+                        IconButton(R.drawable.ic_widget_volume_down, R.string.widget_volume_down, actionRunCallback<VolumeDownAction>(), touch)
                     }
-                    Controls(model, wide = true)
+                    Controls(model, wide = true, touch)
                     if (model.controllable && model.canVolume) {
-                        IconButton(R.drawable.ic_widget_volume_up, R.string.widget_volume_up, actionRunCallback<VolumeUpAction>())
+                        IconButton(R.drawable.ic_widget_volume_up, R.string.widget_volume_up, actionRunCallback<VolumeUpAction>(), touch)
                     }
                 }
             }
@@ -102,35 +106,34 @@ class NowPlayingWidget : GlanceAppWidget() {
      * que l'état affiché est périmé (lecture/pause pourrait montrer la mauvaise icône).
      */
     @Composable
-    private fun Controls(model: WidgetUiModel, wide: Boolean) {
+    private fun Controls(model: WidgetUiModel, wide: Boolean, touch: Dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!model.controllable || !model.canPlayPause || model.isStale(System.currentTimeMillis())) {
                 if (model.status != WidgetStatus.NOT_CONFIGURED && model.status != WidgetStatus.DEVICE_MISSING) {
-                    IconButton(R.drawable.ic_widget_refresh, R.string.widget_refresh, actionRunCallback<RefreshAction>())
+                    IconButton(R.drawable.ic_widget_refresh, R.string.widget_refresh, actionRunCallback<RefreshAction>(), touch)
                 }
                 return@Row
             }
-            if (wide && model.canSkip) IconButton(R.drawable.ic_widget_previous, R.string.widget_previous, actionRunCallback<PreviousAction>())
+            if (wide && model.canSkip) IconButton(R.drawable.ic_widget_previous, R.string.widget_previous, actionRunCallback<PreviousAction>(), touch)
             IconButton(
                 if (model.playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
                 if (model.playing) R.string.widget_pause else R.string.widget_play,
                 actionRunCallback<PlayPauseAction>(),
+                touch,
             )
-            if (wide && model.canSkip) IconButton(R.drawable.ic_widget_next, R.string.widget_next, actionRunCallback<NextAction>())
+            if (wide && model.canSkip) IconButton(R.drawable.ic_widget_next, R.string.widget_next, actionRunCallback<NextAction>(), touch)
         }
     }
 
     @Composable
-    private fun IconButton(icon: Int, label: Int, action: Action) = WidgetIconButton(icon, label, action)
+    private fun IconButton(icon: Int, label: Int, action: Action, touch: Dp) =
+        WidgetIconButton(icon, label, action, touch, WidgetSizing.icon(touch))
 
     @Composable
     private fun small() = widgetSmallText()
 
     companion object {
-        /** 2 × 1 : titre et lecture/pause. */
-        val SMALL = DpSize(110.dp, 40.dp)
-
-        /** 4 × 1 : titre, précédent, lecture/pause, suivant. */
+        /** Seuils de disposition (taille réelle) ; en deçà : titre et lecture/pause. 4 × 1 : précédent et suivant en plus. */
         val WIDE = DpSize(250.dp, 40.dp)
 
         /** 4 × 2 : appareil, titre sur deux lignes, sous-titre, commandes et volume. */

@@ -85,7 +85,7 @@ private data class Discovery(val found: List<Device>?, val scanning: Boolean)
 /**
  * Combine appareils enregistrés et découverte réseau.
  * - La découverte n'émet qu'après la première recherche SSDP / NSD (plusieurs secondes) :
- *   sans valeur initiale, `combine` masquait les appareils enregistrés pendant ce temps.
+ *   sans valeur initiale, `combine` masquerait les appareils enregistrés pendant ce temps.
  * - Une erreur de découverte ne doit pas faire planter l'écran (exception non interceptée
  *   dans `stateIn`) : la recherche s'arrête (`scanning = false`) et les appareils déjà
  *   trouvés restent affichés.

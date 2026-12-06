@@ -146,7 +146,6 @@ class KodiImageFetcher(
 ) {
     private val base by lazy { baseUrl.trimEnd('/').toHttpUrlOrNull() }
 
-    /** Octets de l'image désignée par [imageKey], ou `null`. */
     suspend fun fetch(imageKey: String): ByteArray? {
         if (!imageKey.startsWith(IMAGE_SCHEME) || imageKey.length > MAX_KEY_LENGTH) return null
         val root = base ?: return null
@@ -239,8 +238,15 @@ class KodiWebSocketTransport(
     /** Portée des tentatives de reconnexion, annulée par [close]. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** Tentatives de reconnexion consécutives sans succès (remis à zéro à l'ouverture). */
+    /**
+     * Reconnexions consécutives sans échange utile. Remis à zéro au premier message reçu, pas à
+     * l'ouverture : un serveur qui accepte puis ferme aussitôt ferait sinon reconnecter au
+     * premier délai, sans fin.
+     */
     private val attempts = AtomicInteger(0)
+
+    /** Reconnexions consécutives sans échange utile (tests). */
+    internal val reconnectAttempts: Int get() = attempts.get()
 
     /** Une connexion WebSocket ; remplacée à chaque reconnexion. */
     private inner class Connection(val reconnect: Boolean) {
@@ -260,7 +266,6 @@ class KodiWebSocketTransport(
             Request.Builder().url(url).build(),
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
-                    attempts.set(0)
                     opened.complete(Unit)
                     if (reconnect) _notifications.tryEmit(KodiNotification(RECONNECTED, JsonNull))
                 }
@@ -341,7 +346,8 @@ class KodiWebSocketTransport(
 
     private fun scheduleReconnect(failed: Connection) {
         if (closedError != null || reconnectDelaysMs.isEmpty()) return
-        val attempt = attempts.getAndIncrement()
+        // Borné au dernier délai : le compteur ne déborde pas, l'attente reste plafonnée.
+        val attempt = attempts.getAndUpdate { (it + 1).coerceAtMost(reconnectDelaysMs.size) }
         val wait = reconnectDelaysMs[attempt.coerceAtMost(reconnectDelaysMs.lastIndex)]
         scope.launch {
             delay(wait)
@@ -356,6 +362,7 @@ class KodiWebSocketTransport(
 
     private fun handle(text: String, pending: MutableMap<Int, CompletableDeferred<JsonObject>>) {
         val obj = runCatching { KodiJson.json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
+        attempts.set(0)
         val id = (obj["id"] as? JsonPrimitive)?.intOrNull
         if (id != null) {
             pending.remove(id)?.complete(obj)

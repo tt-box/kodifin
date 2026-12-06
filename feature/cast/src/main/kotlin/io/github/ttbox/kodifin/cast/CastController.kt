@@ -18,6 +18,7 @@ import io.github.ttbox.kodifin.model.MediaEntry
 import io.github.ttbox.kodifin.model.MediaDetails
 import android.content.Context
 import io.github.ttbox.kodifin.model.Capability
+import io.github.ttbox.kodifin.model.DetachableController
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.PlaybackState
 import io.github.ttbox.kodifin.model.RemoteController
@@ -64,7 +65,7 @@ class CastController internal constructor(
     /** Délai d'initialisation du SDK ([CastPlatform.ready]), appelée sous [sessionLock]. */
     private val readyTimeoutMs: Long = READY_TIMEOUT_MS,
 ) : RemoteController, SupportsTracks, SupportsSeekStep, SupportsSpeed, SupportsPlayMode, SupportsQueue,
-    SupportsImages, SupportsPower, SupportsTransferOut {
+    SupportsImages, SupportsPower, SupportsTransferOut, DetachableController {
 
     constructor(
         device: Device,
@@ -315,6 +316,13 @@ class CastController internal constructor(
         if (currentSettings().autoDisconnect) endSession()
     }
 
+    /**
+     * Rien à fermer côté téléphone : les écouteurs du SDK sont retirés à l'arrêt de
+     * [playbackState]. Surtout pas [endSession] : la session est partagée par toutes les
+     * instances visant ce Chromecast, la fin demandée par l'instance remplacée couperait celle qui lui succède.
+     */
+    override suspend fun detach() = Unit
+
     /** Ne ferme que la session de cet appareil (pas celle qu'un autre écran aurait ouverte). */
     suspend fun endSession() {
         withContext(main) {
@@ -511,7 +519,7 @@ class CastController internal constructor(
          * Téléchargeur de pochettes respectant la vie privée : seul [device] (le Chromecast) ou
          * un hôte dont toutes les adresses sont locales (serveur multimédia du LAN qui diffuse)
          * est contacté, via [fetchImage]. Les pochettes servies par un CDN public (YouTube,
-         * Netflix, Spotify… : `i.ytimg.com` par exemple) ne sont VOLONTAIREMENT plus affichées :
+         * Netflix, Spotify… : `i.ytimg.com` par exemple) ne sont VOLONTAIREMENT pas affichées :
          * les télécharger révélerait l'adresse IP du téléphone et le contenu regardé à un tiers.
          * Refus → `null` (pas d'image), sans requête vers l'hôte public.
          */

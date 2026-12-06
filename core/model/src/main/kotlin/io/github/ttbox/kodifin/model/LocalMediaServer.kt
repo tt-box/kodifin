@@ -41,6 +41,7 @@ class LocalMediaServer(
     private val maxConnections: Int = 8,
     private val socketTimeoutMs: Int = 30_000,
     private val headerTimeoutMs: Int = 15_000,
+    private val nanoTime: () -> Long = System::nanoTime,
 ) {
     private val random = SecureRandom()
     private val media = ConcurrentHashMap<String, LocalMedia>()
@@ -152,7 +153,7 @@ class LocalMediaServer(
 
     private fun handle(client: Socket) {
         client.soTimeout = socketTimeoutMs
-        val deadline = HeaderDeadline(client, client.getInputStream(), socketTimeoutMs, headerTimeoutMs.toLong())
+        val deadline = HeaderDeadline(client, client.getInputStream(), socketTimeoutMs, headerTimeoutMs.toLong(), nanoTime)
         val input = BufferedInputStream(deadline)
         val out = client.getOutputStream()
         val requestLine = readLine(input) ?: return
@@ -169,7 +170,7 @@ class LocalMediaServer(
         val (method, path) = parts
         if (method != "GET" && method != "HEAD") return respond(out, 405, "Method Not Allowed", "Allow: GET, HEAD")
         val item = tokenOf(path)?.let(media::get) ?: return respond(out, 404, "Not Found")
-        // En-têtes reçus : seul le délai par opération s'applique désormais à l'envoi.
+        // En-têtes reçus : pour l'envoi, seul le délai par opération s'applique.
         deadline.finish()
         send(out, item, method == "HEAD", headers["range"])
     }
@@ -201,7 +202,7 @@ class LocalMediaServer(
         }
         val head = buildString {
             append(if (range != null) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
-            append("Content-Type: ${item.mimeType}\r\n")
+            append("Content-Type: ${safeMimeType(item.mimeType)}\r\n")
             if (count >= 0) append("Content-Length: $count\r\n")
             if (range != null) append("Content-Range: bytes ${range.first}-${range.last}/$length\r\n")
             if (length >= 0) append("Accept-Ranges: bytes\r\n")
@@ -245,13 +246,14 @@ class LocalMediaServer(
         private val source: InputStream,
         private val idleMs: Int,
         budgetMs: Long,
+        private val nanoTime: () -> Long,
     ) : InputStream() {
-        private val deadline = System.nanoTime() + budgetMs * 1_000_000
+        private val deadline = nanoTime() + budgetMs * 1_000_000
         private var active = true
 
         private fun arm() {
             if (!active) return
-            val remaining = (deadline - System.nanoTime()) / 1_000_000
+            val remaining = (deadline - nanoTime()) / 1_000_000
             if (remaining <= 0) throw SocketTimeoutException("Requête reçue trop lentement")
             socket.soTimeout = minOf(remaining, idleMs.toLong()).toInt().coerceAtLeast(1)
         }
@@ -275,6 +277,14 @@ class LocalMediaServer(
     companion object {
         private const val MAX_LINE = 8 * 1024
         private const val MAX_HEADERS = 64
+        private val MIME_TYPE = Regex("^[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+$")
+
+        /**
+         * Type MIME fourni par le système de fichiers (fournisseur de contenu tiers) : seul un
+         * `type/sous-type` simple est recopié, pour qu'un CR/LF ne puisse pas injecter d'en-tête.
+         */
+        internal fun safeMimeType(raw: String): String = raw.takeIf(MIME_TYPE::matches) ?: "application/octet-stream"
+
         private val TOKEN = Regex("^/m/([0-9a-f]{32})(/[^?#]*)?(\\?.*)?$")
 
         /** Jeton d'un chemin ou d'une adresse `…/m/<jeton>/<nom>`, `null` sinon. */

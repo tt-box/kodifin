@@ -148,6 +148,17 @@ class MediaServerClient(
         accessToken?.let { append(", Token=\"").append(headerParam(it)).append('"') }
     }
 
+    /**
+     * Paramètre d'URL portant le jeton, pour les adresses lues par un autre lecteur : Jellyfin 12
+     * refuse `api_key` (autorisation héritée désactivée) et accepte `ApiKey` depuis 10.8 ; Emby
+     * ne connaît que `api_key`.
+     */
+    internal val tokenQueryParameter: String
+        get() = when (flavor) {
+            MediaServerFlavor.JELLYFIN -> "ApiKey"
+            MediaServerFlavor.EMBY -> "api_key"
+        }
+
     private fun authHeaderName() = when (flavor) {
         MediaServerFlavor.JELLYFIN -> "Authorization"
         MediaServerFlavor.EMBY -> "X-Emby-Authorization"

@@ -511,6 +511,22 @@ class CastSettingsControllerTest {
     }
 
     @Test
+    fun `replacing the connection keeps the cast session for the next controller`() = runTest {
+        val media = FakeMedia()
+        platform.current = FakeSession("cast-salon", media = media)
+        val autoDisconnect = { CastSettings(autoDisconnect = true) }
+        val old = CastController(chromecast(), platform, EmptyCoroutineContext, settings = autoDisconnect)
+        old.connect()
+        old.detach()
+        val fresh = CastController(chromecast(), platform, EmptyCoroutineContext, settings = autoDisconnect)
+        fresh.connect()
+        fresh.send(RemoteKey.PLAY_PAUSE)
+        assertEquals(0, platform.ended)
+        assertTrue(platform.selected.isEmpty())
+        assertEquals(listOf("toggle"), media.calls)
+    }
+
+    @Test
     fun `endSession always ends our session but never another device's`() = runTest {
         settings = CastSettings(autoDisconnect = false)
         platform.current = FakeSession("cast-chambre")

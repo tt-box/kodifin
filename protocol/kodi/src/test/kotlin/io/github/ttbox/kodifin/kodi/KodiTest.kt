@@ -5,7 +5,6 @@ import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteKey
-import io.github.ttbox.kodifin.testing.assertFailsWithReason
 import io.github.ttbox.kodifin.testing.awaitRequest
 import io.github.ttbox.kodifin.testing.release
 import kotlinx.coroutines.async
@@ -245,37 +244,6 @@ class KodiClientTest {
             runCatching { action() } // les réponses factices « OK » ne sont pas toujours des objets
             assertEquals(method to params?.let(::json), transport.calls.single(), "appel $method")
         }
-    }
-
-    @Test
-    fun `recent lists send limits and parse items`() = runTest {
-        val (client, transport) = client(
-            KodiMethod.VIDEO_GET_RECENT_MOVIES to
-                """{"movies":[{"movieid":7,"label":"Film"},{"label":"Sans id"},"x"],"limits":{"total":2}}""",
-            KodiMethod.VIDEO_GET_RECENT_EPISODES to """{"episodes":[{"episodeid":3,"label":"Épisode"}]}""",
-            KodiMethod.AUDIO_GET_RECENT_ALBUMS to """{"limits":{"total":0}}""",
-        )
-        assertEquals(
-            listOf(KodiMediaItem(7, "Film", "movies"), KodiMediaItem(null, "Sans id", "movies")),
-            client.recentMovies(limit = 10),
-        )
-        assertEquals(listOf(KodiMediaItem(3, "Épisode", "episodes")), client.recentEpisodes())
-        assertEquals(emptyList<KodiMediaItem>(), client.recentAlbums(limit = 5))
-        assertEquals<List<Pair<String, JsonObject?>>>(
-            listOf(
-                KodiMethod.VIDEO_GET_RECENT_MOVIES to json("""{"limits":{"start":0,"end":10}}"""),
-                KodiMethod.VIDEO_GET_RECENT_EPISODES to json("""{"limits":{"start":0,"end":25}}"""),
-                KodiMethod.AUDIO_GET_RECENT_ALBUMS to json("""{"limits":{"start":0,"end":5}}"""),
-            ),
-            transport.calls,
-        )
-    }
-
-    @Test
-    fun `recent list with non object result is rejected`() = runTest {
-        val (client, _) = client(KodiMethod.VIDEO_GET_RECENT_MOVIES to "[]")
-        val e = assertFailsWithReason(RemoteError.UnexpectedResponse("Kodi")) { client.recentMovies() }
-        assertTrue(e.cause?.message.orEmpty().contains(KodiMethod.VIDEO_GET_RECENT_MOVIES), "cause : ${e.cause}")
     }
 
     @Test

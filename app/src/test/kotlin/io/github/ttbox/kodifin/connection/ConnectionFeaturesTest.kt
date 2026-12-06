@@ -154,7 +154,7 @@ class CertificatePinOptionsTest {
         // Mode vérifié ou HTTP : l'empreinte n'a plus de sens et disparaît.
         assertEquals(mapOf("scheme" to "https"), DeviceOptions.apply(extras, DeviceKind.JELLYFIN, options.copy(mode = ConnectionMode.HTTPS)))
         assertNull(DeviceOptions.tlsPin(JELLYFIN.copy(extras = mapOf("scheme" to "https", "tls_pin" to pin))))
-        // Ancien appareil sans empreinte : pas d'épinglage.
+        // Appareil enregistré sans empreinte : pas d'épinglage.
         assertNull(DeviceOptions.tlsPin(JELLYFIN.copy(extras = mapOf("scheme" to "https", "tls_insecure" to "true"))))
     }
 
@@ -178,14 +178,11 @@ class CertificatePinOptionsTest {
 
 class PlexOptionsTest {
     @Test
-    fun `https is no longer offered for plex but a legacy setting is kept`() {
+    fun `https is not offered for plex but a stored setting is kept`() {
         assertFalse(DeviceOptions.supportsHttps(DeviceKind.PLEX))
         assertTrue(DeviceOptions.supportsHttps(DeviceKind.KODI))
         val legacy = PLEX.copy(extras = mapOf("scheme" to "https", "tls_insecure" to "true"))
         assertEquals(ConnectionMode.HTTPS_INSECURE, DeviceOptions.connectionMode(legacy))
-        assertTrue(DeviceOptions.legacyHttps(legacy))
-        assertFalse(DeviceOptions.legacyHttps(PLEX))
-        assertFalse(DeviceOptions.legacyHttps(JELLYFIN.copy(extras = mapOf("scheme" to "https"))))
         // Réenregistré sans changement : reconduit ; « Passer en HTTP » : retiré.
         val read = DeviceOptions.read(legacy)
         assertEquals(legacy.extras, DeviceOptions.apply(legacy.extras, DeviceKind.PLEX, read))

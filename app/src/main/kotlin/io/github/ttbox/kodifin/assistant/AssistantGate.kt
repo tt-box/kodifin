@@ -37,7 +37,7 @@ object AssistantGate {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                // Voir ci-dessus.
+                // Ignoré : voir la KDoc de bind.
             }
         }
     }

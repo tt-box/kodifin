@@ -26,15 +26,21 @@ internal class RemoteSession(
     private val messages: SendChannel<UiText>,
     val scope: CoroutineScope,
     val io: CoroutineDispatcher,
-    /** Fermeture effective d'une connexion (non bloquante), appelée par [release]. */
-    private val disconnect: (RemoteController) -> Unit = {},
+    /**
+     * Fermeture effective d'une connexion (non bloquante), appelée par [release]. Le booléen vaut
+     * `false` quand une nouvelle connexion au même appareil prend le relais, `true` sinon : seul
+     * le second cas peut agir sur l'appareil (fin de session Cast selon le réglage).
+     */
+    private val disconnect: (RemoteController, Boolean) -> Unit = { _, _ -> },
+    /** Revérifie la restriction réseau avant d'envoyer quoi que ce soit ; `false` : rien n'est envoyé. */
+    private val networkAllowed: () -> Boolean = { true },
     private val current: () -> RemoteController?,
 ) {
     /** Usages en cours (transfert…) de chaque contrôleur, par identité. */
     private val retained = IdentityHashMap<RemoteController, Int>()
 
-    /** Contrôleurs relâchés pendant un usage : fermés à la fin du dernier. */
-    private val pendingRelease = IdentityHashMap<RemoteController, Unit>()
+    /** Contrôleurs relâchés pendant un usage : fermés à la fin du dernier (valeur : on quitte). */
+    private val pendingRelease = IdentityHashMap<RemoteController, Boolean>()
     private val lock = Any()
     val value: RemoteUiState get() = state.value
 
@@ -60,6 +66,7 @@ internal class RemoteSession(
             message(UiText.Res(R.string.remote_not_connected))
             return
         }
+        if (!networkAllowed()) return
         scope.launch {
             try {
                 withContext(io) { action(c) }
@@ -81,7 +88,7 @@ internal class RemoteSession(
     ) = run(after) { c -> action(c as? T ?: throw AppException(NOT_SUPPORTED)) }
 
     /** Lecture d'une donnée de l'appareil ; `null` (et message court) en cas d'échec. */
-    suspend fun <R> load(block: suspend () -> R): R? = try {
+    suspend fun <R> load(block: suspend () -> R): R? = if (!networkAllowed()) null else try {
         withContext(io) { block() }
     } catch (e: CancellationException) {
         throw e
@@ -101,33 +108,33 @@ internal class RemoteSession(
 
     /** Fin d'un usage pris par [retain] : la connexion est fermée si elle a été relâchée entre-temps. */
     fun releaseRetained(c: RemoteController) {
-        val close = synchronized(lock) {
+        val quit = synchronized(lock) {
             val count = retained[c] ?: return
             if (count > 1) {
                 retained[c] = count - 1
-                false
+                null
             } else {
                 retained.remove(c)
-                pendingRelease.remove(c) != null
+                pendingRelease.remove(c)
             }
         }
-        if (close) disconnect(c)
+        if (quit != null) disconnect(c, quit)
     }
 
     /**
      * Ferme la connexion de [c] (le ViewModel ne la pilote plus) : tout de suite, ou à la fin du
-     * dernier usage retenu par [retain].
+     * dernier usage retenu par [retain]. [quit] faux : une nouvelle connexion prend le relais.
      */
-    fun release(c: RemoteController) {
+    fun release(c: RemoteController, quit: Boolean = false) {
         val deferred = synchronized(lock) {
             if (retained.containsKey(c)) {
-                pendingRelease[c] = Unit
+                pendingRelease[c] = quit || pendingRelease[c] == true
                 true
             } else {
                 false
             }
         }
-        if (!deferred) disconnect(c)
+        if (!deferred) disconnect(c, quit)
     }
 
     /** Message d'un échec : raison typée du protocole traduite, sinon un libellé générique. */

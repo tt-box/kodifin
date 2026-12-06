@@ -72,9 +72,70 @@ jobs:
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
 
+  # Une release n'est jamais publiée avec une dépendance embarquée vulnérable connue : même
+  # scan que le job `vulnerabilities` de ci.yml, sur le tag construit. Job séparé, en lecture
+  # seule : le binaire téléchargé ne côtoie ni le jeton en écriture ni les secrets de signature.
+  vulnerabilities:
+    name: Scan CVE des dépendances (OSV)
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      # Mêmes valeurs que dans ci.yml (à mettre à jour ensemble).
+      OSV_VERSION: v2.7.0
+      OSV_SHA256: 160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.event.release.tag_name || github.ref }}
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+        with:
+          cache-read-only: true
+
+      - name: Inventaire CycloneDX (SBOM)
+        run: ./gradlew cyclonedxBom
+
+      # Binaire téléchargé puis vérifié : un exécutable altéré ne doit jamais être lancé.
+      - name: Installer OSV-Scanner
+        run: |
+          set -euo pipefail
+          curl -sSfL --retry 3 -o osv-scanner \
+            "https://github.com/google/osv-scanner/releases/download/${OSV_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SHA256}  osv-scanner" | sha256sum --check --strict
+          chmod +x osv-scanner
+
+      # Code 1 : vulnérabilités trouvées ; au-delà, ou sans rapport, le scanner a planté.
+      - name: Scan des vulnérabilités connues
+        run: |
+          set -uo pipefail
+          ./osv-scanner scan source --lockfile build/reports/cyclonedx/bom.json \
+            --format json --output osv-results.json
+          rc=$?
+          if [ "$rc" -gt 1 ] || [ ! -s osv-results.json ]; then
+            echo "::error::OSV-Scanner a échoué (code $rc) sans produire de rapport"
+            exit 1
+          fi
+          n="$(jq '[.results[]?.packages[]?.groups[]?] | length' osv-results.json)"
+          if [ "$n" -gt 0 ]; then
+            jq -r '.results[]?.packages[]? | "\(.package.name) \(.package.version) : \([.groups[]?.ids[0]] | join(", "))"' osv-results.json
+            echo "::error::$n vulnérabilité(s) connue(s) : release bloquée"
+            exit 1
+          fi
+          echo "Aucune vulnérabilité connue."
+
   release:
     name: Construire, signer et publier
-    needs: gate
+    needs: [gate, vulnerabilities]
     if: needs.gate.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45

@@ -36,12 +36,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -355,15 +353,3 @@ private val ThemeMode.labelRes: Int
         ThemeMode.DARK -> R.string.settings_theme_dark
     }
 
-/**
- * Garde l'écran allumé tant que ce composable est affiché et [enabled] vrai (à placer dans
- * l'écran de télécommande).
- */
-@Composable
-fun KeepScreenOn(enabled: Boolean) {
-    val view = LocalView.current
-    DisposableEffect(view, enabled) {
-        if (enabled) view.keepScreenOn = true
-        onDispose { if (enabled) view.keepScreenOn = false }
-    }
-}

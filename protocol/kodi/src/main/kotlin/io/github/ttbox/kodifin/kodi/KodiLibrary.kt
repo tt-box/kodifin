@@ -518,7 +518,6 @@ internal class KodiLibrary(private val client: KodiClient) {
             "channel" to MediaKind.CHANNEL,
         )
 
-        /** Ordre des natures dans les résultats de recherche. */
         val SEARCH_ORDER = listOf(
             MediaKind.MOVIE, MediaKind.SERIES, MediaKind.EPISODE,
             MediaKind.ARTIST, MediaKind.ALBUM, MediaKind.SONG, MediaKind.CHANNEL,
@@ -578,7 +577,6 @@ internal class KodiLibrary(private val client: KodiClient) {
         fun label(o: JsonObject): String? =
             listOf("title", "label").firstNotNullOfOrNull { key -> o[key].primitive()?.contentOrNull?.takeIf { it.isNotBlank() } }
 
-        /** Texte non vide, sinon `null`. */
         fun text(element: JsonElement?): String? = element.primitive()?.contentOrNull?.takeIf { it.isNotBlank() }
 
         /** Année > 0, sinon `null` (Kodi renvoie 0 quand elle est inconnue). */

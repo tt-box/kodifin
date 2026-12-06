@@ -84,7 +84,6 @@ class KodiClient(private val transport: KodiTransport) {
     /** Téléchargeur d'images du transport HTTP (même hôte, mêmes identifiants) ; `null` pour un autre transport. */
     internal val httpImages: KodiImageFetcher? get() = (transport as? KodiHttpTransport)?.images
 
-    /** Ferme le transport sous-jacent (WebSocket notamment). */
     fun close() = transport.close()
 
     suspend fun apiVersion(): String {
@@ -274,16 +273,6 @@ class KodiClient(private val transport: KodiTransport) {
 
     suspend fun toggleMute() = call(KodiMethod.APP_SET_MUTE, buildJsonObject { put("mute", "toggle") })
 
-    // --- Bibliothèques et système ----------------------------------------
-    suspend fun recentMovies(limit: Int = 25): List<KodiMediaItem> =
-        listItems(KodiMethod.VIDEO_GET_RECENT_MOVIES, "movies", "movieid", limit)
-
-    suspend fun recentEpisodes(limit: Int = 25): List<KodiMediaItem> =
-        listItems(KodiMethod.VIDEO_GET_RECENT_EPISODES, "episodes", "episodeid", limit)
-
-    suspend fun recentAlbums(limit: Int = 25): List<KodiMediaItem> =
-        listItems(KodiMethod.AUDIO_GET_RECENT_ALBUMS, "albums", "albumid", limit)
-
     suspend fun scanVideoLibrary() = call(KodiMethod.VIDEO_SCAN)
 
     suspend fun scanAudioLibrary() = call(KodiMethod.AUDIO_SCAN)
@@ -348,7 +337,6 @@ class KodiClient(private val transport: KodiTransport) {
         buildJsonObject { put("playerid", playerId); put("shuffle", shuffle) },
     )
 
-    /** Saut à une position de la playlist du lecteur. */
     suspend fun goToPosition(playerId: Int, position: Int) = call(
         KodiMethod.PLAYER_GO_TO,
         buildJsonObject { put("playerid", playerId); put("to", position) },
@@ -434,18 +422,6 @@ class KodiClient(private val transport: KodiTransport) {
 
     suspend fun playlistClear(playlistId: Int) =
         call(KodiMethod.PLAYLIST_CLEAR, buildJsonObject { put("playlistid", playlistId) })
-
-    private suspend fun listItems(method: String, key: String, idKey: String, limit: Int): List<KodiMediaItem> {
-        val result = call(
-            method,
-            buildJsonObject { putJsonObject("limits") { put("start", 0); put("end", limit) } },
-        ).obj(method)
-        val items = result[key] as? JsonArray ?: return emptyList()
-        return items.mapNotNull {
-            val o = it as? JsonObject ?: return@mapNotNull null
-            KodiMediaItem(o[idKey].primitive()?.intOrNull, o["label"].primitive()?.contentOrNull.orEmpty(), key)
-        }
-    }
 
     private fun playerParams(playerId: Int) = buildJsonObject { put("playerid", playerId) }
 

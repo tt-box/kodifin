@@ -31,8 +31,6 @@ class DataStoreWidgetStoreTest {
         store.bind(2, "j")
         store.bind(3, "k")
         assertEquals(mapOf(1 to "j", 2 to "j", 3 to "k"), store.bindings())
-        assertEquals(listOf(1, 2), store.widgetsOf("j"))
-        assertEquals(emptyList<Int>(), store.widgetsOf("absent"))
         store.save(2, model)
         store.forget(listOf(1, 2))
         assertEquals(mapOf(3 to "k"), store.bindings())

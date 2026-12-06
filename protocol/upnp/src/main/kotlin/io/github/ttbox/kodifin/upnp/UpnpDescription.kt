@@ -69,7 +69,6 @@ object UpnpXml {
     const val AV_TRANSPORT = "urn:schemas-upnp-org:service:AVTransport:"
     const val RENDERING_CONTROL = "urn:schemas-upnp-org:service:RenderingControl:"
 
-    /** Début d'une déclaration de type de document (DTD). */
     private val DOCTYPE = Regex("<!DOCTYPE", RegexOption.IGNORE_CASE)
 
     /** Déclaration d'entité, interdite partout (XXE, expansion exponentielle). */
@@ -116,7 +115,6 @@ object UpnpXml {
     /** Taille maximale d'un document (description, réponse SOAP) : largement au-delà des cas réels. */
     const val MAX_DOCUMENT_CHARS = 512 * 1024
 
-    /** Profondeur maximale d'imbrication des éléments. */
     const val MAX_DEPTH = 64
 
     /**
@@ -230,6 +228,12 @@ object UpnpXml {
             modelName = device.text("modelName"),
             services = services,
         )
+    }
+
+    /** Noms des actions déclarées dans un SCPD (`actionList/action/name`). */
+    fun parseActionNames(scpd: String): Set<String> {
+        val actions = parseDocument(scpd).getElementsByTagNameNS("*", "action")
+        return (0 until actions.length).mapNotNull { (actions.item(it) as Element).text("name") }.toSet()
     }
 
     /**

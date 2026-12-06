@@ -113,8 +113,27 @@ fun interface TlsKeyExporter {
 
     companion object {
         val DEFAULT = TlsKeyExporter { socket, label, length ->
-            androidExport(socket, label, length) ?: jdkExport(socket, label, length)
-                ?: throw UnsupportedOperationException("Export de matériel de clé TLS indisponible (Android 10 ou plus requis)")
+            reflective { androidExport(socket, label, length) } ?: reflective { jdkExport(socket, label, length) }
+                ?: throw UnsupportedOperationException(UNAVAILABLE)
+        }
+
+        private const val UNAVAILABLE = "Export de matériel de clé TLS indisponible (Android 10 ou plus requis)"
+
+        /**
+         * Une API absente ou de signature différente selon la version (méthode introuvable,
+         * argument refusé, état de session inattendu…) devient [UnsupportedOperationException],
+         * seule erreur que l'appelant traduit en échec TLS ; les erreurs d'E/S passent telles quelles.
+         */
+        internal fun reflective(block: () -> ByteArray?): ByteArray? = try {
+            block()
+        } catch (e: UnsupportedOperationException) {
+            throw e
+        } catch (e: ReflectiveOperationException) {
+            throw UnsupportedOperationException(UNAVAILABLE, e)
+        } catch (e: RuntimeException) {
+            throw UnsupportedOperationException(UNAVAILABLE, e)
+        } catch (e: LinkageError) {
+            throw UnsupportedOperationException(UNAVAILABLE, e)
         }
 
         private fun androidExport(socket: SSLSocket, label: String, length: Int): ByteArray? {
@@ -122,7 +141,7 @@ fun interface TlsKeyExporter {
             val method = sockets.getMethod(
                 "exportKeyingMaterial", SSLSocket::class.java, String::class.java, ByteArray::class.java, Int::class.javaPrimitiveType,
             )
-            return unwrap { method.invoke(null, socket, label, null, length) as ByteArray }
+            return unwrap { method.invoke(null, socket, label, null, length) }
         }
 
         private fun jdkExport(socket: SSLSocket, label: String, length: Int): ByteArray? {
@@ -130,11 +149,12 @@ fun interface TlsKeyExporter {
             val method = runCatching {
                 javax.net.ssl.ExtendedSSLSession::class.java.getMethod("exportKeyingMaterialData", String::class.java, ByteArray::class.java, Int::class.javaPrimitiveType)
             }.getOrNull() ?: return null
-            return unwrap { method.invoke(session, label, null, length) as ByteArray }
+            return unwrap { method.invoke(session, label, null, length) }
         }
 
-        private inline fun unwrap(block: () -> ByteArray): ByteArray = try {
-            block()
+        /** Résultat d'un appel par réflexion ; l'erreur levée par la méthode appelée remplace son enveloppe. */
+        private inline fun unwrap(invoke: () -> Any?): ByteArray = try {
+            invoke() as? ByteArray ?: throw UnsupportedOperationException(UNAVAILABLE)
         } catch (e: java.lang.reflect.InvocationTargetException) {
             throw e.targetException
         }

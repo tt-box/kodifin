@@ -63,19 +63,6 @@ class KodiEventPacketTest {
     }
 
     @Test
-    fun `button by code clears the name flag and sets amount flag when needed`() {
-        val packet = KodiEventPacket.buttonByCode(
-            uid,
-            code = 0xF00D,
-            map = "R1",
-            flags = KodiEventPacket.ButtonFlags.DOWN or KodiEventPacket.ButtonFlags.USE_NAME,
-            amount = 0x1234,
-        )
-        val payload = bytes(0xF0, 0x0D) + bytes(0, 0x02 or 0x08) + bytes(0x12, 0x34) + "R1".toByteArray() + bytes(0) + bytes(0)
-        assertContentEquals(header(0x03, 1, 1, payload.size, uid) + payload, packet)
-    }
-
-    @Test
     fun `release flag is preserved for up events`() {
         val packet = KodiEventPacket.buttonByName(uid, "R1", "select", flags = KodiEventPacket.ButtonFlags.UP)
         assertEquals(0x05, packet[32 + 3].toInt()) // UP | USE_NAME, octet de poids faible des drapeaux

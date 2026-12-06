@@ -23,37 +23,9 @@ object LocalNetwork {
     fun normalize(host: String): String = host.trim().removePrefix("[").removeSuffix("]").lowercase()
 
     /**
-     * Hôte du réseau local :
-     * - adresse littérale privée (RFC 1918), de lien local, de boucle ou IPv6 ULA (`fc00::/7`) ;
-     * - `localhost`, ou nom en `.local` (mDNS), `.lan` ou `.home.arpa` (RFC 8375) ;
-     * - tout autre nom DNS (court comme `htpc`, ou qualifié comme `htpc.home.loc`) UNIQUEMENT
-     *   s'il résout, via [resolve], vers des adresses toutes locales : un nom public, ou un
-     *   suffixe de recherche DNS (`htpc` → `htpc.exemple.com`), désignerait sinon un hôte
-     *   public. Échec ou absence de résolution, ou une seule adresse publique : non local.
-     *
-     * Les formes numériques ambiguës (`134744072`, `0x08080808`, `8.8.2056`, zéros de tête
-     * interprétés en octal) sont refusées : un résolveur les traduirait en adresse publique.
-     * Le point final (`nom.local.`) et l'adresse joker `0.0.0.0` sont refusés.
-     * [resolve] peut bloquer (DNS) : appeler hors du fil principal.
-     */
-    fun isLocalHost(host: String, resolve: HostResolver = { emptyList() }): Boolean {
-        val h = host.removePrefix("[").removeSuffix("]").lowercase()
-        if (h.isEmpty()) return false
-        literal(h)?.let { return isLocalAddress(it, allowLoopback = true) }
-        if (!isValidName(h)) return false
-        if (h == "localhost" || h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".home.arpa")) return true
-        val addresses = try {
-            resolve(h)
-        } catch (_: Exception) {
-            return false
-        }
-        return addresses.isNotEmpty() && addresses.all { isLocalAddress(it, allowLoopback = true) }
-    }
-
-    /**
      * Adresses de [host] si TOUTES sont locales (privées, lien local, ULA ; boucle locale
-     * seulement si [allowLoopback]), sinon `null`. Contrairement à [isLocalHost], aucun suffixe
-     * de nom n'est cru sur parole : tout nom est résolu via [resolve] (seule requête émise, vers
+     * seulement si [allowLoopback]), sinon `null`. Aucun suffixe de nom (`.local`, `.lan`)
+     * n'est cru sur parole : tout nom est résolu via [resolve] (seule requête émise, vers
      * le résolveur local), une adresse littérale est analysée sans DNS. Formes numériques
      * ambiguës, nom invalide, échec ou résultat vide : `null`. Peut bloquer (DNS).
      */
