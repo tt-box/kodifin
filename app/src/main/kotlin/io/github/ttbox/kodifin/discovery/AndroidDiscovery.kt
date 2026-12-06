@@ -17,12 +17,6 @@ import kotlinx.coroutines.sync.Mutex
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-/*
- * Câblage Android de la découverte (NsdManager, WifiManager, MediaRouter) : adaptateur mince,
- * exclu de la couverture. La logique testable reste dans DiscoveryManager et les sources.
- */
-
-/** Gestionnaire de découverte branché sur les services réels d'Android. */
 fun androidDiscoveryManager(context: Context, http: OkHttpClient): DiscoveryManager = DiscoveryManager(
     sources = androidSources(context, http),
     // Contexte applicatif : un WifiManager obtenu depuis une activité la ferait fuir.
@@ -34,7 +28,6 @@ fun androidDiscoveryManager(context: Context, http: OkHttpClient): DiscoveryMana
     },
 )
 
-/** Sources réelles, une par protocole. */
 private fun androidSources(
     context: Context,
     http: OkHttpClient,

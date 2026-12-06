@@ -20,7 +20,6 @@ import org.junit.Test
 import io.github.ttbox.kodifin.text.UiText
 import java.util.Locale
 
-/** Libellés des fiches et fonctions masquées selon la disponibilité déclarée. */
 class ItemInfoTextTest {
     @Test
     fun `facts line for an episode and a movie`() {

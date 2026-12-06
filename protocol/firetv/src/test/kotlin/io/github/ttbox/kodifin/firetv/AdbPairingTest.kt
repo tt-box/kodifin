@@ -13,7 +13,6 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
-import java.io.File
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
 import java.net.InetAddress
@@ -32,7 +31,7 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
 
-/** Téléviseur simulé : rôle serveur TLS 1.3 du protocole AOSP, côté JDK. */
+/** Rôle serveur TLS 1.3 du protocole AOSP, côté JDK. */
 private class FakeTv(private val identity: AdbIdentity) {
     val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
     val port get() = server.localPort
@@ -72,7 +71,7 @@ private fun exportKeyingMaterial(session: ExtendedSSLSession, label: String, len
         .getMethod("exportKeyingMaterialData", String::class.java, ByteArray::class.java, Int::class.javaPrimitiveType)
         .invoke(session, label, null, length) as ByteArray
 
-private fun tempKeys(): File = Files.createTempDirectory("adbkeys").toFile()
+private fun tempKeys(): AdbKeyStorage = FileAdbKeyStorage(Files.createTempDirectory("adbkeys").toFile())
 
 class AdbPairingTest {
     private val executor = Executors.newSingleThreadExecutor()
@@ -104,7 +103,6 @@ class AdbPairingTest {
             AdbPairingClient.PairingSession("key").run("123456".toByteArray(), clientFromTv, clientToTv)
             fail("code faux accepté")
         } catch (e: AdbPairingClient.WrongCodeException) {
-            // attendu
         }
     }
 

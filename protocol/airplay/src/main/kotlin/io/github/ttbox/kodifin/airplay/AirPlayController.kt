@@ -29,31 +29,20 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
- * AirPlay « vidéo » historique (AirPlay 1, HTTP sur le port 7000) : lecture d'une URL,
- * pause, reprise, recherche, arrêt, d'après la spécification publique non officielle
- * (« Unofficial AirPlay Protocol Specification »).
- *
- * - **Mot de passe** : un récepteur protégé répond 401 avec un défi HTTP Digest (realm
- *   « AirPlay », utilisateur « AirPlay ») ; le mot de passe est lu dans l'extra [EXTRA_PASSWORD]
- *   et n'apparaît jamais dans un message ni un journal (voir [AirPlayDigestAuth]).
- * - **État** : lu sur `/playback-info` (plist : `rate`, `position`, `duration`) ; `/scrub` et
- *   le dernier état connu ne servent que de repli pour les récepteurs qui ne l'implémentent pas.
- * - **Canal `/reverse` et durée de vie de la connexion** : le client officiel ouvre une seconde
- *   connexion (`POST /reverse`, passage en PTTH) pour recevoir les événements du récepteur ;
- *   elle n'est pas utilisée ici (l'état est sondé). Certains récepteurs arrêtent la lecture
- *   lorsque la connexion TCP qui a porté `/play` se ferme : les requêtes passent donc par un
- *   pool de connexions dédié, à longue durée de maintien ([KEEP_ALIVE_HOURS]), si bien que le
- *   sondage réutilise et garde ouverte cette connexion. Rien ne garantit que le récepteur la
- *   conserve (il peut la fermer de lui-même) ; [disconnect] ne la ferme pas, pour ne pas
- *   interrompre une lecture quand l'écran de télécommande est quitté.
- * - **Hors portée** : AirPlay 2 (appairage HomeKit, code PIN affiché à l'écran, chiffrement
- *   FairPlay/SRP) n'est pas pris en charge ; ces récepteurs refusent `/server-info` ou `/play`.
+ * AirPlay 1 (HTTP, port 7000), d'après l'« Unofficial AirPlay Protocol Specification ».
+ * 
+ * - Mot de passe : défi HTTP Digest (realm et utilisateur « AirPlay »), lu dans [EXTRA_PASSWORD].
+ * - État : `/playback-info` ; `/scrub` et le dernier état connu ne sont qu'un repli.
+ * - Certains récepteurs arrêtent la lecture quand la connexion TCP de `/play` se ferme : pool dédié à longue
+ *   durée de maintien ([KEEP_ALIVE_HOURS]), que le sondage garde ouverte ; [disconnect] ne la ferme pas.
+ *   `/reverse` (événements PTTH) n'est pas utilisé.
+ * - AirPlay 2 (HomeKit, FairPlay/SRP) hors portée : ces récepteurs refusent `/server-info` ou `/play`.
  */
 class AirPlayController(
     override val device: Device,
     http: OkHttpClient,
     private val pollIntervalMs: Long = 1_000,
-    /** Identifiant client `X-Apple-Device-ID` (forme `0x` + 12 chiffres hexadécimaux). */
+    /** `X-Apple-Device-ID` : `0x` + 12 chiffres hexadécimaux. */
     private val clientDeviceId: String = PROCESS_DEVICE_ID,
 ) : RemoteController {
 
@@ -62,22 +51,18 @@ class AirPlayController(
 
     private val base: HttpUrl? = device.baseUrl.toHttpUrlOrNull()
 
-    /** Identifiant de session `X-Apple-Session-ID` : un UUID par contrôleur (session de pilotage). */
+    /** `X-Apple-Session-ID` : un UUID par contrôleur. */
     private val sessionId = UUID.randomUUID().toString()
 
     private val password: String? = device.extras[EXTRA_PASSWORD]?.ifEmpty { null }
 
-    /**
-     * Client dédié : pool AirPlay commun à longue durée de maintien (la connexion de `/play`
-     * reste ouverte et réutilisée, y compris par le contrôleur suivant du même récepteur) et authentification Digest éventuelle. Dispatcher et réglages
-     * (délais, TLS…) sont ceux du client fourni.
-     */
+    /** Pool AirPlay commun à longue durée de maintien (la connexion de `/play` reste ouverte) et Digest éventuel. */
     private val http: OkHttpClient = http.newBuilder()
         .connectionPool(SHARED_POOL)
         .apply { password?.let { addInterceptor(AirPlayDigestAuth(it)) } }
         .build()
 
-    /** Dernier état connu, repli quand le récepteur ne publie pas `/playback-info`. */
+    /** Repli quand le récepteur ne publie pas `/playback-info`. */
     @Volatile
     private var playing = false
 
@@ -90,7 +75,7 @@ class AirPlayController(
             .header("X-Apple-Session-ID", sessionId)
     }
 
-    /** Exécute la requête ; un 401 devient une raison explicite (mot de passe requis ou refusé). */
+    /** Un 401 devient une raison explicite (mot de passe requis ou refusé). */
     private suspend fun call(request: Request): String = try {
         http.fetchString(request)
     } catch (e: HttpStatusException) {
@@ -123,10 +108,7 @@ class AirPlayController(
         }
     }
 
-    /**
-     * Interroge `/playback-info` pour connaître la vitesse réelle (la lecture a pu être lancée
-     * ou mise en pause depuis un autre appareil) ; à défaut, dernier état connu.
-     */
+    /** La lecture a pu être lancée ou mise en pause depuis un autre appareil ; à défaut, dernier état connu. */
     private suspend fun currentlyPlaying(): Boolean {
         val info = try {
             call(request("/playback-info").get().build())
@@ -149,11 +131,8 @@ class AirPlayController(
     }
 
     /**
-     * État réel lu sur `/playback-info`. Si le récepteur ne l'implémente pas (404, 501, plist
-     * sans `rate`), repli sur `/scrub` (position, durée) et le dernier état connu.
-     * Une erreur de communication isolée est ignorée ; après [MAX_POLL_FAILURES] sondages
-     * consécutifs sans état, le flux se termine par la dernière erreur (récepteur éteint,
-     * session perdue), au collecteur de décider d'une reprise. L'annulation se propage.
+     * Repli sur `/scrub` et le dernier état si `/playback-info` manque (404, 501, sans `rate`). Après
+     * [MAX_POLL_FAILURES] sondages consécutifs sans état, le flux se termine par la dernière erreur.
      */
     override fun playbackState(): Flow<PlaybackState> = flow {
         var playbackInfoSupported = true
@@ -216,38 +195,32 @@ class AirPlayController(
         }
     }
 
-    /**
-     * Mot de passe AirPlay absent ou refusé (HTTP 401) : raison [RemoteError.PasswordRequired] ou
-     * [RemoteError.PasswordRejected]. Le message ne contient jamais le mot de passe.
-     */
+    /** Le message ne contient jamais le mot de passe. */
     class AirPlayAuthException(reason: RemoteError, cause: Throwable? = null) : RemoteException(reason, cause)
 
     companion object {
-        /** Extra : mot de passe AirPlay du récepteur (réglage « Exiger un mot de passe »). */
+        /** Réglage « Exiger un mot de passe » du récepteur. */
         const val EXTRA_PASSWORD = "password"
 
-        /** Durée de maintien des connexions inactives (voir la documentation de la classe). */
         const val KEEP_ALIVE_HOURS = 4L
         private const val MAX_IDLE_CONNECTIONS = 4
 
-        /** Sondages consécutifs en échec avant de terminer le flux d'état. */
         const val MAX_POLL_FAILURES = 3
 
-        /** Pool partagé par tous les contrôleurs AirPlay : borne le nombre de connexions maintenues. */
+        /** Borne le nombre de connexions maintenues. */
         private val SHARED_POOL = ConnectionPool(MAX_IDLE_CONNECTIONS, KEEP_ALIVE_HOURS, TimeUnit.HOURS)
 
         private val TEXT_PARAMETERS = "text/parameters".toMediaType()
 
-        /** Identifiant client aléatoire, stable pour la durée du processus (aucune donnée matérielle). */
+        /** Stable pour la durée du processus, sans donnée matérielle. */
         val PROCESS_DEVICE_ID: String = ByteArray(6).also { SecureRandom().nextBytes(it) }
             .joinToString("", prefix = "0x") { "%02x".format(it.toInt() and 0xff) }
 
         private val TAG = Regex("""<(/?)([A-Za-z]+)\s*(/?)>([^<]*)""")
 
         /**
-         * Valeurs scalaires du dictionnaire racine d'une plist XML (clé → texte ; `true`/`false`
-         * pour les booléens). Les dictionnaires et tableaux imbriqués (`loadedTimeRanges`,
-         * `seekableTimeRanges`, dont les `duration` ne sont pas celle du média) sont ignorés.
+         * Scalaires du dictionnaire racine (booléens : `true`/`false`). Les imbriqués sont ignorés (`loadedTimeRanges`,
+         * `seekableTimeRanges` : leurs `duration` ne sont pas celle du média).
          */
         internal fun parsePlist(xml: String): Map<String, String> {
             val out = linkedMapOf<String, String>()
@@ -273,14 +246,13 @@ class AirPlayController(
             return out
         }
 
-        /** Secondes (réel) → millisecondes ; valeurs absentes, négatives, NaN ou infinies → 0. */
+        /** Absentes, négatives, NaN ou infinies → 0. */
         private fun seconds(value: String?): Long =
             value?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }?.let { (it * 1000).toLong() } ?: 0
 
-        /** Extrait la clé `rate` de la plist XML renvoyée par `/playback-info` ; `null` si absente. */
         internal fun parsePlaybackRate(plist: String): Double? = parsePlist(plist)["rate"]?.toDoubleOrNull()
 
-        /** Analyse `duration: 123.4\nposition: 12.0` en millisecondes (position, durée). */
+        /** `duration: 123.4\nposition: 12.0` → (position, durée) en ms. */
         fun parseScrub(text: String): Pair<Long, Long> {
             val values = text.lines().mapNotNull { line ->
                 val idx = line.indexOf(':')

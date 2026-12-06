@@ -30,24 +30,20 @@ import java.io.InputStream
 import java.net.Inet4Address
 import java.net.InetAddress
 
-/** Fichier du téléphone publié sur le réseau local. */
 data class SharedFile(val url: String, val title: String)
 
-/** Partage de fichiers du téléphone vers les lecteurs du réseau (isolé pour les tests JVM). */
 interface LocalShare {
-    /** Publie le document [uri] (sélecteur de fichiers Android) et renvoie son adresse locale. */
+    /** [uri] : sélecteur de fichiers Android. */
     suspend fun share(uri: String): SharedFile
 
-    /** Arrête le partage : plus aucun fichier n'est servi. */
     fun stop()
 
     val isSharing: Boolean
 }
 
 /**
- * Implémentation Android : [LocalMediaServer] lié à l'adresse IPv4 du réseau local (Wi-Fi ou
- * Ethernet), documents ouverts par le ContentResolver, service au premier plan tant qu'un fichier
- * est partagé (sinon Android coupe le serveur dès que l'application passe en arrière-plan).
+ * Serveur lié à l'IPv4 du réseau local, service au premier plan tant qu'un fichier est partagé
+ * (sinon Android coupe le serveur en arrière-plan).
  */
 class AndroidLocalShare(private val context: Context) : LocalShare {
     private val server = LocalMediaServer()
@@ -78,7 +74,7 @@ class AndroidLocalShare(private val context: Context) : LocalShare {
         SharedFile(url, name.substringBeforeLast('.').ifBlank { name })
     }
 
-    /** Flux du document positionné à [offset] (saut direct si le fichier est un vrai fichier). */
+    /** Saut direct si le document est un vrai fichier. */
     private fun open(doc: Uri, offset: Long): InputStream {
         val resolver = context.contentResolver
         if (offset > 0) {
@@ -114,7 +110,7 @@ class AndroidLocalShare(private val context: Context) : LocalShare {
         LocalShareService.stop(context)
     }
 
-    /** Adresse IPv4 du réseau local actif (Wi-Fi ou Ethernet), jamais celle du réseau mobile. */
+    /** Jamais celle du réseau mobile. */
     private fun lanAddress(): InetAddress? {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return null
         val network = cm.activeNetwork ?: return null
@@ -127,10 +123,7 @@ class AndroidLocalShare(private val context: Context) : LocalShare {
     }
 }
 
-/**
- * Service au premier plan pendant le partage : garde le serveur en vie quand l'application passe
- * en arrière-plan, et propose « Arrêter le partage » dans sa notification.
- */
+/** Garde le serveur en vie en arrière-plan et propose « Arrêter le partage » dans sa notification. */
 class LocalShareService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 

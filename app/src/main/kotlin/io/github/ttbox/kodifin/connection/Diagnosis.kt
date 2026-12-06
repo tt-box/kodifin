@@ -26,25 +26,21 @@ import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
 
-/** Catégorie d'échec de connexion. */
 enum class Problem {
     UNKNOWN_HOST, REFUSED, TIMEOUT, CREDENTIALS, CERTIFICATE, TLS, REDIRECT, UNEXPECTED_RESPONSE, UNREACHABLE, HTTP, OTHER,
 
-    /** Certificat différent de celui auquel l'utilisateur avait fait confiance (empreinte épinglée). */
+    /** Empreinte épinglée. */
     CERTIFICATE_CHANGED,
 }
 
-/** Échec classé : [title] dit ce qui s'est passé, [advice] ce qu'on peut faire. */
 data class Diagnosis(val title: UiText, val advice: UiText?, val problem: Problem = Problem.OTHER) {
     constructor(@StringRes title: Int, @StringRes advice: Int, problem: Problem) :
         this(UiText.Res(title), UiText.Res(advice), problem)
 }
 
 /**
- * Classe une erreur de connexion (logique pure, testée par table). Toute la chaîne des causes
- * est examinée : les protocoles enveloppent souvent l'erreur réseau dans une `RemoteException`.
- * Les exceptions supprimées le sont aussi : OkHttp essaie chaque adresse de l'hôte et ne lève
- * que la dernière erreur, les précédentes (ex. certificat refusé) y étant jointes.
+ * Toute la chaîne des causes est examinée (les protocoles enveloppent l'erreur réseau), exceptions
+ * supprimées comprises : OkHttp essaie chaque adresse et n'y joint les erreurs précédentes.
  */
 fun diagnose(error: Throwable): Diagnosis {
     val chain = causes(error)
@@ -58,9 +54,10 @@ fun diagnose(error: Throwable): Diagnosis {
         )
     }
 
-    // Mode non vérifié sans empreinte de confiance : connexion refusée tant que l'utilisateur n'a
-    // pas refait confiance au certificat. Classé CERTIFICATE : le test de connexion joint alors
-    // l'empreinte présentée, pour « Faire confiance à ce certificat ».
+    /**
+     * Mode non vérifié sans empreinte : classé CERTIFICATE pour que le test joigne l'empreinte
+     * présentée (« Faire confiance à ce certificat »).
+     */
     chain.has<CertificatePinMissingException>()?.let {
         return Diagnosis(R.string.diag_certificate_untrusted_title, R.string.diag_certificate_untrusted_advice, Problem.CERTIFICATE)
     }
@@ -136,7 +133,7 @@ fun diagnose(error: Throwable): Diagnosis {
 
 private inline fun <reified T : Throwable> List<Throwable>.has(): T? = firstOrNull { it is T } as T?
 
-/** Causes et exceptions supprimées, en largeur, sans cycle et en nombre borné. */
+/** En largeur, sans cycle et en nombre borné. */
 private fun causes(error: Throwable): List<Throwable> {
     val out = mutableListOf<Throwable>()
     val queue = ArrayDeque(listOf(error))
@@ -152,7 +149,7 @@ private fun causes(error: Throwable): List<Throwable> {
 
 private const val MAX_CAUSES = 20
 
-/** Délai global du test dépassé (aucune exception levée). */
+/** Aucune exception levée. */
 fun timeoutDiagnosis(): Diagnosis = timeout()
 
 private fun timeout() = Diagnosis(R.string.diag_timeout_title, R.string.diag_timeout_advice, Problem.TIMEOUT)
@@ -164,6 +161,6 @@ private fun tlsFailure() = Diagnosis(R.string.diag_tls_title, R.string.diag_tls_
 private fun certificateInvalid() =
     Diagnosis(R.string.diag_certificate_title, R.string.diag_certificate_advice, Problem.CERTIFICATE)
 
-/** Messages Android/Linux d'un hôte ou réseau injoignable (enveloppés dans une ConnectException). */
+/** Enveloppés dans une ConnectException. */
 private val UNREACHABLE = listOf("EHOSTUNREACH", "ENETUNREACH", "No route to host", "Network is unreachable")
 

@@ -11,10 +11,8 @@ import okio.Path.Companion.toOkioPath
 import java.io.File
 
 /**
- * DataStore réel pour les tests JVM, avec le gestionnaire de corruption de l'application.
- * Stockage Okio plutôt que `PreferenceDataStoreFactory.create` : la variante Android de ce
- * dernier, hors appareil, renomme le fichier temporaire avec `File.renameTo`, qui échoue sous
- * Windows dès que le fichier cible existe (deuxième écriture). Même format de fichier.
+ * Stockage Okio plutôt que `PreferenceDataStoreFactory.create` : hors appareil, ce dernier renomme avec
+ * `File.renameTo`, qui échoue sous Windows dès que le fichier cible existe. Même format de fichier.
  */
 fun testStore(scope: CoroutineScope, file: File): DataStore<Preferences> = DataStoreFactory.create(
     storage = OkioStorage(FileSystem.SYSTEM, PreferencesSerializer, producePath = { file.toOkioPath() }),

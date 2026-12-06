@@ -163,7 +163,7 @@ class PlexLinkViewModel(
     /** Jeton du compte, gardé en mémoire le temps du choix du profil puis oublié. */
     private var accountToken: String? = null
 
-    /** Démarre la liaison ; un second appel pendant l'attente du code est ignoré. */
+    /** Un second appel pendant l'attente du code est ignoré. */
     fun start() {
         if (linkJob?.isActive == true) return
         linkJob = viewModelScope.launch { link() }
@@ -238,7 +238,6 @@ class PlexLinkViewModel(
         }
     }
 
-    /** Garde le jeton du compte principal (déjà enregistré). */
     fun keepAccount() {
         val current = _state.value as? PlexLinkState.ChoosingUser ?: return
         if (current.busy) return
@@ -258,7 +257,6 @@ class PlexLinkViewModel(
         _state.value = PlexLinkState.Idle
     }
 
-    /** Raison typée de l'échec (plex.tv, lecteur) traduite ; libellé générique à défaut. */
     private fun errorText(e: Exception): UiText = e.toUiText(UiText.Res(R.string.plex_unreachable))
 
     private companion object {
@@ -326,7 +324,6 @@ fun PlexLinkScreen(onDone: () -> Unit) {
     }
 }
 
-/** Étape « Choisir l'utilisateur » : profils du foyer Plex, PIN demandé pour un profil protégé. */
 @Composable
 private fun PlexUserChooser(
     state: PlexLinkState.ChoosingUser,

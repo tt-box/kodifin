@@ -1,5 +1,6 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
 
 // Outillage de build (AGP, lint, CycloneDX) : ces bibliothèques transitives ne sont pas
 // livrées dans l'APK, mais leurs CVE remontent dans les alertes Dependabot. Dependabot ne
@@ -89,12 +90,15 @@ kover {
                     "io.github.ttbox.kodifin.discovery.AndroidNsdBackend*",
                     "io.github.ttbox.kodifin.discovery.AndroidMulticastLock",
                     "io.github.ttbox.kodifin.discovery.AndroidDiscoveryKt",
+                    // Rappel réseau de ConnectivityManager (réseau réel).
+                    "io.github.ttbox.kodifin.connection.AndroidNetworkChanges*",
                     // Découverte ADB (NsdManager réel : résolution bornée, arrêt Android 14+).
                     "io.github.ttbox.kodifin.ui.adb.AdbServiceDiscovery*",
                     // Chiffrement par l'Android Keystore (la logique des secrets, DeviceSecrets, reste mesurée).
                     "io.github.ttbox.kodifin.data.KeystoreSecretStore",
                     // Contrôleurs exigeant Android (clés ADB dans le stockage privé, SDK Cast).
                     "io.github.ttbox.kodifin.controller.AndroidPlatformControllers",
+                    "io.github.ttbox.kodifin.controller.AndroidPlatformControllersKt",
                     // Lien ADB réel (dadb, connexion TCP) ; DadbShell lui-même reste mesuré.
                     "io.github.ttbox.kodifin.firetv.DadbShell\$Companion\$dadbLink\$1",
                     // Profil Bluetooth HID Device d'Android (pile Bluetooth réelle).
@@ -164,6 +168,25 @@ allprojects {
     tasks.withType<org.cyclonedx.gradle.CyclonedxDirectTask>().configureEach {
         includeConfigs.set(listOf("runtimeClasspath", "releaseRuntimeClasspath"))
         includeBuildEnvironment.set(false)
+    }
+}
+
+// Code mort : les diagnostics d'inutilisé du compilateur font échouer la compilation (tous
+// modules, sources de test comprises). Le reste est couvert par scripts/check-dead-code.sh
+// (imports, déclarations privées / internal) et le lint UnusedResources de :app.
+val deadCodeDiagnostics =
+    listOf(
+        "UNUSED_VARIABLE", "UNUSED_ANONYMOUS_PARAMETER", "UNUSED_EXPRESSION", "UNUSED_LAMBDA_EXPRESSION",
+        "VARIABLE_NEVER_READ", "ASSIGNED_VALUE_IS_NEVER_READ", "VARIABLE_INITIALIZER_IS_REDUNDANT",
+    )
+subprojects {
+    tasks.withType<KotlinCompilationTask<*>>().configureEach {
+        compilerOptions {
+            // -Wextra : sans lui, le compilateur K2 n'exécute pas les vérifications d'inutilisé.
+            extraWarnings.set(true)
+            freeCompilerArgs.addAll(deadCodeDiagnostics.map { "-Xwarning-level=$it:error" })
+            freeCompilerArgs.add("-Xrender-internal-diagnostic-names")
+        }
     }
 }
 

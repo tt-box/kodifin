@@ -14,21 +14,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Intervalle par défaut entre deux découvertes ponctuelles (SSDP, UDP, GDM). */
 internal const val DEFAULT_PERIOD_MS = 15_000L
 
-/** Délai maximal par défaut d'une résolution NSD avant Android 14. */
+/** Avant Android 14. */
 internal const val DEFAULT_RESOLVE_TIMEOUT_MS = 10_000L
 
-/**
- * Une source de découverte (un protocole) : flux des appareils actuellement visibles,
- * chaque émission remplaçant la précédente pour cette source.
- */
+/** Chaque émission remplace la précédente pour cette source. */
 fun interface DiscoverySource {
     fun devices(): Flow<List<Device>>
 }
 
-/** Verrou multicast (WifiManager.MulticastLock), abstrait pour être testable sans Android. */
 interface MulticastLockPort {
     val isHeld: Boolean
     fun acquire()
@@ -36,9 +31,8 @@ interface MulticastLockPort {
 }
 
 /**
- * Fusionne les sources : dédoublonnage par identifiant (voir [NsdMapping.consolidate]), tri insensible à la casse. Une source
- * en échec ne publie plus rien mais n'efface pas les appareils des autres. Le verrou multicast
- * est tenu pendant toute la collecte et libéré même en cas d'échec ou d'annulation.
+ * Une source en échec ne publie plus rien mais n'efface pas les appareils des autres. Le verrou
+ * multicast est libéré même en cas d'échec ou d'annulation.
  */
 internal fun mergeSources(
     sources: List<DiscoverySource>,
@@ -69,7 +63,6 @@ internal fun mergeSources(
     }
 }
 
-/** Relance une découverte ponctuelle toutes les [periodMs] tant que le flux est collecté. */
 internal fun periodic(periodMs: Long = DEFAULT_PERIOD_MS, block: suspend () -> List<Device>): Flow<List<Device>> = flow {
     while (true) {
         emit(attempt { block() } ?: emptyList())
@@ -77,14 +70,12 @@ internal fun periodic(periodMs: Long = DEFAULT_PERIOD_MS, block: suspend () -> L
     }
 }
 
-/** Source périodique (SSDP, UDP, GDM…). */
 internal fun periodicSource(periodMs: Long = DEFAULT_PERIOD_MS, block: suspend () -> List<Device>) =
     DiscoverySource { periodic(periodMs, block) }
 
 /**
- * Comme runCatching, sans avaler l'annulation de la coroutine (sinon la boucle survit à l'écran).
- * Une [CancellationException] levée alors que la coroutine est toujours active (délai interne
- * `withTimeout` non rattrapé) est un simple échec : elle ne doit pas arrêter la source en silence.
+ * Comme runCatching, sans avaler l'annulation (sinon la boucle survit à l'écran). Une
+ * [CancellationException] alors que la coroutine est active (`withTimeout` interne) est un simple échec.
  */
 internal suspend fun <T> attempt(block: suspend () -> T): T? = try {
     block()

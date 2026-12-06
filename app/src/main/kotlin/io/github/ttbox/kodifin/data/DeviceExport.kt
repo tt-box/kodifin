@@ -4,6 +4,7 @@ import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.connection.DeviceOptions
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
+import io.github.ttbox.kodifin.model.isHttpUrlOnHost
 import io.github.ttbox.kodifin.text.UiText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -15,59 +16,44 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
-import java.net.URI
-import java.net.URISyntaxException
 import java.util.Base64
 import java.util.zip.DataFormatException
 import java.util.zip.Deflater
 import java.util.zip.Inflater
 
-/**
- * Fichier ou texte d'import refusé en bloc (format, version, taille, structure). [text] est la
- * raison affichée ; le message de l'exception n'en est que la forme technique (journaux).
- */
+/** [text] est la raison affichée ; le message de l'exception n'en est que la forme technique (journaux). */
 class InvalidExportException(val text: UiText) : IllegalArgumentException(text.toString()) {
     companion object {
-        /** Fichier importé au-delà de la taille lue ([io.github.ttbox.kodifin.ui.transfer.readTextLimited]). */
+        /** Au-delà de la taille lue par [io.github.ttbox.kodifin.ui.transfer.readTextLimited]. */
         fun fileTooLarge() = InvalidExportException(UiText.Res(R.string.sys_export_file_too_large))
     }
 }
 
-/** Conduite à tenir quand un appareil importé porte l'identifiant d'un appareil déjà enregistré. */
 enum class ImportPolicy { SKIP_EXISTING, REPLACE_EXISTING }
 
-/** Bilan d'un import (affiché par `importSummary`, ui/transfer). */
 data class ImportReport(val added: Int = 0, val updated: Int = 0, val skipped: Int = 0, val invalid: Int = 0)
 
-/** Contenu lu : appareils valides et nombre d'entrées rejetées. */
 data class DecodedExport(val devices: List<Device>, val invalid: Int)
 
-/** Appareils à écrire et bilan correspondant. */
 data class MergePlan(val toSave: List<Device>, val report: ImportReport)
 
 /**
- * Format d'échange des appareils (fichier, texte, QR code), versionné et SANS AUCUN SECRET :
+ * Format d'échange (fichier, texte, QR code), versionné et SANS AUCUN SECRET :
  * `{"format":"kodifin-devices","version":1,"devices":[{"id","name","type","host","port","options":{…}}]}`.
  *
- * Seules les options de connexion d'une liste blanche sont exportées (et acceptées à l'import) :
- * mots de passe (chiffrés ou non), jetons, identifiants de session ou de client n'en sortent
- * jamais et ne peuvent pas être injectés par un fichier. Le nom d'utilisateur et les réseaux
- * Wi-Fi autorisés (`wifi_ssids`, qui situent le domicile) ne sortent pas non plus : données
- * personnelles lisibles dans un QR code.
- *
- * Les décisions de confiance TLS (`tls_insecure`, `tls_pin`) restent LOCALES : ni exportées ni
- * acceptées à l'import. Un fichier ou un QR code ne peut donc pas faire passer un appareil en
- * « certificat non vérifié » épinglé sur le certificat d'un tiers ; l'utilisateur refait lui-même
- * confiance au certificat depuis les réglages de l'appareil. Logique pure, testée en JVM.
+ * Liste blanche d'options, à l'export comme à l'import : ni secrets, ni identifiants de session, ni
+ * nom d'utilisateur ou `wifi_ssids` (données personnelles lisibles dans un QR code). La confiance TLS
+ * (`tls_insecure`, `tls_pin`) reste LOCALE : un fichier ne peut pas épingler un appareil sur le
+ * certificat d'un tiers.
  */
 object DeviceExport {
     const val FORMAT = "kodifin-devices"
     const val VERSION = 1
 
-    /** Taille maximale d'un texte importé (caractères), y compris après décompression d'un QR code. */
+    /** Caractères, y compris après décompression d'un QR code. */
     const val MAX_CHARS = 256 * 1024
     const val MAX_DEVICES = 200
-    /** Profondeur d'imbrication maximale : racine → devices → appareil → options. */
+    /** Racine → devices → appareil → options. */
     const val MAX_DEPTH = 4
     const val MAX_OPTIONS = 32
     private const val MAX_ID = 256
@@ -97,14 +83,12 @@ object DeviceExport {
     private val compact = Json
     private val pretty = Json { prettyPrint = true }
 
-    /** Option exportable (liste blanche, jamais un secret). */
     fun isExportableOption(key: String): Boolean {
         val lower = key.lowercase()
         if (SECRET_MARKERS.any { it in lower }) return false
         return key in EXACT_OPTIONS || OPTION_PREFIXES.any { key.startsWith(it) }
     }
 
-    /** Document d'export de [devices], options limitées à la liste blanche. */
     fun encode(devices: List<Device>, prettyPrint: Boolean = false): String {
         val root = buildJsonObject {
             put("format", FORMAT)
@@ -124,9 +108,7 @@ object DeviceExport {
     }
 
     /**
-     * Lecture stricte. Lève [InvalidExportException] si le document entier est refusé (taille,
-     * profondeur, JSON illisible, format ou version inconnus, trop d'appareils) ; un appareil
-     * isolé invalide (type inconnu, hôte ou port incorrect, champ manquant, doublon) est
+     * Lève [InvalidExportException] si le document entier est refusé ; un appareil isolé invalide est
      * seulement compté dans [DecodedExport.invalid].
      */
     fun decode(text: String): DecodedExport {
@@ -186,7 +168,7 @@ object DeviceExport {
         return Device(id = id, name = name, kind = kind, host = host, port = port, extras = options)
     }
 
-    /** Options valides de la liste blanche ; les clés inconnues ou secrètes sont écartées sans bruit. */
+    /** Clés inconnues ou secrètes écartées sans bruit. */
     private fun parseOptions(o: JsonObject, host: String): Map<String, String>? {
         if (o.size > MAX_OPTIONS) return null
         val out = LinkedHashMap<String, String>()
@@ -197,39 +179,26 @@ object DeviceExport {
             if (text.length > MAX_OPTION_VALUE || !text.isPrintable()) return null
             if (!OPTION_KEY.matches(key) || !isExportableOption(key)) continue
             if (key == "location" && !isLocationOf(text, host)) return null
-            // Adresse de réveil hors du réseau local (IP publique…) : écartée, le paquet magique
-            // retombe sur la diffusion générale du réseau local.
+            // Adresse de réveil hors réseau local : écartée, repli sur la diffusion générale.
             if (key == DeviceOptions.WOL_BROADCAST && !DeviceOptions.isLocalBroadcast(text.trim())) continue
             out[key] = text
         }
         return out
     }
 
-    /**
-     * URL de description UPnP en http(s) sur l'hôte même de l'appareil : un fichier ne peut pas
-     * faire interroger une autre machine que celle qu'il déclare.
-     */
-    internal fun isLocationOf(location: String, host: String): Boolean {
-        val uri = try {
-            URI(location)
-        } catch (_: URISyntaxException) {
-            return false
-        }
-        if (uri.scheme?.lowercase() !in setOf("http", "https")) return false
-        val locationHost = uri.host?.removeSurrounding("[", "]") ?: return false
-        return locationHost.equals(host, ignoreCase = true)
-    }
+    /** Un fichier ne peut pas faire interroger une autre machine que celle qu'il déclare. */
+    internal fun isLocationOf(location: String, host: String): Boolean = isHttpUrlOnHost(location, host)
 
     /** Port 1–65535 ; 0 seulement pour un rendu UPnP (adresse portée par `location`). */
     fun isValidPort(kind: DeviceKind, port: Int): Boolean =
         port in 1..65535 || (port == 0 && kind == DeviceKind.UPNP_RENDERER)
 
-    /** Adresse IPv4, IPv6 (sans crochets) ou nom d'hôte ; ni schéma, ni chemin, ni espace. */
+    /** Ni schéma, ni chemin, ni espace ; IPv6 sans crochets. */
     fun isValidHost(host: String): Boolean {
         if (host.isEmpty() || host.length > MAX_HOST) return false
         if (IPV4.matches(host)) return true
         if (':' in host) return IPV6.matches(host) && host.count { it == ':' } in 2..7
-        // Une suite de chiffres et de points qui n'est pas une IPv4 valide (ex. 999.1.1.1) est refusée.
+        // Ex. 999.1.1.1 : refusé.
         if (host.all { it.isDigit() || it == '.' }) return false
         return host.removeSuffix(".").split('.').all { HOST_LABEL.matches(it) }
     }
@@ -240,10 +209,7 @@ object DeviceExport {
 
     private fun String.isPrintable(): Boolean = none { it.isISOControl() }
 
-    /**
-     * Profondeur d'imbrication (objets et tableaux) mesurée sans analyseur, avant tout parsing :
-     * un document hostile très imbriqué est refusé sans récursion.
-     */
+    /** Mesurée sans analyseur ni récursion, avant tout parsing (document hostile très imbriqué). */
     internal fun exceedsDepth(text: String, max: Int): Boolean {
         var depth = 0
         var inString = false
@@ -267,14 +233,10 @@ object DeviceExport {
     }
 
     /**
-     * Fusion par identifiant. Un appareil existant est ignoré ([ImportPolicy.SKIP_EXISTING])
-     * ou remplacé ; s'il est identique, il est compté comme ignoré. Lors d'un remplacement, les
-     * réglages locaux non exportables (mot de passe chiffré, jetons, nom d'utilisateur, mode TLS
-     * non vérifié et empreinte de confiance) ne sont conservés que si la cible de connexion (type,
-     * hôte, port, schéma) est inchangée : un fichier ne peut pas rediriger un mot de passe
-     * enregistré vers une autre machine, ni le faire passer en clair, ni changer le certificat
-     * auquel il est envoyé (le mode TLS n'est jamais lu dans le fichier). La restriction réseau
-     * locale (Wi-Fi uniquement, SSID autorisés) est toujours conservée, quelle que soit la cible.
+     * Un appareil identique compte comme ignoré. En remplacement, les réglages locaux non exportables
+     * (secrets, nom d'utilisateur, mode TLS) ne sont conservés que si la cible (type, hôte, port, schéma) est
+     * inchangée : un fichier ne peut pas rediriger un mot de passe vers une autre machine ni un autre
+     * certificat. La restriction réseau locale est toujours conservée.
      */
     fun merge(existing: List<Device>, imported: DecodedExport, policy: ImportPolicy): MergePlan {
         val byId = existing.associateBy { it.id }
@@ -297,12 +259,7 @@ object DeviceExport {
         return MergePlan(toSave, ImportReport(added, updated, skipped, imported.invalid))
     }
 
-    /**
-     * Réglages locaux (non exportables) de [current] à reporter sur [incoming] : tous si la cible
-     * (type, hôte, port, schéma) est inchangée, aucun sinon. Le mode TLS (`tls_insecure`,
-     * `tls_pin`) en fait partie : l'appareil fusionné garde exactement le mode TLS local, si bien
-     * que les secrets ne sont jamais rattachés à un autre mode ([DeviceSecrets.sameTarget]).
-     */
+    /** Le mode TLS en fait partie : les secrets ne sont jamais rattachés à un autre mode ([DeviceSecrets.sameTarget]). */
     private fun preservedLocal(current: Device, incoming: Device): Map<String, String> {
         val sameEndpoint = current.kind == incoming.kind && current.host.equals(incoming.host, ignoreCase = true) &&
             current.port == incoming.port && current.extras["scheme"] == incoming.extras["scheme"]
@@ -312,8 +269,7 @@ object DeviceExport {
 }
 
 /**
- * Contenu d'un QR code : le JSON d'export tel quel s'il est court, sinon compressé (Deflate)
- * et encodé en base64url derrière le préfixe [PREFIX]. La décompression est bornée
+ * JSON brut s'il est court, sinon Deflate + base64url derrière [PREFIX]. Décompression bornée
  * ([DeviceExport.MAX_CHARS]) contre les « bombes » de compression.
  */
 object QrPayload {
@@ -341,10 +297,8 @@ object QrPayload {
         return if (packed.length < json.length) packed else json
     }
 
-    /** Le contenu tient-il dans un QR code lisible ? */
     fun fits(payload: String): Boolean = payload.length <= QR_MAX
 
-    /** Texte JSON porté par un QR code (ou un texte collé), compressé ou non. */
     fun decode(text: String): String {
         val trimmed = text.trim()
         if (!trimmed.startsWith(PREFIX)) return trimmed

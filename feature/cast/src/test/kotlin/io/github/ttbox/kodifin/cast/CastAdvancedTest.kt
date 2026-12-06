@@ -18,7 +18,6 @@ import org.junit.Assert.fail
 import org.junit.Test
 import kotlin.coroutines.EmptyCoroutineContext
 
-/** Lecteur Cast complet : pistes, vitesse, file et modes. */
 private class RichMedia : CastMediaPort {
     override val title: String? = "Épisode"
     override var isPlaying = true

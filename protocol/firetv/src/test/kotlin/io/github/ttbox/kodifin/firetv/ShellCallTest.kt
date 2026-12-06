@@ -43,7 +43,6 @@ class ShellCallTest {
             call.attach(Link())
             fail("commande écrite pour un appelant parti")
         } catch (_: CancellationException) {
-            // Attendu.
         }
         assertTrue(dropped.isEmpty())
     }

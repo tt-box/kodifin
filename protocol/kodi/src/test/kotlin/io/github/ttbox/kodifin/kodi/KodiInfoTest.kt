@@ -12,7 +12,6 @@ import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/** Fiches d'épisode et de film (VideoLibrary.GetEpisodeDetails / GetMovieDetails). */
 class KodiInfoTest {
     private lateinit var server: MockWebServer
     private val http = OkHttpClient()

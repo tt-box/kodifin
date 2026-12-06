@@ -22,22 +22,16 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
 /**
- * Adaptateur Android du [SpeechRecognizerPort] (exclu de la couverture : appels système).
- *
- * Mode local : uniquement SpeechRecognizer.createOnDeviceSpeechRecognizer, à partir
- * d'Android 13 (vérification du pack de langue installé). Le moteur système par défaut
- * (createSpeechRecognizer, souvent en ligne) n'est créé que pour [VoiceEngine.CLOUD], c'est-à-dire
- * si l'utilisateur l'a explicitement autorisé dans les réglages.
+ * Local : uniquement createOnDeviceSpeechRecognizer (Android 13+). createSpeechRecognizer (souvent en
+ * ligne) n'est créé que pour [VoiceEngine.CLOUD], autorisé explicitement dans les réglages.
  */
 class AndroidSpeechRecognizer(context: Context) : SpeechRecognizerPort {
     private val context = context.applicationContext
 
     /**
-     * Recognizer local ayant servi à vérifier le pack de langue, gardé pour l'écoute qui suit.
-     * Détruire un recognizer local puis en créer aussitôt un autre coupe le service système
-     * (Android System Intelligence) pendant que la nouvelle session démarre : l'écoute échoue
-     * alors immédiatement (« no recognition session found »). Manipulé sur le thread principal.
-     * Détruit après [WARM_TTL_MS] si aucune écoute ne le reprend (écoute annulée, écran quitté).
+     * Gardé pour l'écoute qui suit : détruire un recognizer local puis en créer aussitôt un autre coupe
+     * Android System Intelligence (« no recognition session found »). Thread principal uniquement.
+     * Détruit après [WARM_TTL_MS] si aucune écoute ne le reprend.
      */
     private var warmOnDevice: SpeechRecognizer? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -86,7 +80,7 @@ class AndroidSpeechRecognizer(context: Context) : SpeechRecognizerPort {
             object : RecognitionSupportCallback {
                 override fun onSupportResult(support: RecognitionSupport) {
                     val status = statusOf(support, language)
-                    // Prêt : on garde ce recognizer pour l'écoute (voir warmOnDevice).
+                    // Voir warmOnDevice.
                     if (status == OnDeviceStatus.READY && cont.isActive) {
                         keepWarm(recognizer)
                     } else {
@@ -180,7 +174,7 @@ class AndroidSpeechRecognizer(context: Context) : SpeechRecognizerPort {
         const val MAX_RESULTS = 5
         const val WARM_TTL_MS = 30_000L
 
-        /** « fr-FR » installé, ou à défaut une variante de la même langue (« fr-CA »…). */
+        /** À défaut, une variante de la même langue (« fr-CA »…). */
         fun matches(tags: List<String>, language: String): Boolean {
             val base = language.substringBefore('-')
             return tags.any { it.equals(language, ignoreCase = true) } ||

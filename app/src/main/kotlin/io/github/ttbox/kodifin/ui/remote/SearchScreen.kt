@@ -67,7 +67,6 @@ import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.ui.text.asString
 import io.github.ttbox.kodifin.text.text
 
-/** Rappels de la vue de recherche (fournis par le ViewModel). */
 class SearchActions(
     val close: () -> Unit,
     val query: (String) -> Unit,
@@ -81,11 +80,7 @@ class SearchActions(
     val enqueue: (MediaEntry, Boolean) -> Unit,
 )
 
-/**
- * Recherche plein écran, au-dessus de toute la disposition (fenêtre de dialogue pleine taille) :
- * saisie au fil de la frappe, filtres par nature, résultats en grille d'affiches regroupés par
- * nature. Un résultat navigable s'ouvre dans la même vue (retour : niveau précédent).
- */
+/** Fenêtre de dialogue pleine taille ; un résultat navigable s'ouvre dans la même vue. */
 @Composable
 fun SearchScreen(
     search: SearchState,

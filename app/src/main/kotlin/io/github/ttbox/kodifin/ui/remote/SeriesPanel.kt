@@ -53,7 +53,7 @@ import androidx.compose.ui.res.stringResource
 import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.ui.text.asString
 
-/** L'épisode [entry] est-il celui en cours de lecture ? (identifiant, sinon saison et numéro). */
+/** Par identifiant, sinon saison et numéro. */
 fun isCurrentEpisode(entry: MediaEntry, series: SeriesState, playback: PlaybackState?): Boolean {
     val currentId = series.context?.currentEpisodeId
     if (currentId != null) return entry.id == currentId
@@ -61,14 +61,9 @@ fun isCurrentEpisode(entry: MediaEntry, series: SeriesState, playback: PlaybackS
         (playback.season == null || entry.season == null || entry.season == playback.season)
 }
 
-/** Le média en cours est-il un épisode de série ? (sélecteur « File d'attente | Série »). */
 fun showsSeries(features: RemoteFeatures, series: SeriesState, playback: PlaybackState?): Boolean =
     features.series && (series.context != null || playback?.seriesTitle != null || playback?.episode != null)
 
-/**
- * Volet « File » : file d'attente et, pour un épisode, navigation dans la série (saisons puis
- * épisodes) derrière un sélecteur segmenté.
- */
 @Composable
 fun QueueTabPanel(
     features: RemoteFeatures,
@@ -124,7 +119,7 @@ class SeriesActions(
     val selectSeason: (String) -> Unit,
     val play: (MediaEntry) -> Unit,
     val enqueue: (MediaEntry, Boolean) -> Unit,
-    /** Fiche de l'épisode (résumé, distribution) ; `null` si l'appareil n'en fournit pas. */
+    /** `null` si l'appareil n'en fournit pas. */
     val info: ((MediaEntry) -> Unit)? = null,
 )
 
@@ -190,7 +185,6 @@ private fun EpisodeList(series: SeriesState, playback: PlaybackState?, actions: 
         if (current >= 0) gridState.animateScrollToItem((current - 1).coerceAtLeast(0))
     }
     BoxWithConstraints(modifier) {
-        // Volet étroit : une colonne ; volet agrandi : plusieurs colonnes, vignettes et résumés plus grands.
         val wide = maxWidth >= WIDE_EPISODES
         LazyVerticalGrid(
             columns = GridCells.Adaptive(EPISODE_MIN_WIDTH),
@@ -204,10 +198,8 @@ private fun EpisodeList(series: SeriesState, playback: PlaybackState?, actions: 
     }
 }
 
-/** Largeur minimale d'une colonne d'épisodes. */
 private val EPISODE_MIN_WIDTH = 360.dp
 
-/** À partir de cette largeur de volet, les épisodes s'affichent en grand. */
 private val WIDE_EPISODES = 720.dp
 
 @OptIn(ExperimentalFoundationApi::class)

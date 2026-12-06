@@ -38,13 +38,8 @@ import androidx.glance.text.TextStyle
 import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.container
 
-/**
- * Widget « Lecture en cours » : titre en cours et commandes de lecture d'un appareil choisi.
- * Contenu lu dans le [WidgetStore] (mis à jour par [WidgetCommands]), jamais d'interrogation
- * périodique : l'état est relu à l'ajout, à chaque appui et sur « Actualiser ».
- */
+/** Aucune interrogation périodique : l'état est relu à l'ajout, à chaque appui et sur « Actualiser ». */
 class NowPlayingWidget : GlanceAppWidget() {
-    /** Taille réelle : les boutons sont dimensionnés sur la place disponible ([WidgetSizing]). */
     override val sizeMode = SizeMode.Exact
 
     override suspend fun onDelete(context: Context, glanceId: GlanceId) = forgetWidget(context, glanceId)
@@ -101,10 +96,7 @@ class NowPlayingWidget : GlanceAppWidget() {
         }
     }
 
-    /**
-     * Précédent / lecture-pause / suivant, ou « Actualiser » quand l'appareil n'est pas joint ou
-     * que l'état affiché est périmé (lecture/pause pourrait montrer la mauvaise icône).
-     */
+    /** « Actualiser » quand l'appareil n'est pas joint ou que l'état est périmé (icône lecture/pause peut-être fausse). */
     @Composable
     private fun Controls(model: WidgetUiModel, wide: Boolean, touch: Dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -133,10 +125,9 @@ class NowPlayingWidget : GlanceAppWidget() {
     private fun small() = widgetSmallText()
 
     companion object {
-        /** Seuils de disposition (taille réelle) ; en deçà : titre et lecture/pause. 4 × 1 : précédent et suivant en plus. */
+        /** En deçà : titre et lecture/pause. 4 × 1 : précédent et suivant en plus. */
         val WIDE = DpSize(250.dp, 40.dp)
 
-        /** 4 × 2 : appareil, titre sur deux lignes, sous-titre, commandes et volume. */
         val LARGE = DpSize(250.dp, 110.dp)
 
         fun headline(context: Context, m: WidgetUiModel): String = when (m.status) {
@@ -145,7 +136,7 @@ class NowPlayingWidget : GlanceAppWidget() {
             else -> m.title ?: m.deviceName
         }
 
-        /** Sous-titre, ou état (attente, injoignable…) ; le nom de l'appareil quand rien ne joue. */
+        /** Le nom de l'appareil quand rien ne joue. */
         fun secondLine(context: Context, m: WidgetUiModel, large: Boolean): String? = when (m.status) {
             WidgetStatus.LOADING -> context.getString(R.string.widget_loading)
             WidgetStatus.OFFLINE -> context.getString(R.string.widget_offline)

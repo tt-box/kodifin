@@ -28,15 +28,14 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlin.math.abs
 
-/** Échec d'une commande de l'assistant ; [kind] est traduit en exception AppFunctions par le service. */
+/** [kind] est traduit en exception AppFunctions par le service. */
 class AssistantException(val kind: Kind, message: String) : Exception(message) {
     enum class Kind { DISABLED, INVALID_ARGUMENT, NOT_FOUND, NOT_SUPPORTED, DEVICE_ERROR }
 }
 
-/** Appareil enregistré, tel que présenté à l'assistant (aucune adresse ni identifiant). */
+/** Aucune adresse ni identifiant. */
 data class AssistantDevice(val name: String, val type: String)
 
-/** Lecture en cours sur un appareil. */
 data class AssistantNowPlaying(
     val deviceName: String,
     val title: String?,
@@ -47,12 +46,8 @@ data class AssistantNowPlaying(
 )
 
 /**
- * Commandes exposées à l'assistant du système (AppFunctions), sans interface : l'appareil est
- * désigné par son nom, une connexion est ouverte le temps de la commande puis refermée.
- *
- * Les messages renvoyés (et ceux des [AssistantException]) sont destinés à l'assistant, qui les
- * reformule pour l'utilisateur ; ce ne sont pas des textes de l'interface de Kodifin.
- * [enabled] est relu à chaque appel : réglage « Pilotage par l'assistant ».
+ * Appareil désigné par son nom, connexion ouverte le temps de la commande. Les messages sont destinés
+ * à l'assistant, qui les reformule : pas des textes de l'interface. [enabled] est relu à chaque appel.
  */
 class AssistantCommands(
     private val enabled: suspend () -> Boolean,
@@ -103,7 +98,7 @@ class AssistantCommands(
         }
     }
 
-    /** [button] : UP, DOWN, LEFT, RIGHT, SELECT, BACK, HOME, MENU ou INFO ; [times] : 0 vaut 1. */
+    /** [times] : 0 vaut 1. */
     suspend fun navigate(button: String, times: Int, deviceName: String?): String {
         val key = NAVIGATION_KEYS.firstOrNull { it.name.equals(button.trim(), ignoreCase = true) }
             ?: invalid("Touche inconnue : « $button ». Valeurs possibles : ${NAVIGATION_KEYS.joinToString()}.")
@@ -125,7 +120,7 @@ class AssistantCommands(
         }
     }
 
-    /** [direction] : UP, DOWN ou MUTE (bascule) ; [steps] : 0 vaut 1. */
+    /** MUTE bascule ; [steps] : 0 vaut 1. */
     suspend fun adjustVolume(direction: String, steps: Int, deviceName: String?): String {
         val dir = direction.trim().uppercase()
         if (dir !in VOLUME_DIRECTIONS) invalid("Direction inconnue : « $direction ». Valeurs possibles : ${VOLUME_DIRECTIONS.joinToString()}.")
@@ -151,7 +146,7 @@ class AssistantCommands(
         }
     }
 
-    /** Saut relatif dans le média en cours ; négatif : en arrière. */
+    /** Négatif : en arrière. */
     suspend fun seek(offsetSeconds: Int, deviceName: String?): String {
         if (offsetSeconds == 0) invalid("Le décalage ne peut pas être nul.")
         val deltaMs = offsetSeconds * 1000L
@@ -178,7 +173,7 @@ class AssistantCommands(
         }
     }
 
-    /** Cherche [title] dans la bibliothèque de l'appareil et le lance s'il n'y a pas d'ambiguïté. */
+    /** Lance seulement s'il n'y a pas d'ambiguïté. */
     suspend fun playMedia(title: String, deviceName: String?): String {
         if (title.isBlank()) invalid("Le titre ne peut pas être vide.")
         return withDevice(deviceName) { device, c ->
@@ -199,10 +194,7 @@ class AssistantCommands(
         }
     }
 
-    /**
-     * Reprend le média en cours de [sourceDeviceName] sur [targetDeviceName], à la même position,
-     * puis l'arrête sur la source. Source omise : le seul autre appareil enregistré.
-     */
+    /** Source omise : le seul autre appareil enregistré. */
     suspend fun transferPlayback(targetDeviceName: String, sourceDeviceName: String?): String {
         ensureEnabled()
         if (targetDeviceName.isBlank()) invalid("L'appareil de destination est obligatoire.")
@@ -228,8 +220,6 @@ class AssistantCommands(
             "Lecture$what transférée de ${source.name} vers ${target.name}."
         }
     }
-
-    // --- Connexion ponctuelle ----------------------------------------------------------------------
 
     private suspend fun ensureEnabled() {
         if (!enabled()) {
@@ -289,9 +279,8 @@ class AssistantCommands(
         const val CANDIDATES = 5
 
         /**
-         * Appareil désigné par [name] : nom exact (sans casse ni accents), puis nom qui contient
-         * la demande (ou l'inverse), puis nature (« Kodi », « Chromecast »), à condition d'être
-         * unique. Nom omis : le seul appareil enregistré.
+         * Nom exact (sans casse ni accents), puis nom qui contient la demande (ou l'inverse), puis nature
+         * (« Kodi », « Chromecast »), à condition d'être unique. Nom omis : le seul appareil enregistré.
          */
         fun resolve(devices: List<Device>, name: String?): Device {
             if (devices.isEmpty()) throw AssistantException(AssistantException.Kind.NOT_FOUND, "Aucun appareil n'est enregistré dans Kodifin.")
@@ -314,7 +303,6 @@ class AssistantCommands(
             throw AssistantException(AssistantException.Kind.NOT_FOUND, "Aucun appareil nommé « $name ». Appareils enregistrés : $names.")
         }
 
-        /** Message de refus réseau pour l'assistant, selon la cause (réseau non autorisé ou invérifiable). */
         fun networkBlockedMessage(e: NetworkBlockedException): String = when (e.check.message) {
             NetworkGuard.NETWORK_UNVERIFIED_NEEDS_LOCATION ->
                 "Le réseau Wi-Fi actuel ne peut pas être vérifié pour ${e.device.name} : autorisez la localisation pour Kodifin " +
@@ -327,10 +315,8 @@ class AssistantCommands(
         }
 
         /**
-         * Raison d'un échec, en libellé générique SANS PARAMÈTRE : jamais le `message` d'une
-         * exception, qui peut porter une adresse IP ou un nom d'hôte (`Unreachable(host=…)`,
-         * messages OkHttp), une empreinte de certificat ou un texte renvoyé par le serveur. Rien
-         * de ce qui sort d'ici ne doit permettre de localiser l'appareil ni le réseau.
+         * Libellé générique SANS PARAMÈTRE, jamais le `message` d'une exception (adresse IP, nom d'hôte,
+         * empreinte, texte du serveur) : rien ne doit permettre de localiser l'appareil ni le réseau.
          */
         fun reasonOf(error: Throwable): String {
             val reason = generateSequence(error) { e -> e.cause?.takeIf { it !== e } }.take(MAX_CAUSES)
@@ -352,7 +338,6 @@ class AssistantCommands(
             }
         }
 
-        /** Raisons d'état de l'appareil, plus précises que la catégorie de connexion. */
         private fun stateReason(reason: RemoteError?): String? = when (reason) {
             RemoteError.NothingPlaying -> "rien n'est en cours de lecture"
             RemoteError.NoControllableClient -> "aucun lecteur contrôlable"

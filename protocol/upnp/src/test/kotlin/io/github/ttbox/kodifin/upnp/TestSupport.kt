@@ -8,7 +8,6 @@ import java.util.concurrent.TimeUnit
 internal fun MockWebServer.next(): RecordedRequest =
     takeRequest(1, TimeUnit.SECONDS) ?: throw AssertionError("requête attendue sous une seconde")
 
-/** Vérifie que [block] échoue avec une exception de type [T] et la renvoie. */
 internal suspend inline fun <reified T : Throwable> expectFailure(block: suspend () -> Unit): T {
     val error = try {
         block()

@@ -70,8 +70,6 @@ import io.github.ttbox.kodifin.ui.text.asString
 import io.github.ttbox.kodifin.text.text
 import io.github.ttbox.kodifin.text.UiText
 
-// --- Logique pure (testée sur JVM) ------------------------------------------------------------
-
 /** Titre et sous-titre du média en cours : pour un épisode, la série puis « S01E10 · Titre ». */
 data class NowPlayingTitles(val title: String?, val subtitle: String?)
 
@@ -132,7 +130,6 @@ fun MediaEntry.listCaption(): List<UiText> = rawFacts(subtitle, episodeLabel()) 
 /** Détail d'un épisode dont le code est affiché à part (vue « Série ») : sous-titre et durée. */
 fun MediaEntry.seriesCaption(): List<UiText> = rawFacts(subtitle) + formattedFacts()
 
-/** Repères joints par « · », ou `null` s'il n'y en a aucun. */
 @Composable
 fun List<UiText>.joinedText(): String? = if (isEmpty()) null else map { it.asString() }.joinToString(" · ")
 
@@ -155,18 +152,12 @@ fun kindIcon(kind: MediaKind?, browsable: Boolean = false): ImageVector = when (
     MediaKind.OTHER, null -> if (browsable) Icons.Filled.Folder else Icons.Filled.VideoLibrary
 }
 
-/** Largeur minimale d'une affiche dans la grille, selon la place disponible. */
 fun posterMinWidth(availableWidth: Dp): Dp = if (availableWidth >= 600.dp) 140.dp else 110.dp
 
-// --- Images -----------------------------------------------------------------------------------
-
-/** Chargeur d'images du contrôleur courant ; `null` : pas d'images (icône seule). */
+/** `null` : pas d'images (icône seule). */
 val LocalImageLoader = compositionLocalOf<ImageLoader<ImageBitmap>?> { null }
 
-/**
- * Image d'un élément (affiche, vignette) à la taille réelle de la cellule, avec une icône selon
- * la nature en attendant (ou à défaut). Le chargement est annulé quand l'élément quitte l'écran.
- */
+/** Icône selon la nature en attendant (ou à défaut) ; chargement annulé quand l'élément quitte l'écran. */
 @Composable
 fun MediaImage(entry: MediaEntry, modifier: Modifier = Modifier, iconSize: Dp = 36.dp) {
     val loader = LocalImageLoader.current
@@ -195,10 +186,7 @@ fun MediaImage(entry: MediaEntry, modifier: Modifier = Modifier, iconSize: Dp = 
     }
 }
 
-/**
- * Image désignée par [imageKey] (pochette, fond), chargée à la largeur réelle ; [fallback] est
- * affiché tant qu'elle manque (ou s'il n'y a ni clé ni chargeur).
- */
+/** [fallback] affiché tant que l'image manque (ou sans clé ni chargeur). */
 @Composable
 fun KeyedImage(
     imageKey: String?,
@@ -227,15 +215,12 @@ fun KeyedImage(
     }
 }
 
-/** Pastille « vu » posée sur une image. */
 @Composable
 fun WatchedBadge(modifier: Modifier = Modifier) {
     Surface(modifier.size(22.dp), shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
         Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.remote_watched), tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(3.dp))
     }
 }
-
-// --- Grille d'affiches ------------------------------------------------------------------------
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -274,10 +259,7 @@ fun PosterCard(entry: MediaEntry, onClick: () -> Unit, onLongClick: (() -> Unit)
     }
 }
 
-/**
- * Grille adaptative d'affiches. [grouped] : en-têtes de section par nature. [onLoadMore] est
- * appelé à l'approche de la fin (pagination).
- */
+/** [grouped] : en-têtes de section par nature ; [onLoadMore] appelé à l'approche de la fin. */
 @Composable
 fun MediaGrid(
     entries: List<MediaEntry>,
@@ -336,10 +318,7 @@ fun MediaGrid(
 
 private const val GRID_LOAD_MORE_THRESHOLD = 12
 
-// --- Actions sur un élément jouable -----------------------------------------------------------
-
 /**
- * Feuille d'actions d'un élément jouable (Lire maintenant / Lire ensuite / Ajouter à la file).
  * Contenu figé sur l'élément choisi et feuille entièrement dépliée : pas de saut à chaque
  * mise à jour d'état.
  */

@@ -5,7 +5,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Cas limites des fonctions pures de [CastMedia] (hors table des types MIME). */
 class CastMediaEdgeTest {
     @Test
     fun `seek without known duration only refuses negative positions`() {

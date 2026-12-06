@@ -19,7 +19,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** Cas limites : sessions disparues, jeton expiré, injection dans les URL, JSON inattendu. */
 class MediaServerRobustnessTest {
     private lateinit var server: MockWebServer
 

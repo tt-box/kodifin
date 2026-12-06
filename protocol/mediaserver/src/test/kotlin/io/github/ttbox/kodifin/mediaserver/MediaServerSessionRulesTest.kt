@@ -11,10 +11,14 @@ import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.model.TransferableMedia
 import io.github.ttbox.kodifin.model.UnsupportedAction
 import io.github.ttbox.kodifin.model.UnsupportedActionException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -23,11 +27,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
-/**
- * Session imposée lue dès la connexion, volume absolu soumis à `SetVolume`, 404 de bibliothèque
- * sans effet sur la session cible, erreurs typées du transfert.
- */
 class MediaServerSessionRulesTest {
     private lateinit var server: MockWebServer
 
@@ -123,6 +127,50 @@ class MediaServerSessionRulesTest {
         assertEquals(listOf("/Sessions", "/Sessions/tv/Playing/Seek", "/Sessions"), List(3) { server.next().url.encodedPath })
         assertEquals("aucune commande vers web", 3, server.requestCount)
         assertNull(c.currentTargetId)
+    }
+
+    @Test
+    fun `a command whose session vanished follows the session another command already chose`() = runTest {
+        val c = controller(auto)
+        val sessionLists = AtomicInteger()
+        val stops = AtomicInteger()
+        val pauseReceived = CountDownLatch(1)
+        val pauseRelease = CountDownLatch(1)
+        val paths = CopyOnWriteArrayList<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.url.encodedPath
+                paths += path
+                return when (path) {
+                    // Machines inconnues (pas de DeviceId) : rien ne distingue « tv » de « web ».
+                    "/Sessions" -> MockResponse.Builder().body(
+                        if (sessionLists.getAndIncrement() == 0) """[{"Id":"tv","SupportsRemoteControl":true}]"""
+                        else """[{"Id":"web","SupportsRemoteControl":true}]""",
+                    ).build()
+                    "/Sessions/tv/Playing/Stop" ->
+                        MockResponse.Builder().code(if (stops.getAndIncrement() == 0) 204 else 404).build()
+                    "/Sessions/tv/Playing/PlayPause" -> {
+                        pauseReceived.countDown()
+                        pauseRelease.await(5, TimeUnit.SECONDS)
+                        MockResponse.Builder().code(404).build()
+                    }
+                    "/Sessions/web/Playing/Stop", "/Sessions/web/Playing/PlayPause" -> MockResponse.Builder().code(204).build()
+                    else -> MockResponse.Builder().code(500).build()
+                }
+            }
+        }
+        c.send(RemoteKey.STOP)
+        // Commande lente, encore adressée à « tv » quand celle-ci disparaît.
+        val slow = async(Dispatchers.IO) { c.send(RemoteKey.PLAY_PAUSE) }
+        assertTrue(pauseReceived.await(5, TimeUnit.SECONDS))
+        val e = expectFailure<RemoteException> { c.send(RemoteKey.STOP) }
+        assertEquals(RemoteError.NoControllableClient, e.reason)
+        c.send(RemoteKey.STOP)
+        assertEquals("web", c.currentTargetId)
+        pauseRelease.countDown()
+        slow.await()
+        assertEquals("/Sessions/web/Playing/PlayPause", paths.last())
+        assertEquals("web", c.currentTargetId)
     }
 
     @Test

@@ -39,9 +39,7 @@ class WidgetCommandsTest {
         override val supportedKeys: Set<RemoteKey> = setOf(RemoteKey.PLAY_PAUSE, RemoteKey.NEXT, RemoteKey.PREVIOUS, RemoteKey.VOLUME_UP, RemoteKey.VOLUME_DOWN),
         override val capabilities: Set<Capability> = emptySet(),
         var state: PlaybackState = PlaybackState(title = "Film", isPlaying = true, volumePercent = 40),
-        /** Connexion suspendue jusqu'à son achèvement (appareil lent). */
         val connectGate: CompletableDeferred<Unit>? = null,
-        /** Envoi d'une touche suspendu jusqu'à son achèvement. */
         val sendGate: CompletableDeferred<Unit>? = null,
     ) : RemoteController {
         val calls = mutableListOf<String>()

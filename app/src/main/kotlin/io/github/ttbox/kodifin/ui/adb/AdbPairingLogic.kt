@@ -12,7 +12,6 @@ object AdbServiceTypes {
     const val CONNECT = "_adb-tls-connect._tcp"
 }
 
-/** Service ADB annoncé sur le réseau local. */
 data class AdbService(val type: String, val name: String, val host: String, val port: Int) {
     val isPairing get() = type == AdbServiceTypes.PAIRING
 }
@@ -20,7 +19,6 @@ data class AdbService(val type: String, val name: String, val host: String, val 
 /** Téléviseur regroupant ses services (même adresse) : ports d'appairage et de connexion. */
 data class AdbCandidate(val host: String, val name: String, val pairingPort: Int?, val connectPort: Int?)
 
-/** Logique pure de l'écran d'appairage (testée en JVM). */
 object AdbPairingLogic {
     private val CODE = Regex("^\\d{6}$")
 

@@ -109,7 +109,6 @@ fun devicesUiState(saved: Flow<List<Device>>, discovered: Flow<List<Device>>): F
     )
 }
 
-/** Dépendances du ViewModel, isolées pour les tests JVM (ni NSD ni DataStore). */
 interface DevicesDependencies {
     val saved: Flow<List<Device>>
     fun scan(): Flow<List<Device>>
@@ -255,7 +254,6 @@ private fun DeviceRow(device: Device, onClick: () -> Unit, onEdit: (() -> Unit)?
     }
 }
 
-/** Icône de la nature d'un appareil (accueil, sélecteur de télécommandes). */
 internal fun deviceIcon(kind: DeviceKind): ImageVector = when (kind) {
     DeviceKind.CHROMECAST, DeviceKind.AIRPLAY -> Icons.Filled.Cast
     DeviceKind.UPNP_RENDERER -> Icons.Filled.Speaker

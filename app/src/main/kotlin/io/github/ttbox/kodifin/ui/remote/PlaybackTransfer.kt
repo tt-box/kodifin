@@ -32,7 +32,6 @@ data class TransferTarget(
     }
 }
 
-/** Boîte « Transférer la lecture vers… ». */
 data class TransferState(
     val open: Boolean = false,
     val loading: Boolean = false,
@@ -57,7 +56,6 @@ val TRANSFER_TARGET_KINDS = setOf(
     DeviceKind.AIRPLAY, DeviceKind.FIRE_TV, DeviceKind.ROKU,
 )
 
-/** Destinations possibles : les autres appareils enregistrés capables de lire une adresse. */
 fun transferTargets(devices: List<Device>, currentId: String): List<TransferTarget> = devices
     .filter { it.id != currentId && it.kind in TRANSFER_TARGET_KINDS }
     .map { TransferTarget(it, UpnpRendererController.isBubbleUpnpServer(it)) }
@@ -97,7 +95,6 @@ fun discoveredTargets(found: List<Device>, listed: List<TransferTarget>, current
         .sortedWith(compareByDescending<TransferTarget> { it.bubble }.thenBy { it.device.name.lowercase() })
 }
 
-/** Même serveur : même hôte (sans tenir compte de la casse) et même port. */
 fun sameServer(a: Device, b: Device): Boolean = a.host.equals(b.host, ignoreCase = true) && a.port == b.port
 
 /**

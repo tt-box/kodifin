@@ -36,7 +36,6 @@ import org.junit.Test
 import java.io.IOException
 import java.net.ConnectException
 
-/** Arrière-plan et retour au premier plan : arrêt du suivi, reprise, reconnexion. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RemoteViewModelLifecycleTest {
     private val dispatcher = StandardTestDispatcher()

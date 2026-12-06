@@ -124,7 +124,7 @@ class HttpTest {
                             // Garder la socket ouverte jusqu'à ce que le client abandonne : une
                             // fermeture côté serveur donnerait parfois « connection reset » (Unreachable).
                             val input = s.getInputStream()
-                            while (input.read() >= 0) Unit
+                            while (input.read() >= 0) continue
                         }
                     }
                 }

@@ -34,7 +34,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-/** Transport factice qui enregistre les appels et renvoie des réponses programmées. */
 private class FakeTransport(private val responses: Map<String, String> = emptyMap()) : KodiTransport {
     val calls = mutableListOf<Pair<String, JsonObject?>>()
     override suspend fun call(method: String, params: JsonObject?): JsonElement {
@@ -334,7 +333,7 @@ class KodiWebSocketTransportTest {
         }
     }
 
-    /** Base des serveurs factices : répond à la fermeture pour un arrêt propre. */
+    /** Répond à la fermeture pour un arrêt propre. */
     private abstract class Server : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) = Unit
 

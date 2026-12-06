@@ -11,10 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * Vue « Recherche » : saisie au fil de la frappe (après [debounceMs] sans nouvelle touche),
- * filtres par type, puis navigation dans un résultat (série, saison, album…).
- */
+/** Saisie au fil de la frappe (après [debounceMs] sans nouvelle touche), puis navigation dans un résultat. */
 class SearchFeature internal constructor(
     private val session: RemoteSession,
     private val debounceMs: Long,
@@ -27,7 +24,7 @@ class SearchFeature internal constructor(
         session.update { it.copy(search = it.search.copy(open = true)) }
     }
 
-    /** Ferme la vue de recherche ; la saisie et les résultats sont conservés pour la réouverture. */
+    /** La saisie et les résultats sont conservés pour la réouverture. */
     fun close() {
         pathJob?.cancel()
         session.update {
@@ -42,14 +39,12 @@ class SearchFeature internal constructor(
         schedule(0)
     }
 
-    /** Recherche au fil de la frappe, après [debounceMs] sans nouvelle saisie. */
     fun setQuery(query: String) {
         if (query == session.value.search.query) return
         session.update { it.copy(search = it.search.copy(query = query)) }
         schedule(debounceMs)
     }
 
-    /** Touche « Rechercher » du clavier : sans attendre. */
     fun submit() = schedule(0)
 
     fun toggleKind(kind: MediaKind) {
@@ -95,7 +90,6 @@ class SearchFeature internal constructor(
         }
     }
 
-    /** Résultat navigable (série, saison, album…) : ouvert dans la vue de recherche. */
     fun openEntry(entry: MediaEntry) {
         if (!entry.browsable) return
         session.connectedAs<SupportsLibrary>() ?: return
@@ -115,7 +109,7 @@ class SearchFeature internal constructor(
         loadPage()
     }
 
-    /** Remonte d'un niveau dans la vue de recherche ; `false` si l'on est déjà sur les résultats. */
+    /** `false` si l'on est déjà sur les résultats. */
     fun back(): Boolean {
         if (session.value.search.path.isEmpty()) return false
         pathJob?.cancel()

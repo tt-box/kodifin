@@ -26,7 +26,6 @@ import java.io.IOException
 import java.io.InputStream
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Dépendances du ViewModel, isolées pour les tests JVM (ni DataStore ni Android). */
 interface TransferDependencies {
     val devices: Flow<List<Device>>
     suspend fun export(ids: Collection<String>?, prettyPrint: Boolean): String

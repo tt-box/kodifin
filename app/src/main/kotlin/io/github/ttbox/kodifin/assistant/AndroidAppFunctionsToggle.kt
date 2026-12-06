@@ -4,10 +4,7 @@ import android.content.Context
 import android.os.Build
 import androidx.appfunctions.AppFunctionManager
 
-/**
- * Adaptateur Android de [AppFunctionsToggle] (exclu de la couverture : appel système). Sans
- * effet si l'appareil ne prend pas en charge AppFunctions (Android 15 ou moins).
- */
+/** Sans effet sans prise en charge d'AppFunctions (Android 15 ou moins). */
 class AndroidAppFunctionsToggle(context: Context) : AppFunctionsToggle {
     private val context = context.applicationContext
 

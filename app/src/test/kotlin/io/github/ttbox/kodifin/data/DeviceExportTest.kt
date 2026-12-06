@@ -183,6 +183,10 @@ class DeviceExportTest {
         assertFalse(DeviceExport.isLocationOf("http://10.0.0.5@10.6.6.6/desc.xml", "10.0.0.5"))
         assertFalse(DeviceExport.isLocationOf("ftp://10.0.0.5/desc.xml", "10.0.0.5"))
         assertFalse(DeviceExport.isLocationOf("http://10.0.0.5 /x", "10.0.0.5"))
+        // Formes IPv6 équivalentes : l'hôte est comparé normalisé, comme par le contrôleur UPnP.
+        assertTrue(DeviceExport.isLocationOf("http://[2001:db8::1]:1400/d.xml", "2001:DB8:0:0:0:0:0:1"))
+        assertTrue(DeviceExport.isLocationOf("http://[2001:0db8:0000::0001]/d.xml", "2001:db8::1"))
+        assertFalse(DeviceExport.isLocationOf("http://[2001:db8::2]/d.xml", "2001:db8::1"))
         val text = doc("""{"id":"u","name":"R","type":"UPNP_RENDERER","host":"10.0.0.5","port":0,
             "options":{"location":"http://10.6.6.6:1400/desc.xml"}}""")
         assertEquals(1, DeviceExport.decode(text).invalid)

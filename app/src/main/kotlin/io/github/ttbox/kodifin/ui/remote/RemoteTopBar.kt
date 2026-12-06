@@ -67,8 +67,6 @@ import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.ui.text.asString
 import io.github.ttbox.kodifin.text.text
 
-// --- Barre du haut et feuille « ⋮ » -----------------------------------------------------------
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RemoteTopBar(
@@ -77,7 +75,6 @@ internal fun RemoteTopBar(
     onWake: () -> Unit,
     onPower: (PowerAction) -> Unit,
     onRetry: () -> Unit,
-    /** Abandonne la connexion en cours (tentatives répétées après un réveil). */
     onCancelConnect: () -> Unit,
     onOpenTargets: () -> Unit,
     onSelectTarget: (String) -> Unit,
@@ -167,7 +164,6 @@ private const val COMPACT_TOP_BAR_WIDTH_DP = 400
 
 internal fun compactTopBar(screenWidthDp: Int): Boolean = screenWidthDp < COMPACT_TOP_BAR_WIDTH_DP
 
-/** Titre de la barre : nom de l'appareil et état de la connexion (ou lecteur piloté). */
 @Composable
 private fun RemoteTitle(name: String, status: String?) {
     Column {
@@ -344,10 +340,7 @@ private fun SheetItem(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
-/**
- * Carte persistante d'un échec de connexion : ce qui s'est passé, quoi faire, et « Réessayer ».
- * Reste affichée jusqu'à la tentative suivante (un message éphémère serait manqué).
- */
+/** Reste affichée jusqu'à la tentative suivante (un message éphémère serait manqué). */
 @Composable
 internal fun ConnectionErrorCard(title: String, advice: String?, onRetry: () -> Unit) {
     Card(Modifier.fillMaxWidth().padding(16.dp)) {

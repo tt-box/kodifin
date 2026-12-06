@@ -5,7 +5,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Rapports HID : clavier (rapport 1) et multimédia (rapport 2), saisie QWERTY et AZERTY. */
 class HidReportsTest {
     private fun hex(r: HidReport) = "${r.id}:" + r.data.joinToString(" ") { "%02x".format(it) }
 

@@ -223,7 +223,7 @@ class UpnpXmlTest {
 class UpnpRendererTest {
     private lateinit var server: MockWebServer
 
-    /** Écrite par les threads de MockWebServer, lue par le test : structure thread-safe. */
+    /** Écrite par les threads de MockWebServer. */
     private val soapRequests = CopyOnWriteArrayList<RecordedRequest>()
 
     @Volatile private var transportState = "PAUSED_PLAYBACK"
@@ -243,7 +243,7 @@ class UpnpRendererTest {
     /** Simule un renderer qui refuse toute métadonnée DIDL non vide (faute UPnP 714). */
     @Volatile private var rejectMetadata = false
 
-    /** SCPD de RenderingControl servi sur /RC/scpd.xml (et annoncé) s'il n'est pas nul. */
+    /** Servi sur /RC/scpd.xml (et annoncé) s'il n'est pas nul. */
     @Volatile private var rcScpd: String? = null
 
     @Volatile private var scpdFetches = 0
@@ -251,7 +251,7 @@ class UpnpRendererTest {
     /** SCPD annoncé mais en erreur (500) : erreur de transport lors de sa lecture. */
     @Volatile private var scpdFails = false
 
-    /** SCPD d'AVTransport servi sur /AVT/scpd.xml (et annoncé) s'il n'est pas nul. */
+    /** Servi sur /AVT/scpd.xml (et annoncé) s'il n'est pas nul. */
     @Volatile private var avtScpd: String? = null
 
     /** Code de la faute UPnP renvoyée à SetPlayMode ; `null` : action acceptée. */
@@ -744,7 +744,6 @@ class SoapClientTest {
             assertEquals(RemoteError.UnexpectedResponse("UPnP"), e.reason)
         }
         assertEquals(0, server.requestCount)
-        // Fournisseur tiers valide.
         server.enqueue(MockResponse.Builder().build())
         client.invoke(server.url("/c").toString(), "urn:schemas-sony-com:service:IRCC:1", "X_SendIRCC")
         assertEquals("\"urn:schemas-sony-com:service:IRCC:1#X_SendIRCC\"", server.next().headers["SOAPACTION"])

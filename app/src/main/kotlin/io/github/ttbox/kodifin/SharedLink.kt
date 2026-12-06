@@ -1,17 +1,12 @@
 package io.github.ttbox.kodifin
 
-/** Extraction du lien reçu via « Partager » (logique pure, testée unitairement). */
 object SharedLink {
     private val URL_REGEX = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
 
-    /** Ponctuation souvent collée à un lien dans un texte partagé (« voir https://x.y/z. »). */
+    /** « voir https://x.y/z. » */
     private const val TRAILING = ".,;:!?)]}>\"'»…"
 
-    /**
-     * Renvoie l'URL contenue dans un partage `ACTION_SEND`, ou `null`.
-     * [launchedFromHistory] : l'activité est relancée depuis l'écran « Récents » avec
-     * l'intent d'origine ; le lien a déjà été proposé, il ne faut pas le reproposer.
-     */
+    /** [launchedFromHistory] : relance depuis « Récents » avec l'intent d'origine, lien déjà proposé. */
     fun extract(action: String?, text: CharSequence?, launchedFromHistory: Boolean = false): String? {
         if (action != ACTION_SEND || launchedFromHistory || text == null) return null
         var url = URL_REGEX.find(text)?.value ?: return null
@@ -23,6 +18,6 @@ object SharedLink {
         return url.takeIf { it.substringAfter("://").isNotEmpty() }
     }
 
-    /** Valeur de `Intent.ACTION_SEND` (dupliquée pour rester testable sans Android). */
+    /** Dupliquée pour rester testable sans Android. */
     const val ACTION_SEND = "android.intent.action.SEND"
 }

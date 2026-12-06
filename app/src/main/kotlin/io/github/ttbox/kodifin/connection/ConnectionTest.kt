@@ -13,43 +13,32 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Résultat du bouton « Tester la connexion ». */
 sealed interface ConnectionTestResult {
     val message: UiText
 
-    /** Empreinte SHA-256 du certificat présenté (HTTPS), à comparer avec celle du serveur. */
+    /** À comparer avec celle du serveur. */
     val certificateSha256: String?
 
     data class Success(override val message: UiText, override val certificateSha256: String? = null) : ConnectionTestResult
 
     data class Failure(
         override val message: UiText,
-        /** Conseil associé au diagnostic, ou `null`. */
         val advice: UiText? = null,
         val problem: Problem = Problem.OTHER,
         override val certificateSha256: String? = null,
     ) : ConnectionTestResult
 }
 
-/**
- * Client HTTP dérivé pour [device] : délai de connexion et mode TLS propres à l'appareil. En mode
- * non vérifié, l'empreinte enregistrée ([DeviceOptions.TLS_PIN]) est imposée à chaque connexion.
- */
+/** En mode non vérifié, l'empreinte enregistrée ([DeviceOptions.TLS_PIN]) est imposée à chaque connexion. */
 fun OkHttpClient.forDevice(device: Device): OkHttpClient =
     forDevice(DeviceOptions.timeoutSeconds(device), DeviceOptions.insecureTls(device), DeviceOptions.tlsPin(device))
 
-/** Délai global du test : plusieurs requêtes s'enchaînent (détection, authentification, session). */
+/** Plusieurs requêtes s'enchaînent (détection, authentification, session). */
 fun testTimeoutMs(device: Device): Long = DeviceOptions.timeoutSeconds(device) * 2_000L
 
 /**
- * Crée un contrôleur pour [device], se connecte, lit la version du serveur si le contrôleur
- * sait la décrire ([DescribesServer]), puis se déconnecte, sans rien enregistrer. Le contrôleur
- * est toujours libéré, même en cas d'échec ou de délai dépassé. Les échecs sont classés par
- * [diagnose] (titre + conseil).
- *
- * [fingerprint] lit l'empreinte du certificat présenté (HTTPS) ; elle est jointe au succès en
- * mode non vérifié (pour « Faire confiance à ce certificat ») et à l'échec dû au certificat,
- * y compris un certificat différent de celui auquel on avait fait confiance.
+ * Sans rien enregistrer ; le contrôleur est toujours libéré. L'empreinte lue par [fingerprint] est jointe
+ * au succès en mode non vérifié (« Faire confiance à ce certificat ») et à l'échec dû au certificat.
  */
 suspend fun testConnection(
     device: Device,

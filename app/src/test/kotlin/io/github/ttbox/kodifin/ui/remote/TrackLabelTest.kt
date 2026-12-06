@@ -6,7 +6,6 @@ import io.github.ttbox.kodifin.text.UiText
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Replis localisés quand l'appareil ne nomme ni la piste ni l'élément de la file. */
 class TrackLabelTest {
     @Test
     fun `track label combines name and language, else falls back to Piste N`() {

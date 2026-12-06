@@ -59,9 +59,8 @@ class DeviceRepository(
     val saved: Flow<List<Device>> = data.map(::devicesOf).distinctUntilChanged()
 
     /**
-     * Appareils enregistrés, ou `null` si le fichier est illisible (erreur d'entrée/sortie) : à
-     * la différence de [saved], une lecture en échec n'y passe pas pour une liste vide. Pour qui
-     * tirerait d'une liste vide la conclusion « appareils supprimés » (widgets).
+     * `null` si le fichier est illisible : contrairement à [saved], un échec de lecture n'y passe
+     * pas pour une liste vide (que les widgets prendraient pour « appareils supprimés »).
      */
     val savedOrUnreadable: Flow<List<Device>?> = store.data
         .map<Preferences, List<Device>?>(::devicesOf)
@@ -74,11 +73,7 @@ class DeviceRepository(
         return if (DeviceCodec.anyValid(raw, DeviceSecrets::hasPlainSecrets)) migratePlainSecrets(raw) else DeviceCodec.decode(raw)
     }
 
-    /**
-     * Appareil enregistré ; pour Jellyfin/Emby, le mot de passe saisi (en mémoire) y est rattaché
-     * le temps de la première connexion. Le mot de passe Kodi reste chiffré : il n'est déchiffré
-     * qu'à la création du contrôleur.
-     */
+    /** Pour Jellyfin/Emby, le mot de passe saisi (en mémoire) y est rattaché jusqu'à la première connexion. */
     suspend fun get(id: String): Device? {
         val device = saved.first().firstOrNull { it.id == id } ?: return null
         val password = transientPasswords[id] ?: return device
@@ -86,10 +81,8 @@ class DeviceRepository(
     }
 
     /**
-     * Enregistre (ou remplace, à la même position) l'appareil. [password] : mot de passe saisi,
-     * prioritaire sur un extra `password` éventuellement porté par [device] ; il n'est jamais écrit
-     * en clair. Pour Jellyfin/Emby, enregistrer l'appareil sans mot de passe (jeton obtenu)
-     * oublie le mot de passe gardé en mémoire.
+     * [password] prime sur un extra `password` de [device] et n'est jamais écrit en clair. Pour
+     * Jellyfin/Emby, enregistrer sans mot de passe (jeton obtenu) oublie celui gardé en mémoire.
      */
     suspend fun save(device: Device, password: String? = null) {
         val plain = password ?: device.extras[DeviceSecrets.PASSWORD]
@@ -103,17 +96,13 @@ class DeviceRepository(
         }
     }
 
-    /** Supprime l'appareil, y compris une entrée illisible portant le même identifiant. */
+    /** Y compris une entrée illisible portant le même identifiant. */
     suspend fun delete(id: String) {
         store.edit { prefs -> prefs.updateDevices { raw -> DeviceCodec.remove(raw, id) } }
         transientPasswords.remove(id)
     }
 
-    /**
-     * Efface du stockage les secrets chiffrés [unreadable] de l'appareil [id] (voir
-     * [DeviceSecrets.reveal]) : seule une valeur restée identique est retirée, pour ne pas effacer
-     * un mot de passe ressaisi entre-temps. Sans effet si l'appareil n'est pas enregistré.
-     */
+    /** Seule une valeur restée identique est retirée, pour ne pas effacer un mot de passe ressaisi entre-temps. */
     suspend fun dropUnreadableSecrets(id: String, unreadable: Map<String, String>) {
         if (unreadable.isEmpty()) return
         store.edit { prefs ->
@@ -124,9 +113,8 @@ class DeviceRepository(
     }
 
     /**
-     * Appareil à modifier dans le formulaire : comme [get], mais les secrets enregistrés devenus
-     * illisibles sont d'abord purgés du stockage, pour que le formulaire n'affiche pas un mot de
-     * passe « enregistré » qui ne peut plus servir. `null` si l'appareil n'existe pas.
+     * Comme [get], mais purge d'abord les secrets devenus illisibles : le formulaire n'affiche pas
+     * un mot de passe « enregistré » inutilisable.
      */
     suspend fun getForEdit(id: String): EditableDevice? {
         val device = get(id) ?: return null
@@ -138,8 +126,8 @@ class DeviceRepository(
     }
 
     /**
-     * Identifiant aléatoire local, utilisé comme DeviceId Jellyfin/Emby et client Plex. Jamais transmis ailleurs.
-     * Créé dans une seule transaction DataStore : deux appels simultanés obtiennent la même valeur.
+     * DeviceId Jellyfin/Emby et client Plex, jamais transmis ailleurs. Une seule transaction DataStore :
+     * deux appels simultanés obtiennent la même valeur.
      */
     suspend fun installationId(): String {
         data.first()[INSTALLATION_ID]?.let { return it }
@@ -147,20 +135,13 @@ class DeviceRepository(
         return checkNotNull(prefs[INSTALLATION_ID])
     }
 
-    /**
-     * Export des appareils enregistrés (tous, ou ceux de [ids]) au format [DeviceExport] :
-     * aucun mot de passe, chiffré ou non, ni jeton.
-     */
+    /** Aucun mot de passe, chiffré ou non, ni jeton. */
     suspend fun exportDevices(ids: Collection<String>? = null, prettyPrint: Boolean = false): String {
         val devices = saved.first().filter { ids == null || it.id in ids }
         return DeviceExport.encode(devices, prettyPrint)
     }
 
-    /**
-     * Import d'un export [DeviceExport] (JSON brut ou contenu de QR code compressé), fusionné par
-     * identifiant dans une seule transaction. Lève [InvalidExportException] si le document est
-     * refusé en bloc ; rien n'est alors écrit.
-     */
+    /** Fusion par identifiant en une transaction ; [InvalidExportException] si le document est refusé en bloc (rien n'est écrit). */
     suspend fun importDevices(text: String, policy: ImportPolicy): ImportReport {
         val decoded = DeviceExport.decode(QrPayload.decode(text))
         var report = ImportReport(invalid = decoded.invalid)
@@ -174,23 +155,18 @@ class DeviceRepository(
         return report
     }
 
-    /** Un compte Plex est-il lié ? (le jeton lui-même reste chiffré) */
     val plexLinked: Flow<Boolean> = data.map { prefs ->
         if (prefs[PLEX_TOKEN] != null) migratePlexToken()
         prefs[PLEX_TOKEN] != null || prefs[PLEX_TOKEN_ENCRYPTED] != null
     }.distinctUntilChanged()
 
-    /**
-     * Jeton du compte Plex lié, CHIFFRÉ ([SecretStore]) : seule la fabrique de contrôleurs le
-     * déchiffre, au moment de créer le contrôleur. Un jeton en clair hérité est d'abord migré.
-     */
+    /** CHIFFRÉ : seule la fabrique de contrôleurs le déchiffre. Un jeton en clair hérité est d'abord migré. */
     suspend fun sealedPlexToken(): String? {
         val prefs = data.first()
         val legacy = prefs[PLEX_TOKEN] ?: return prefs[PLEX_TOKEN_ENCRYPTED]
         return migratePlexToken() ?: runCatching { secrets.encrypt(legacy) }.getOrNull()
     }
 
-    /** Lie (jeton chiffré avant écriture) ou délie le compte Plex. */
     suspend fun setPlexToken(token: String?) {
         // Chiffrement hors transaction : en cas d'échec, rien n'est écrit (et surtout pas en clair).
         val sealed = token?.let(secrets::encrypt)
@@ -201,8 +177,7 @@ class DeviceRepository(
     }
 
     /**
-     * Migration du jeton de compte Plex en clair d'une version antérieure. Renvoie le chiffré
-     * écrit, ou `null` si la migration a échoué (on réessaiera à la lecture suivante) ; si le
+     * Renvoie le chiffré écrit, ou `null` en cas d'échec (nouvel essai à la lecture suivante) ; si le
      * chiffrement est impossible, le jeton est retiré plutôt que laissé en clair (compte à relier).
      */
     private suspend fun migratePlexToken(): String? = try {
@@ -222,9 +197,8 @@ class DeviceRepository(
     }
 
     /**
-     * Migration des secrets en clair d'une version antérieure : mots de passe chiffrés (Kodi) ou
-     * retirés et gardés en mémoire (Jellyfin/Emby), jetons chiffrés. Si l'écriture échoue, la
-     * liste renvoyée est migrée en mémoire ; on réessaiera à la lecture suivante.
+     * Mots de passe chiffrés (Kodi) ou gardés en mémoire (Jellyfin/Emby), jetons chiffrés. Si l'écriture
+     * échoue, la liste migrée en mémoire est renvoyée ; nouvel essai à la lecture suivante.
      */
     private suspend fun migratePlainSecrets(raw: String?): List<Device> = try {
         val prefs = store.edit { p -> p.updateDevices { current -> DeviceCodec.mapValid(current, ::migrate) } }
@@ -248,8 +222,7 @@ class DeviceRepository(
     }
 
     /**
-     * Applique [op] à la liste enregistrée. Une liste illisible (racine qui n'est pas un tableau,
-     * JSON tronqué) n'est pas écrasée silencieusement : elle est mise de côté sous une clé de
+     * Une liste illisible n'est pas écrasée silencieusement : elle est mise de côté sous une clé de
      * secours (la première est conservée), puis on repart d'une liste vide.
      */
     private fun MutablePreferences.updateDevices(op: (String?) -> String) {
@@ -271,15 +244,11 @@ class DeviceRepository(
         internal val PLEX_TOKEN = stringPreferencesKey("plex_token")
         internal val PLEX_TOKEN_ENCRYPTED = stringPreferencesKey("plex_token_enc")
 
-        /**
-         * Fichier illisible (écriture interrompue, stockage abîmé) : on repart d'un état vide au
-         * lieu de lever une CorruptionException à chaque lecture, ce qui bloquerait l'application
-         * au démarrage.
-         */
+        /** Repart d'un état vide plutôt que lever une CorruptionException à chaque lecture (blocage au démarrage). */
         fun corruptionHandler(): ReplaceFileCorruptionHandler<Preferences> =
             ReplaceFileCorruptionHandler { emptyPreferences() }
 
-        /** Magasin DataStore de l'application (un seul par fichier et par processus). */
+        /** Un seul par fichier et par processus. */
         fun createStore(
             scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
             produceFile: () -> File,
@@ -291,13 +260,9 @@ class DeviceRepository(
     }
 
     /**
-     * Fusionne dans l'appareil [connected] (tel que chargé pour la connexion) les extras [changed]
-     * et retire [removed] (jeton obtenu à la connexion), sans réécrire le reste : l'appareil est
-     * relu DANS la transaction et la fusion y est décidée, une modification faite entre-temps
-     * (nom, options) est donc conservée. Si sa cible (hôte, port ou schéma) a changé depuis le
-     * chargement, aucun secret n'est fusionné : le jeton de l'ancien serveur ne doit jamais être
-     * rattaché au nouveau. Les secrets en clair de [changed] sont chiffrés avant la transaction,
-     * comme dans [save]. Sans effet si l'appareil n'est plus enregistré.
+     * Relit l'appareil DANS la transaction : une modification faite entre-temps (nom, options) est
+     * conservée. Si sa cible a changé depuis [connected], aucun secret n'est fusionné : le jeton de
+     * l'ancien serveur ne doit jamais être rattaché au nouveau. Sans effet si l'appareil n'est plus enregistré.
      */
     suspend fun mergeExtras(connected: Device, changed: Map<String, String>, removed: Set<String>) {
         val id = connected.id
@@ -332,7 +297,6 @@ class DeviceRepository(
     }
 }
 
-/** Règles de stockage des secrets d'appareil (logique pure, testée unitairement). */
 internal object DeviceSecrets {
     const val PASSWORD = "password"
     const val ENCRYPTED_PASSWORD = "password_enc"
@@ -346,16 +310,13 @@ internal object DeviceSecrets {
      */
     const val TOKEN = "token"
 
-    /** Jeton chiffré par [SecretStore] (même format que [ENCRYPTED_PASSWORD]). */
     const val ENCRYPTED_TOKEN = "token_enc"
 
-    /** Jetons en clair (en mémoire uniquement) → clé de leur forme chiffrée (seule enregistrée). */
+    /** Seule la forme chiffrée est enregistrée. */
     val TOKENS = mapOf(TOKEN to ENCRYPTED_TOKEN)
 
-    /** Secrets chiffrés au repos : clé en clair → clé chiffrée. */
     private val SEALED = TOKENS + (PASSWORD to ENCRYPTED_PASSWORD)
 
-    /** Toutes les clés de secrets, en clair ou chiffrés. */
     val SECRET_KEYS = setOf(PASSWORD, ENCRYPTED_PASSWORD) + TOKENS.keys + TOKENS.values
 
     /** Mot de passe gardé seulement en mémoire, le temps d'obtenir un jeton. */
@@ -364,34 +325,23 @@ internal object DeviceSecrets {
     fun hasPlainToken(device: Device): Boolean = TOKENS.keys.any { it in device.extras }
 
     /**
-     * Même cible réseau (hôte, port, schéma HTTP/HTTPS) ET même mode TLS (certificat non vérifié,
-     * empreinte de confiance) : un secret obtenu pour l'une ne doit jamais être rattaché à l'autre.
-     * Un changement de mode TLS ou d'empreinte suffit à séparer les cibles : sinon un mot de passe
-     * enregistré pourrait partir vers un certificat qui n'est plus celui auquel il était destiné.
+     * Même hôte, port, schéma ET même mode TLS (non vérifié, empreinte) : un secret obtenu pour une
+     * cible ne doit jamais partir vers un certificat qui n'est plus celui auquel il était destiné.
      */
     fun sameTarget(a: Device, b: Device): Boolean =
         a.host.equals(b.host, ignoreCase = true) && a.port == b.port &&
             TARGET_KEYS.all { a.extras[it] == b.extras[it] }
 
-    /**
-     * Clés qui définissent la cible, lues ici sans dépendre du formulaire : schéma
-     * (`DeviceOptions.SCHEME`, absent = HTTP), mode non vérifié (`DeviceOptions.TLS_INSECURE`) et
-     * empreinte de confiance (`DeviceOptions.TLS_PIN`).
-     */
+    /** Lues sans dépendre du formulaire : `DeviceOptions.SCHEME` (absent = HTTP), `TLS_INSECURE`, `TLS_PIN`. */
     private val TARGET_KEYS = listOf("scheme", "tls_insecure", "tls_pin")
 
-    /** Secret en clair à ne pas laisser dans le stockage (migration d'une version antérieure). */
     fun hasPlainSecrets(device: Device): Boolean = PASSWORD in device.extras || hasPlainToken(device)
 
-    /** Jeton disponible, en clair (en mémoire) ou chiffré (enregistré). */
     fun hasToken(device: Device): Boolean = TOKENS.any { (plain, sealed) -> plain in device.extras || sealed in device.extras }
 
     /**
-     * Forme persistable de [device] : jamais d'extra `password` ni de jeton en clair. Pour Kodi,
-     * [plain] (non vide) est chiffré ; un mot de passe vide efface le précédent. [plain] `null` :
-     * inchangé. Chaque jeton en clair est chiffré (vide : effacé) ; s'il est identique à celui
-     * de [previous], le chiffré existant est repris tel quel. Lève une exception si le
-     * chiffrement échoue (rien ne doit alors être écrit).
+     * Jamais d'extra `password` ni de jeton en clair. [plain] `null` : inchangé ; vide : effacé. Un jeton
+     * identique à celui de [previous] reprend son chiffré. Lève une exception si le chiffrement échoue.
      */
     fun forStorage(device: Device, plain: String?, secrets: SecretStore, previous: Device? = null): Device {
         val extras = device.extras - PASSWORD
@@ -416,14 +366,9 @@ internal object DeviceSecrets {
     }
 
     /**
-     * Remplace le mot de passe et les jetons chiffrés par leur valeur en clair, pour la connexion
-     * uniquement (appelé par la fabrique de contrôleurs). Distingue un secret ABSENT (aucune clé
-     * chiffrée : rien à faire) d'un secret ILLISIBLE (clé chiffrée que [secrets] ne sait plus
-     * déchiffrer) : ce dernier est retiré de l'appareil renvoyé et signalé dans
-     * [RevealedDevice.unreadable], pour que l'appelant refuse de se connecter sans lui et le
-     * purge du stockage, au lieu de partir silencieusement sans mot de passe. Un échec PASSAGER
-     * du Keystore ([Decryption.Unavailable]) est signalé à part ([RevealedDevice.unavailable]) :
-     * le secret est peut-être intact, il ne doit pas être purgé.
+     * Secrets en clair pour la connexion uniquement. Un secret ILLISIBLE est retiré et signalé dans
+     * [RevealedDevice.unreadable] (l'appelant refuse de se connecter et le purge) ; un échec PASSAGER
+     * du Keystore va dans [RevealedDevice.unavailable] : le secret est peut-être intact, ne pas le purger.
      */
     fun reveal(device: Device, secrets: SecretStore): RevealedDevice {
         if (SEALED.values.none { it in device.extras }) return RevealedDevice(device)
@@ -444,27 +389,20 @@ internal object DeviceSecrets {
     }
 
     /**
-     * Chiffrés de [device] que [secrets] ne sait plus déchiffrer (clé chiffrée → valeur chiffrée),
-     * sans garder les valeurs en clair ; seuls les secrets PERDUS ([Decryption.Lost]) sont listés,
-     * jamais ceux qu'un Keystore momentanément indisponible n'a pas pu lire. Sert au formulaire pour ne pas annoncer un mot de passe
-     * « enregistré » qui ne l'est plus vraiment.
+     * Seuls les secrets PERDUS ([Decryption.Lost]) sont listés, jamais ceux d'un Keystore momentanément
+     * indisponible : le formulaire n'annonce pas un mot de passe « enregistré » qui ne l'est plus.
      */
     fun unreadable(device: Device, secrets: SecretStore): Map<String, String> =
         SEALED.values.mapNotNull { key -> device.extras[key]?.takeIf { secrets.open(it) == Decryption.Lost }?.let { key to it } }.toMap()
 
-    /** Retire de [device] les chiffrés [unreadable], seulement s'ils n'ont pas changé entre-temps. */
+    /** Seulement s'ils n'ont pas changé entre-temps. */
     fun withoutUnreadable(device: Device, unreadable: Map<String, String>): Device {
         val stale = unreadable.filter { (key, value) -> device.extras[key] == value }.keys
         return if (stale.isEmpty()) device else device.copy(extras = device.extras - stale)
     }
 }
 
-/**
- * Résultat de [DeviceSecrets.reveal] : [device] porte les secrets lisibles en clair ;
- * [unreadable] liste les secrets enregistrés devenus illisibles (clé chiffrée → valeur chiffrée),
- * vide si tout a pu être déchiffré ou s'il n'y avait rien à déchiffrer ; [unavailable] liste les
- * clés chiffrées que le Keystore n'a pas pu lire POUR LE MOMENT (à conserver, réessayer plus tard).
- */
+/** [unavailable] : clés que le Keystore n'a pas pu lire POUR LE MOMENT (à conserver, réessayer plus tard). */
 internal data class RevealedDevice(
     val device: Device,
     val unreadable: Map<String, String> = emptyMap(),
@@ -473,10 +411,7 @@ internal data class RevealedDevice(
     override fun toString(): String = "RevealedDevice(id=${device.id}, unreadable=${unreadable.keys}, unavailable=$unavailable)"
 }
 
-/**
- * Appareil enregistré chargé pour le formulaire ([DeviceRepository.getForEdit]) : [secretLost]
- * indique qu'un mot de passe ou jeton enregistré était illisible et vient d'être effacé.
- */
+/** [secretLost] : un secret enregistré illisible vient d'être effacé. */
 data class EditableDevice(val device: Device, val secretLost: Boolean)
 
 /**
@@ -537,7 +472,7 @@ internal object DeviceCodec {
         return JsonArray(unreadable + devices.map { it.toJson() }).toString()
     }
 
-    /** Transforme chaque entrée lisible en place ; les entrées illisibles restent intactes. */
+    /** Les entrées illisibles restent intactes. */
     fun mapValid(raw: String?, transform: (Device) -> Device): String =
         JsonArray(elements(raw).orEmpty().map { e -> e.toDevice()?.let { transform(it).toJson() } ?: e }).toString()
 }

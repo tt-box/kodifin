@@ -5,39 +5,31 @@ import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.text.UiText
 
-/**
- * Touche envoyée en Bluetooth HID (spécification publique « HID Usage Tables » de l'USB-IF) :
- * clavier (page 0x07) ou contrôle multimédia (page 0x0C, « Consumer »).
- */
+/** Spécification publique « HID Usage Tables » (USB-IF) : clavier (page 0x07) ou multimédia (page 0x0C, « Consumer »). */
 sealed interface HidKey {
     data class Keyboard(val usage: Int, val shift: Boolean = false, val altGr: Boolean = false) : HidKey
     data class Consumer(val usage: Int) : HidKey
 }
 
-/** Rapport HID prêt à envoyer : identifiant de rapport et charge utile (sans l'identifiant). */
+/** [data] sans l'identifiant de rapport. */
 class HidReport(val id: Int, val data: ByteArray) {
     override fun equals(other: Any?) = other is HidReport && other.id == id && other.data.contentEquals(data)
     override fun hashCode() = 31 * id + data.contentHashCode()
     override fun toString() = "HidReport($id, ${data.joinToString(" ") { "%02x".format(it) }})"
 }
 
-/** Disposition du clavier configurée sur la TV : le HID transmet des positions de touches, pas des caractères. */
+/** Disposition configurée sur la TV : le HID transmet des positions de touches, pas des caractères. */
 enum class KeyboardLayout(@param:StringRes val labelRes: Int) {
     QWERTY_US(R.string.sys_keyboard_layout_qwerty_us),
     AZERTY_FR(R.string.sys_keyboard_layout_azerty_fr),
     ;
 
-    /** Libellé affiché dans le sélecteur de disposition. */
     val text: UiText get() = UiText.Res(labelRes)
 }
 
-/** Texte converti en touches ; [skipped] : caractères sans touche dans la disposition. */
+/** [skipped] : caractères sans touche dans la disposition. */
 data class TypedText(val keys: List<HidKey>, val skipped: Set<Char>)
 
-/**
- * Clavier + télécommande multimédia HID : descripteur de rapport, rapports d'appui et de
- * relâchement, correspondance des touches de la télécommande et saisie de texte.
- */
 object HidReports {
     const val KEYBOARD_REPORT_ID = 1
     const val CONSUMER_REPORT_ID = 2
@@ -45,10 +37,7 @@ object HidReports {
     private const val MOD_LEFT_SHIFT = 0x02
     private const val MOD_RIGHT_ALT = 0x40
 
-    /**
-     * Descripteur : clavier « boot » à 6 touches (rapport 1) et contrôle multimédia 16 bits
-     * (rapport 2), comme un clavier sans fil avec touches média.
-     */
+    /** Clavier « boot » à 6 touches (rapport 1) et contrôle multimédia 16 bits (rapport 2). */
     val DESCRIPTOR: ByteArray = bytes(
         // Clavier
         0x05, 0x01, // Usage Page (Generic Desktop)
@@ -114,7 +103,7 @@ object HidReports {
     val CHANNEL_UP = HidKey.Consumer(0x9C)
     val CHANNEL_DOWN = HidKey.Consumer(0x9D)
 
-    /** Touche HID de chaque touche de télécommande (les variantes se testent depuis l'écran dédié). */
+    /** Les variantes se testent depuis l'écran dédié. */
     fun keyFor(key: RemoteKey): HidKey = when (key) {
         RemoteKey.UP -> HidKey.Keyboard(0x52)
         RemoteKey.DOWN -> HidKey.Keyboard(0x51)
@@ -136,7 +125,6 @@ object HidReports {
         RemoteKey.MUTE -> HidKey.Consumer(0xE2)
     }
 
-    /** Touches à taper pour [text] dans la disposition [layout] de la TV. */
     fun type(text: String, layout: KeyboardLayout): TypedText {
         val map = when (layout) {
             KeyboardLayout.QWERTY_US -> QWERTY
@@ -170,7 +158,7 @@ object HidReports {
         }
     }
 
-    /** AZERTY français (positions des touches d'un clavier QWERTY physique). */
+    /** Positions des touches d'un clavier QWERTY physique. */
     private val AZERTY: Map<Char, HidKey> = buildMap {
         putAll(COMMON)
         // Lettres : seules A/Q, Z/W et M changent de place.

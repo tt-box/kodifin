@@ -23,16 +23,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * Fichiers du téléphone servis sur le réseau local et « Transférer la lecture vers… » :
- * reprise du média en cours sur un autre appareil enregistré.
- */
+/** Fichiers du téléphone servis sur le réseau local et « Transférer la lecture vers… ». */
 class TransferFeature internal constructor(
     private val session: RemoteSession,
     private val deps: RemoteDependencies,
     private val deviceId: String,
 ) {
-    /** Sert le document [uri] sur le réseau local et le fait lire par l'appareil. */
     fun sendLocalFile(uri: String) {
         val share = deps.localShare ?: return session.message(UiText.Res(R.string.remote_share_unavailable))
         session.run { c ->
@@ -53,7 +49,6 @@ class TransferFeature internal constructor(
         session.message(UiText.Res(R.string.remote_share_stopped))
     }
 
-    /** Ouvre « Transférer la lecture vers… » : média en cours et destinations possibles. */
     fun open() {
         val c = session.connectedAs<SupportsTransferOut>() ?: return session.message(RemoteSession.NOT_SUPPORTED)
         session.update { it.copy(transfer = TransferState(open = true, loading = true)) }
@@ -81,10 +76,7 @@ class TransferFeature internal constructor(
         }
     }
 
-    /**
-     * Autres clients du même serveur (Jellyfin/Emby) capables de reprendre [media] par son
-     * identifiant. Liste facultative : un échec de lecture des sessions la laisse vide, sans message.
-     */
+    /** Autres clients du même serveur capables de reprendre [media] ; un échec la laisse vide, sans message. */
     private suspend fun otherSessions(c: SupportsTransferOut, media: TransferableMedia, saved: List<Device>): List<TransferTarget> {
         val source = session.value.device ?: return emptyList()
         if (media.itemId == null || c !is SupportsTransferIn || c !is SupportsTargets) return emptyList()
@@ -100,13 +92,9 @@ class TransferFeature internal constructor(
 
     private var scanJob: Job? = null
 
-    /** Chargement de la boîte (média en cours, destinations) lancé par [open]. */
     private var openJob: Job? = null
 
-    /**
-     * « Rechercher sur le réseau » : découverte (comme l'accueil) pendant [SCAN_DURATION_MS] au
-     * plus, les lecteurs trouvés s'ajoutant aux destinations tant que la boîte est ouverte.
-     */
+    /** Découverte pendant [SCAN_DURATION_MS] au plus ; les lecteurs trouvés s'ajoutent tant que la boîte est ouverte. */
     fun scan() {
         val t = session.value.transfer
         if (!t.open || t.scanning) return
@@ -133,9 +121,8 @@ class TransferFeature internal constructor(
     }
 
     /**
-     * Ferme la boîte (et l'abandonne à une reconnexion) : chargement et recherche en cours sont
-     * annulés, l'état est remis à zéro. Un transfert déjà lancé va à son terme, mais ne touche plus
-     * à l'état si la télécommande pilote entre-temps un autre appareil (voir [transferTo]).
+     * Un transfert déjà lancé va à son terme, mais ne touche plus à l'état si la télécommande
+     * pilote entre-temps un autre appareil (voir [transferTo]).
      */
     fun close() {
         openJob?.cancel()
@@ -201,12 +188,14 @@ class TransferFeature internal constructor(
                     if (stopHere && source != null && RemoteKey.STOP in source.supportedKeys) {
                         ignoringFailure { source.send(RemoteKey.STOP) }
                     }
-                    if (stopHere && sessionTarget?.session != null && source is SupportsTargets) {
-                        // La télécommande pilote ensuite le lecteur qui a repris la lecture.
+                    // La télécommande pilote ensuite le lecteur qui a repris la lecture ; après une
+                    // reconnexion au même appareil, c'est le nouveau contrôleur qui doit le suivre.
+                    val follower = followerOf(source) ?: source
+                    if (stopHere && sessionTarget?.session != null && follower is SupportsTargets) {
                         ignoringFailure {
-                            source.selectTarget(sessionTarget.session.id)
-                            val targets = source.targets()
-                            updateIfCurrent(source) { it.copy(targets = TargetsState(targets, source.currentTargetId)) }
+                            follower.selectTarget(sessionTarget.session.id)
+                            val targets = follower.targets()
+                            updateIfCurrent(follower) { it.copy(targets = TargetsState(targets, follower.currentTargetId)) }
                         }
                     }
                     result
@@ -239,6 +228,10 @@ class TransferFeature internal constructor(
         val current = session.controller ?: return true
         return source == null || current.device.id == source.device.id
     }
+
+    /** Contrôleur courant s'il pilote le même appareil que [source] (éventuellement reconnecté). */
+    private fun followerOf(source: RemoteController?): RemoteController? =
+        session.controller?.takeIf { source != null && it.device.id == source.device.id }
 
     /**
      * Met l'état à jour seulement si la télécommande pilote encore [source] : après une
@@ -277,14 +270,11 @@ class TransferFeature internal constructor(
         false
     }
 
-    /** Destination atteinte : nom affiché et appareil dont ouvrir la télécommande. */
     private data class Outcome(val name: String, val follow: String?)
 
     companion object {
-        /** Durée d'une recherche de lecteurs sur le réseau. */
         const val SCAN_DURATION_MS = 15_000L
 
-        /** Délai au-delà duquel on abandonne la fermeture de la connexion à la destination. */
         const val DISCONNECT_TIMEOUT_MS = 5_000L
     }
 }

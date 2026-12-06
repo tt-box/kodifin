@@ -10,15 +10,13 @@ package io.github.ttbox.kodifin.model
 data class Chapter(val startMs: Long, val name: String? = null)
 
 /**
- * Piste audio ou de sous-titres du média en cours. [id] : identifiant propre au protocole.
- * [label] : nom annoncé par l'appareil, vide s'il n'en annonce aucun (l'interface affiche alors
- * un libellé traduit) ; jamais de texte rédigé par le protocole.
+ * [id] : identifiant propre au protocole. [label] : vide si l'appareil n'en annonce aucun
+ * (l'interface affiche un libellé traduit) ; jamais de texte rédigé par le protocole.
  */
 data class MediaTrack(val id: Int, val label: String, val language: String? = null)
 
 enum class RepeatMode { OFF, ONE, ALL }
 
-/** État étendu du média en cours (pistes, modes de lecture, vitesse). */
 data class MediaDetails(
     val audioTracks: List<MediaTrack> = emptyList(),
     val currentAudio: Int? = null,
@@ -36,12 +34,10 @@ data class MediaDetails(
     val playbackRate: Double? = null,
 )
 
-/** État étendu du média en cours (modes, vitesse), sans forcément de choix de pistes. */
 interface SupportsMediaDetails {
     suspend fun mediaDetails(): MediaDetails
 }
 
-/** Pistes audio / sous-titres. */
 interface SupportsTracks : SupportsMediaDetails {
     suspend fun setAudioTrack(id: Int)
 
@@ -56,31 +52,27 @@ interface SupportsSeekStep {
     suspend fun seekBy(deltaMs: Long)
 }
 
-/** Vitesse réelle (avance / retour rapides progressifs). */
+/** Avance / retour rapides progressifs. */
 interface SupportsSpeed {
     suspend fun faster()
     suspend fun slower()
 }
 
-/** Décalage de synchronisation des sous-titres et de l'audio. */
 interface SupportsSyncOffset {
     suspend fun subtitleDelay(later: Boolean)
     suspend fun audioDelay(later: Boolean)
 }
 
-/** Répétition et lecture aléatoire. */
 interface SupportsPlayMode {
     suspend fun setRepeat(mode: RepeatMode)
     suspend fun setShuffle(enabled: Boolean)
 }
 
-/** Chapitres. */
 interface SupportsChapters {
     suspend fun nextChapter()
     suspend fun previousChapter()
 }
 
-/** Commandes d'interface de l'appareil (affichage à l'écran). */
 enum class UiCommand {
     OSD,
     CONTEXT_MENU,
@@ -119,18 +111,16 @@ enum class PowerAction {
     QUIT_APP,
 }
 
-/** Alimentation de la machine pilotée (à confirmer par l'utilisateur avant l'appel). */
+/** À confirmer par l'utilisateur avant l'appel. */
 interface SupportsPower {
     suspend fun availablePowerActions(): Set<PowerAction>
     suspend fun power(action: PowerAction)
 }
 
-/** Message affiché sur l'écran piloté. */
 interface SupportsNotify {
     suspend fun showMessage(title: String, text: String)
 }
 
-/** Maintenance de la bibliothèque. */
 interface SupportsLibraryMaintenance {
     suspend fun scanLibrary()
 
@@ -138,7 +128,6 @@ interface SupportsLibraryMaintenance {
     suspend fun cleanLibrary()
 }
 
-/** Nature d'un élément de bibliothèque (filtres de recherche, icône, action par défaut). */
 enum class MediaKind {
     MOVIE,
     SERIES,
@@ -167,13 +156,9 @@ data class MediaEntry(
     /** Épisode : saison et numéro ; `null` sinon. */
     val season: Int? = null,
     val episode: Int? = null,
-    /** Déjà vu (si le serveur le publie). */
     val watched: Boolean? = null,
-    /** Résumé (épisode, film), si le serveur le fournit dans la liste. */
     val overview: String? = null,
-    /** Durée (ms), si le serveur la publie ; l'interface la formate. */
     val durationMs: Long? = null,
-    /** Numéro de piste d'un titre musical dans son album, si connu. */
     val trackNumber: Int? = null,
 )
 
@@ -186,15 +171,12 @@ data class SeriesContext(
     val currentEpisodeId: String? = null,
 )
 
-/** Navigation dans la série en cours de lecture (saisons puis épisodes). */
 interface SupportsSeries {
     /** `null` si le média en cours n'est pas un épisode de série. */
     suspend fun currentSeries(): SeriesContext?
 }
 
-/** Recherche dans la bibliothèque du serveur (fonctions de recherche natives du protocole). */
 interface SupportsSearch {
-    /** Natures interrogeables (filtres proposés à l'utilisateur). */
     val searchKinds: Set<MediaKind>
 
     /** [kinds] vide : toutes les natures de [searchKinds]. */
@@ -210,7 +192,6 @@ interface SupportsImages {
     suspend fun image(imageKey: String, maxWidth: Int): ByteArray?
 }
 
-/** Fiche détaillée d'un élément : résumé, diffusion, note, genres, équipe, flux. */
 data class MediaItemInfo(
     val id: String,
     val title: String,
@@ -238,12 +219,10 @@ data class MediaItemInfo(
     val imageKey: String? = null,
 )
 
-/** Fiches détaillées (résumé d'épisode, distribution…). */
 interface SupportsItemInfo {
-    /** Fiche de l'élément [entryId] (identifiant de [MediaEntry]) ; `null` s'il est inconnu. */
+    /** `null` si l'élément est inconnu. */
     suspend fun itemInfo(entryId: String): MediaItemInfo?
 
-    /** Fiche du média en cours ; `null` si rien n'est en lecture. */
     suspend fun nowPlayingInfo(): MediaItemInfo?
 }
 
@@ -251,9 +230,8 @@ interface SupportsItemInfo {
 enum class ControlFeature { NOTIFY, SCAN_LIBRARY, CLEAN_LIBRARY, QUEUE_EDIT, PLAY_MODE, TRACKS, SPEED, CHAPTERS }
 
 /**
- * Le contrôleur sait dire qu'une fonction de ses interfaces `Supports*` est impossible avec
- * l'appareil courant (client Jellyfin qui n'accepte pas la commande, par exemple) : l'interface
- * la masque au lieu d'afficher un bouton qui échouerait. Réévalué à chaque mise à jour de l'état.
+ * Une fonction `Supports*` impossible avec l'appareil courant (client Jellyfin qui refuse la
+ * commande…) est masquée au lieu d'échouer. Réévalué à chaque mise à jour de l'état.
  */
 interface DeclaresAvailability {
     fun isAvailable(feature: ControlFeature): Boolean
@@ -269,23 +247,19 @@ enum class StandardSection { MOVIES, TV_SHOWS, MUSIC_ARTISTS, MUSIC_ALBUMS, TV_C
  */
 data class MediaSection(val id: String, val title: String = "", val standard: StandardSection? = null)
 
-/** Parcours de la bibliothèque et lancement d'un élément. */
 interface SupportsLibrary {
     suspend fun sections(): List<MediaSection>
 
-    /** Contenu d'une rubrique ou d'un dossier ([MediaEntry.browsable]). */
     suspend fun browse(parentId: String, offset: Int = 0, limit: Int = 100): List<MediaEntry>
     suspend fun play(entryId: String)
 
-    /** Ajoute à la file d'attente ; [next] : juste après l'élément en cours. */
+    /** [next] : juste après l'élément en cours. */
     suspend fun enqueue(entryId: String, next: Boolean = false)
 }
 
-/** File d'attente (playlist active). */
 interface SupportsQueue {
     suspend fun queue(): List<MediaEntry>
 
-    /** Position de l'élément en cours dans [queue], ou `null`. */
     suspend fun queuePosition(): Int?
     suspend fun playQueueItem(index: Int)
     suspend fun removeQueueItem(index: Int)

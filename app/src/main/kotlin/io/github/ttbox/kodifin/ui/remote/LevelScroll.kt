@@ -8,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 
-/** Position de défilement d'une liste : premier élément visible et décalage dans celui-ci. */
 internal data class ScrollPosition(val index: Int = 0, val offset: Int = 0)
 
 /**
@@ -26,8 +25,9 @@ internal class LevelScrollMemory {
         positions[depth]?.takeIf { it.first == id }?.second ?: ScrollPosition()
 
     /**
-     * Le niveau ([depth], [id]) quitte l'écran au profit de la profondeur [currentDepth] : en descendant, sa position est retenue ; en remontant, elle est oubliée (avec
-     * celles des niveaux plus profonds).
+     * Le niveau ([depth], [id]) quitte l'écran au profit de la profondeur [currentDepth] : en
+     * descendant, sa position est retenue ; en remontant, elle est oubliée (avec celles des
+     * niveaux plus profonds).
      */
     fun leave(depth: Int, id: String?, position: ScrollPosition, currentDepth: Int) {
         if (currentDepth > depth) {

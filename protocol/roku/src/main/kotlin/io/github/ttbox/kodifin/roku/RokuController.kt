@@ -21,15 +21,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
- * Roku External Control Protocol (ECP), HTTP sur le port 8060.
- * Référence : https://developer.roku.com/docs/developer-program/dev-tools/external-control-api.md
- *
- * Volume : l'ECP n'expose que les touches `VolumeUp`, `VolumeDown` et `VolumeMute` (effectives
- * sur les téléviseurs Roku TV, ou via HDMI-CEC / la barre de son selon le modèle) ; aucun volume
- * absolu n'est lisible ni réglable, d'où l'absence de [Capability.VOLUME].
- *
- * Depuis Roku OS 13, les commandes sont refusées (HTTP 403) tant que le « Contrôle par
- * applications mobiles » n'autorise pas l'accès réseau : voir [RokuAccessDeniedException].
+ * Roku External Control Protocol (ECP), HTTP port 8060 :
+ * https://developer.roku.com/docs/developer-program/dev-tools/external-control-api.md
+ * 
+ * Pas de [Capability.VOLUME] : l'ECP n'a que `VolumeUp`/`VolumeDown`/`VolumeMute`. Depuis Roku OS 13, HTTP 403 tant
+ * que le « Contrôle par applications mobiles » n'autorise pas l'accès réseau ([RokuAccessDeniedException]).
  */
 class RokuController(
     override val device: Device,
@@ -41,12 +37,12 @@ class RokuController(
     )
     override val supportedKeys = KEYS.keys
 
-    /** `null` si l'hôte ou le port saisis ne forment pas une URL valide (erreur levée à l'usage). */
+    /** `null` si l'URL est invalide (erreur levée à l'usage). */
     private val base: HttpUrl? = device.baseUrl.toHttpUrlOrNull()
 
     private fun base(): HttpUrl = base ?: throw RemoteException(RemoteError.InvalidAddress("${device.host}:${device.port}"))
 
-    /** [segments] sont déjà encodés (voir [encodeSegment]) : aucun « / », « . » ou « .. » brut. */
+    /** Déjà encodés (voir [encodeSegment]) : aucun « / », « . » ou « .. » brut. */
     private suspend fun post(segments: List<String>, query: Map<String, String> = emptyMap()) {
         val url = base().newBuilder().apply {
             segments.forEach { addEncodedPathSegment(it) }
@@ -55,7 +51,7 @@ class RokuController(
         call(Request.Builder().url(url).post(EMPTY_BODY).build())
     }
 
-    /** Traduit le refus d'accès (HTTP 403) en réglage à modifier sur le Roku ([Setup.ROKU_NETWORK_ACCESS]). */
+    /** 403 → [Setup.ROKU_NETWORK_ACCESS]. */
     private suspend fun call(request: Request): String = try {
         http.fetchString(request)
     } catch (e: HttpStatusException) {
@@ -72,10 +68,7 @@ class RokuController(
         post(listOf("keypress", KEYS.getValue(key)))
     }
 
-    /**
-     * Chaque caractère (point de code Unicode, pas unité UTF-16) est envoyé via
-     * `keypress/Lit_<car>`, encodé en UTF-8 puis en pourcentage.
-     */
+    /** Par point de code (pas unité UTF-16), via `keypress/Lit_<car>` encodé UTF-8 puis en pourcentage. */
     override suspend fun sendText(text: String) {
         var i = 0
         while (i < text.length) {
@@ -85,7 +78,7 @@ class RokuController(
         }
     }
 
-    /** Lecture via la chaîne système « Play on Roku » (id 15985). */
+    /** Chaîne système « Play on Roku » (id 15985). */
     override suspend fun playUrl(url: String, title: String?) {
         val ext = extension(url)
         val query = buildMap {
@@ -97,7 +90,7 @@ class RokuController(
         post(listOf("input", PLAY_ON_ROKU), query)
     }
 
-    /** Commandes ECP refusées par le Roku (réglage « Contrôle par applications mobiles »). */
+    /** Réglage « Contrôle par applications mobiles ». */
     class RokuAccessDeniedException(cause: Throwable? = null) : RemoteException(RemoteError.SetupRequired(Setup.ROKU_NETWORK_ACCESS), cause)
 
     companion object {
@@ -123,16 +116,15 @@ class RokuController(
             RemoteKey.MUTE to "VolumeMute",
         )
 
-        /** Extension du chemin → valeur `videoFormat` attendue par « Play on Roku ». */
+        /** Valeur `videoFormat` attendue par « Play on Roku ». */
         private val VIDEO_FORMATS = mapOf(
             "mp4" to "mp4", "m4v" to "mp4", "mov" to "mp4", "mkv" to "mkv",
             "m3u8" to "hls", "mpd" to "dash", "ism" to "ism",
         )
 
-        /** Extension du dernier segment de chemin de l'URL (hors requête et fragment), en minuscules. */
         internal fun extension(url: String): String = MediaTypes.extension(url).orEmpty()
 
-        /** Encodage en pourcentage (UTF-8) de tout sauf les caractères non réservés RFC 3986. */
+        /** Tout sauf les caractères non réservés RFC 3986. */
         internal fun encodeSegment(value: String): String = buildString {
             value.toByteArray(Charsets.UTF_8).forEach { b ->
                 val c = (b.toInt() and 0xFF)
@@ -144,7 +136,7 @@ class RokuController(
             }
         }
 
-        /** Construit un appareil Roku à partir d'une réponse SSDP `roku:ecp`. */
+        /** Réponse SSDP `roku:ecp`. */
         fun deviceFrom(response: SsdpResponse): Device? {
             if (response.searchTarget != Ssdp.ST_ROKU) return null
             // Une réponse mal formée ne doit pas faire échouer toute la découverte.

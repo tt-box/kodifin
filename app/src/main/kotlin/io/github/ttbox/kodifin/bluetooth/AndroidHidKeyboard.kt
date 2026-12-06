@@ -19,11 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/**
- * Profil Bluetooth HID Device d'Android (API 28+) : le téléphone se présente comme un clavier
- * avec touches multimédia. Spécification publique Bluetooth SIG (HID Profile), aucun protocole
- * propriétaire. Toutes les entrées vérifient la permission avant d'appeler la pile.
- */
+/** Profil HID Device (API 28+, spécification publique Bluetooth SIG). Toutes les entrées vérifient la permission. */
 @SuppressLint("MissingPermission")
 class AndroidHidKeyboard(context: Context) : HidKeyboardPort {
     private val context = context.applicationContext
@@ -34,7 +30,7 @@ class AndroidHidKeyboard(context: Context) : HidKeyboardPort {
     private var hid: BluetoothHidDevice? = null
     private var host: BluetoothDevice? = null
 
-    /** Demandes de proxy numérotées : seul le proxy de la dernière demande active est gardé. */
+    /** Seul le proxy de la dernière demande active est gardé. */
     private val requests = HidProxyRequests()
 
     override fun availability(): HidAvailability = when {
@@ -59,15 +55,16 @@ class AndroidHidKeyboard(context: Context) : HidKeyboardPort {
         }
     }
 
-    /** Écouteur propre à la demande [id] : un proxy d'une demande périmée est rendu aussitôt. */
+    /** Un proxy d'une demande périmée est rendu aussitôt. */
     private fun listener(id: Int) = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
             val device = proxy as BluetoothHidDevice
             if (!requests.accept(id)) {
-                // stop() appelé avant que le proxy n'arrive, ou demande remplacée par une plus
-                // récente : ne pas enregistrer le clavier (il resterait visible sans écran pour
-                // l'arrêter, ou le serait deux fois) et rendre ce proxy aussitôt.
+                /**
+                 * stop() avant l'arrivée du proxy, ou demande remplacée : ne pas enregistrer le clavier (il resterait
+                 * visible sans écran pour l'arrêter, ou le serait deux fois).
+                 */
                 runCatching { adapter?.closeProfileProxy(BluetoothProfile.HID_DEVICE, device) }
                 return
             }

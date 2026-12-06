@@ -8,9 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Services DNS-SD ajoutés : Kodi TCP/WebSocket, Android TV Remote, débogage ADB sans fil. */
 class NsdServicesTest {
-
     @Test
     fun `new service types are discovered`() {
         assertTrue(NsdMapping.serviceTypes.containsAll(listOf("_xbmc-jsonrpc._tcp", "_androidtvremote2._tcp", "_adb-tls-connect._tcp")))

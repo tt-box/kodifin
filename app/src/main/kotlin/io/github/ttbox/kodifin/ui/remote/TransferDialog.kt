@@ -48,7 +48,6 @@ import io.github.ttbox.kodifin.model.PlaybackState
 import io.github.ttbox.kodifin.model.formatHms
 import io.github.ttbox.kodifin.ui.devices.deviceIcon
 
-/** Libellé court de la nature d'un appareil, dans la liste des destinations. */
 private fun DeviceKind.shortLabel(): String = when (this) {
     DeviceKind.UPNP_RENDERER -> "DLNA"
     else -> label
@@ -136,7 +135,6 @@ fun TransferDialog(
     )
 }
 
-/** Média transféré : série (ou titre), épisode et titre, position de reprise sur la durée. */
 @Composable
 private fun MediaSummary(playback: PlaybackState?, fallbackTitle: String?, positionMs: Long) {
     val titles = playback?.let(::nowPlayingTitles)
@@ -173,7 +171,6 @@ private fun SectionTitle(text: String) {
     )
 }
 
-/** Destination : icône, nom et détail, sélection unique (ligne entière cliquable). */
 @Composable
 private fun TargetRow(target: TransferTarget, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val session = target.session
@@ -203,7 +200,6 @@ private fun TargetRow(target: TransferTarget, selected: Boolean, enabled: Boolea
     }
 }
 
-/** Recherche à la demande des lecteurs du réseau (non enregistrés), comme sur l'accueil. */
 @Composable
 private fun NetworkSearch(transfer: TransferState, enabled: Boolean, onScan: () -> Unit) {
     when {

@@ -43,8 +43,6 @@ import java.time.format.DateTimeParseException
 import java.time.format.FormatStyle
 import java.util.Locale
 
-// --- Logique pure (testée sur JVM) ------------------------------------------------------------
-
 /**
  * Date courte de [locale] (« 08/04/2017 » en français) à partir de `2017-04-08` ; la valeur brute
  * si elle n'a pas ce format.
@@ -84,7 +82,6 @@ fun infoFacts(info: MediaItemInfo, locale: Locale = Locale.getDefault()): List<U
     )
 }
 
-/** Repères affichés sur une ligne, `null` s'il n'y en a aucun. */
 @Composable
 private fun infoFactsText(info: MediaItemInfo): String? =
     infoFacts(info).map { it.asString() }.joinToString(" · ").ifEmpty { null }
@@ -97,9 +94,6 @@ fun castSummary(cast: List<String>, max: Int = 8): UiText? {
     return if (others > 0) UiText.Plural(R.plurals.remote_cast_more, others, listOf(shown, others)) else UiText.Raw(shown)
 }
 
-// --- Affichage --------------------------------------------------------------------------------
-
-/** Contenu d'une fiche : repères, résumé, genres, équipe et flux. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ItemInfoContent(
@@ -149,10 +143,7 @@ private fun InfoLine(label: String, value: String?) {
     }
 }
 
-/**
- * Fiche d'un épisode ouverte depuis la liste : image, repères, résumé complet, équipe, puis
- * lecture. Ouverte dépliée d'emblée (pas d'état intermédiaire qui se recale au chargement).
- */
+/** Ouverte dépliée d'emblée (pas d'état intermédiaire qui se recale au chargement). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ItemInfoSheet(

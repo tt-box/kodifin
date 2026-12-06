@@ -21,7 +21,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Mot de passe AirPlay 1 : défi HTTP Digest, realm et utilisateur « AirPlay ». */
 class AirPlayAuthTest {
     private lateinit var server: MockWebServer
     private val http = OkHttpClient.Builder().retryOnConnectionFailure(false).build()

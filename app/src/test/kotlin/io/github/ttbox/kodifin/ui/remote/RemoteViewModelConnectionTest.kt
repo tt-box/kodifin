@@ -51,7 +51,6 @@ import org.junit.Test
 import java.io.IOException
 import java.net.ConnectException
 
-/** Cycle de connexion : erreur conservée, libération, réveil, annulation, perte de connexion. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RemoteViewModelConnectionTest {
     private val dispatcher = StandardTestDispatcher()

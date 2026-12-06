@@ -16,18 +16,15 @@ import io.github.ttbox.kodifin.widget.WidgetLaunchTokens
 import kotlinx.coroutines.flow.Flow
 
 class MainActivity : ComponentActivity() {
-
-    /** Lien reçu via « Partager » : proposé à l'envoi sur l'appareil choisi. */
     private val sharedUrl = mutableStateOf<String?>(null)
 
-    /** Appareil à ouvrir directement (appui sur un widget, via le relais [WidgetLaunchActivity]). */
+    /** Via le relais [WidgetLaunchActivity]. */
     private val openDevice = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // Après une rotation ou une mort de processus, l'intent d'origine est toujours là :
-        // le relire reproposerait un lien déjà envoyé. On restaure l'état sauvegardé à la place.
+        // Après rotation ou mort de processus, l'intent d'origine reproposerait un lien déjà envoyé.
         sharedUrl.value = if (savedInstanceState == null) {
             extractUrl(intent)
         } else {
@@ -68,9 +65,9 @@ class MainActivity : ComponentActivity() {
     )
 
     /**
-     * Appareil demandé par un widget. MainActivity est exportée : l'identifiant n'est jamais lu
-     * dans l'intent, seulement un jeton à usage unique émis par le relais non exporté
-     * [WidgetLaunchActivity] dans ce processus (une autre application ne peut pas en fabriquer).
+     * MainActivity est exportée : l'identifiant n'est jamais lu dans l'intent, seulement un jeton à usage
+     * unique ([WidgetLaunchTokens]) émis par le relais non exporté [WidgetLaunchActivity] dans ce processus
+     * (une autre application ne peut pas en fabriquer).
      */
     private fun extractDevice(intent: Intent?): String? =
         intent?.takeIf { it.action == ACTION_OPEN_REMOTE && it.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 }
@@ -80,10 +77,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val KEY_SHARED_URL = "shared_url"
 
-        /** Jeton interne ([WidgetLaunchTokens]) désignant l'appareil dont la télécommande s'ouvre. */
         private const val EXTRA_LAUNCH_TOKEN = "io.github.ttbox.kodifin.extra.LAUNCH_TOKEN"
 
-        /** Ouvre la télécommande désignée par [token] (réservé au relais des widgets). */
+        /** Réservé au relais des widgets. */
         internal fun openRemoteIntent(context: Context, token: String): Intent =
             Intent(context, MainActivity::class.java)
                 .setAction(ACTION_OPEN_REMOTE)

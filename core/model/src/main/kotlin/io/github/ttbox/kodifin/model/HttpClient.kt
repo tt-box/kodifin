@@ -8,17 +8,13 @@ import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** Nombre maximal de redirections suivies par défaut (même hôte uniquement). */
+/** Même hôte uniquement. */
 const val DEFAULT_MAX_REDIRECTS = 5
 
 /**
- * Client HTTP de l'application : délais courts adaptés au réseau local et politique de
- * redirection stricte (voir [SameHostRedirectInterceptor]).
- *
- * Les redirections automatiques d'OkHttp sont désactivées : en changeant d'hôte, OkHttp ne
- * retire que `Authorization`, si bien que les jetons propres aux protocoles (`X-Plex-Token`,
- * `X-Emby-Token`, `X-Emby-Authorization`) et le corps d'une 307/308 (identifiants
- * d'`AuthenticateByName`) partiraient vers l'hôte cible.
+ * Redirections automatiques d'OkHttp désactivées : en changeant d'hôte, OkHttp ne retire que
+ * `Authorization`, si bien que les jetons propres aux protocoles (`X-Plex-Token`, `X-Emby-Token`…)
+ * et le corps d'une 307/308 (identifiants d'`AuthenticateByName`) partiraient vers l'hôte cible.
  */
 fun kodifinHttpClient(maxRedirects: Int = DEFAULT_MAX_REDIRECTS): OkHttpClient =
     OkHttpClient.Builder()
@@ -28,23 +24,20 @@ fun kodifinHttpClient(maxRedirects: Int = DEFAULT_MAX_REDIRECTS): OkHttpClient =
         .sameHostRedirectsOnly(maxRedirects)
         .build()
 
-/** Applique la politique de redirection de Kodifin à un constructeur OkHttp existant. */
 fun OkHttpClient.Builder.sameHostRedirectsOnly(maxRedirects: Int = DEFAULT_MAX_REDIRECTS): OkHttpClient.Builder =
     followRedirects(false)
         .followSslRedirects(false)
         .addInterceptor(SameHostRedirectInterceptor(maxRedirects))
 
 /**
- * Redirection refusée par la politique de Kodifin. Sous-classe d'[IOException] : une exception
- * d'un autre type levée dans un intercepteur ferait planter le répartiteur d'OkHttp en appel
- * asynchrone. [fetchString] la traduit en [RemoteException] avec le même message.
+ * Sous-classe d'[IOException] : une exception d'un autre type levée dans un intercepteur ferait
+ * planter le répartiteur d'OkHttp en appel asynchrone.
  */
 class RedirectRefusedException(message: String) : IOException(message)
 
 /**
- * Suit au plus [maxRedirects] redirections, et seulement vers la même origine : même hôte et
- * même port, ou passage de `http` à `https` sur le même hôte (port libre). Toute autre cible
- * lève [RedirectRefusedException] sans qu'aucune requête (ni en-tête, ni corps) n'y soit émise.
+ * Même origine seulement : même hôte et même port, ou `http` → `https` sur le même hôte. Toute
+ * autre cible lève [RedirectRefusedException] sans qu'aucune requête n'y soit émise.
  */
 class SameHostRedirectInterceptor(private val maxRedirects: Int = DEFAULT_MAX_REDIRECTS) : Interceptor {
     init {
@@ -82,7 +75,7 @@ class SameHostRedirectInterceptor(private val maxRedirects: Int = DEFAULT_MAX_RE
         return response
     }
 
-    /** Requête à rejouer vers [target] ; `null` si le corps ne peut pas être renvoyé. */
+    /** `null` si le corps ne peut pas être renvoyé. */
     private fun redirectRequest(previous: Request, code: Int, target: HttpUrl): Request? {
         val builder = previous.newBuilder().url(target)
         val method = previous.method
@@ -102,7 +95,6 @@ class SameHostRedirectInterceptor(private val maxRedirects: Int = DEFAULT_MAX_RE
     }
 
     companion object {
-        /** Même hôte ; port identique (et même schéma) ou montée de `http` vers `https`. */
         fun isSameOrigin(from: HttpUrl, to: HttpUrl): Boolean {
             if (!from.host.equals(to.host, ignoreCase = true)) return false
             if (from.scheme == to.scheme) return from.port == to.port
@@ -111,18 +103,15 @@ class SameHostRedirectInterceptor(private val maxRedirects: Int = DEFAULT_MAX_RE
     }
 }
 
-/** Délai de connexion par défaut d'un appareil, en secondes (bornes : 1 à 60). */
+/** Secondes (bornes : 1 à 60). */
 const val DEFAULT_CONNECT_TIMEOUT_S = 5
 const val MIN_CONNECT_TIMEOUT_S = 1
 const val MAX_CONNECT_TIMEOUT_S = 60
 
 /**
- * Client dérivé pour un appareil : partage le pool de connexions et la politique de
- * redirection de `this`, avec des délais proportionnels à [timeoutSeconds] (connexion ×1,
- * lecture ×3, appel complet ×6, soit 5 / 15 / 30 s par défaut) et, si [insecureTls] est vrai,
- * une validation TLS remplacée par l'épinglage de [tlsPin] (empreinte SHA-256 du certificat
- * accepté) ou, sans empreinte, désactivée (voir [InsecureTls]). [tlsPin] est ignoré hors mode non
- * vérifié. Le client d'origine n'est jamais modifié.
+ * Partage le pool et la politique de redirection de `this`. Délais : connexion ×1, lecture ×3,
+ * appel ×6 [timeoutSeconds]. Avec [insecureTls], la validation TLS est remplacée par
+ * l'épinglage de [tlsPin] (voir [InsecureTls]) ; [tlsPin] est ignoré sinon.
  */
 fun OkHttpClient.forDevice(
     timeoutSeconds: Int = DEFAULT_CONNECT_TIMEOUT_S,

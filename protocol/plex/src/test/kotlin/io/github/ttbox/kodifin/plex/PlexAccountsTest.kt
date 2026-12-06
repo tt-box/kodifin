@@ -24,7 +24,6 @@ import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** Plex Home (choix du profil) et lecteur joint en HTTPS. */
 class PlexAccountsTest {
     private val identity = PlexIdentity("kodifin-test")
     private lateinit var server: MockWebServer
@@ -125,7 +124,7 @@ class PlexAccountsTest {
         assertFalse(PlexPin(1, "ABCD", "secret-pin").toString().contains("secret-pin"))
     }
 
-    // --- Lecteur en HTTPS : le client HTTP est fourni par l'appelant, le jeton reste local.
+    // Lecteur en HTTPS : le client HTTP est fourni par l'appelant, le jeton reste local.
 
     private class Capture : Interceptor {
         val requests = CopyOnWriteArrayList<Request>()

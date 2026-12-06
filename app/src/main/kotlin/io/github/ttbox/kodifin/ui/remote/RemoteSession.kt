@@ -16,10 +16,8 @@ import kotlinx.coroutines.withContext
 import java.util.IdentityHashMap
 
 /**
- * Contexte partagé entre [RemoteViewModel] et ses volets (file, bibliothèque, série,
- * recherche, transfert) : état de l'écran, portée, contrôleur connecté et exécution des
- * commandes avec remontée des erreurs. Chaque volet ne voit que ce contexte, pas le
- * cycle de connexion du ViewModel.
+ * Contexte partagé entre [RemoteViewModel] et ses volets, qui ne voient pas le cycle de
+ * connexion du ViewModel.
  */
 internal class RemoteSession(
     private val state: MutableStateFlow<RemoteUiState>,
@@ -44,7 +42,7 @@ internal class RemoteSession(
     private val lock = Any()
     val value: RemoteUiState get() = state.value
 
-    /** Contrôleur courant, connecté ou non (`null` avant la première connexion). */
+    /** `null` avant la première connexion. */
     val controller: RemoteController? get() = current()
 
     fun update(transform: (RemoteUiState) -> RemoteUiState) = state.update(transform)
@@ -53,13 +51,9 @@ internal class RemoteSession(
         messages.trySend(text)
     }
 
-    /** Contrôleur connecté s'il implémente [T], sinon `null`. */
     inline fun <reified T : Any> connectedAs(): T? = controller?.takeIf { value.connected } as? T
 
-    /**
-     * Exécute une commande sur l'appareil connecté ; [after] n'est appelé qu'en cas de
-     * succès, par exemple pour recharger un volet.
-     */
+    /** [after] n'est appelé qu'en cas de succès. */
     fun run(after: (() -> Unit)? = null, action: suspend (RemoteController) -> Unit) {
         val c = controller
         if (c == null || !value.connected) {
@@ -87,7 +81,7 @@ internal class RemoteSession(
         crossinline action: suspend (T) -> Unit,
     ) = run(after) { c -> action(c as? T ?: throw AppException(NOT_SUPPORTED)) }
 
-    /** Lecture d'une donnée de l'appareil ; `null` (et message court) en cas d'échec. */
+    /** `null` (et message court) en cas d'échec. */
     suspend fun <R> load(block: suspend () -> R): R? = if (!networkAllowed()) null else try {
         withContext(io) { block() }
     } catch (e: CancellationException) {
@@ -137,7 +131,6 @@ internal class RemoteSession(
         if (!deferred) disconnect(c, quit)
     }
 
-    /** Message d'un échec : raison typée du protocole traduite, sinon un libellé générique. */
     fun errorMessage(e: Exception): UiText = e.toUiText(UiText.Res(R.string.remote_command_refused))
 
     companion object {
@@ -145,5 +138,4 @@ internal class RemoteSession(
     }
 }
 
-/** Taille d'une page de dossier (bibliothèque et navigation depuis la recherche). */
 internal const val LIBRARY_PAGE_SIZE = 100

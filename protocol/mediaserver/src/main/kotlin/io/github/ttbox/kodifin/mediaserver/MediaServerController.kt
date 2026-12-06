@@ -56,22 +56,13 @@ import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 
 /**
- * Pilote une session cliente (TV, navigateur, application) d'un serveur Jellyfin/Emby.
- * Le [Device] représente le serveur ; la session cible est `extras[sessionId]`
- * ou, à défaut, la session contrôlable la plus pertinente (hors Kodifin elle-même).
- *
- * Une session disparue (404) n'est retrouvée que sur la même machine (`DeviceId`, stable quand
- * le client se reconnecte sous un nouvel identifiant) ; sinon [RemoteError.NoControllableClient],
- * sans jamais rejouer la commande vers une autre session (Stop ou lecture chez un voisin). Un jeton refusé (401)
- * entraîne UNE nouvelle authentification, avec le mot de passe encore en mémoire (première
- * connexion de cette session) ou, à défaut, le mot de passe vide (compte sans mot de passe).
- * Après un renouvellement refusé, le jeton est déclaré expiré ([RemoteError.SessionExpired]) sans plus solliciter le serveur : le suivi
- * de lecture ne relance pas `AuthenticateByName` à chaque tour (risque de verrouillage du compte).
- *
- * Les touches ([supportedKeys]) et commandes d'interface ([uiCommands]) sont filtrées selon
- * les `SupportedCommands` déclarées par la session cible (liste absente ou vide : tout est permis).
- * L'API de contrôle à distance ne permet ni de retirer un élément de la file d'une autre
- * session ni de la vider : [removeQueueItem] et [clearQueue] lèvent [UnsupportedActionException].
+ * Pilote une session cliente d'un serveur Jellyfin/Emby ; la cible est `extras[sessionId]` ou la session
+ * contrôlable la plus pertinente (hors Kodifin).
+ * 
+ * Session disparue (404) : retrouvée uniquement sur la même machine (`DeviceId`), sans jamais rejouer
+ * la commande vers une autre session. Jeton refusé (401) : UNE réauthentification (mot de passe en mémoire,
+ * sinon vide) ; refusée, [RemoteError.SessionExpired] sans plus solliciter le serveur (verrouillage du compte).
+ * Touches et [uiCommands] filtrées par les `SupportedCommands` de la session (absentes ou vides : tout permis).
  */
 class MediaServerController(
     override val device: Device,
@@ -85,8 +76,7 @@ class MediaServerController(
     DeclaresAvailability {
 
     /**
-     * Fonctions masquées quand le client piloté ne les accepte pas (`SupportedCommands`), et
-     * celles que le serveur ne permet jamais (nettoyage, édition de la file d'un autre client).
+     * Masque ce que le client refuse (`SupportedCommands`) et ce que le serveur ne permet jamais (nettoyage, file d'un autre client).
      */
     override fun isAvailable(feature: ControlFeature): Boolean {
         val commands = knownCommands()
@@ -114,10 +104,8 @@ class MediaServerController(
     }
 
     /**
-     * Média en cours lu directement depuis le serveur (`/Videos/{id}/stream.<conteneur>?static=true`),
-     * et une variante convertie par le serveur (H.264/AAC en MP4, MP3 pour la musique) pour les
-     * lecteurs qui ne savent pas lire l'original. Le jeton est dans l'adresse
-     * ([MediaServerClient.tokenQueryParameter]) : le lecteur cible doit pouvoir télécharger le média.
+     * Lu en direct (`/Videos/{id}/stream.<conteneur>?static=true`), avec une variante convertie (H.264/AAC MP4,
+     * MP3) ; le jeton est dans l'adresse ([MediaServerClient.tokenQueryParameter]).
      */
     override suspend fun currentMedia(): TransferableMedia? = withCurrent { s ->
         val item = s.nowPlaying ?: return@withCurrent null
@@ -154,11 +142,9 @@ class MediaServerController(
     }
 
     /**
-     * Relance l'élément sur une autre session du serveur (`PlayNow` + `startPositionTicks`) : le
-     * client cible lit lui-même depuis le serveur, sans adresse ni jeton à lui transmettre.
+     * `PlayNow` + `startPositionTicks` : le client cible lit lui-même depuis le serveur, sans jeton à lui transmettre.
      */
     override suspend fun resume(media: TransferableMedia, targetId: String) {
-        // Média sans élément du serveur (flux externe) : erreur typée, traduisible par l'application.
         val itemId = media.itemId?.takeIf { it.isNotBlank() } ?: throw RemoteException(RemoteError.ItemNotFound)
         withAuth { client.sessions(userId) }.firstOrNull { it.id == targetId && it.isControllable() }
             ?: throw RemoteException(RemoteError.NoControllableClient)
@@ -176,13 +162,10 @@ class MediaServerController(
         detectedBasePath?.let { put(EXTRA_BASE_PATH, it) }
     }
 
-    /** Chemin de base trouvé automatiquement à la connexion (ex. `/jellyfin`), à enregistrer. */
+    /** Ex. `/jellyfin`, à enregistrer. */
     @Volatile private var detectedBasePath: String? = null
 
-    /**
-     * Navigation, saisie et volume absolu seulement si le client les accepte (lecteur sans
-     * interface : ni navigation ni saisie ; client sans `SetVolume` : pas de curseur de volume).
-     */
+    /** Navigation, saisie et volume absolu seulement si le client les accepte. */
     override val capabilities: Set<Capability>
         get() {
             val commands = knownCommands()
@@ -194,16 +177,15 @@ class MediaServerController(
             }
         }
 
-    /** Dernier état connu de la session cible (capacités, lecture en cours) ; `null` : inconnu. */
     @Volatile private var lastSession: SessionDto? = null
 
-    /** Type de média (`Video`, `Audio`…) des éléments déjà parcourus, pour [play]. */
+    /** `Video`, `Audio`… par élément parcouru, pour [play]. */
     private val knownMediaTypes = ConcurrentHashMap<String, String>()
 
-    /** Pistes et chapitres du dernier élément consulté via l'API de bibliothèque (repli). */
+    /** Repli quand la session ne publie ni pistes ni chapitres. */
     @Volatile private var itemDetailsCache: Pair<String, ItemDto>? = null
 
-    /** Commandes générales acceptées par la session cible, en minuscules ; vide : inconnues. */
+    /** En minuscules ; vide : inconnues. */
     private fun knownCommands(): Set<String> = lastSession?.commands.orEmpty().mapTo(HashSet()) { it.lowercase() }
 
     private fun accepts(commands: Set<String>, command: String) = commands.isEmpty() || command.lowercase() in commands
@@ -232,10 +214,6 @@ class MediaServerController(
             return UiCommand.entries.filterTo(LinkedHashSet()) { accepts(commands, UI_COMMANDS.getValue(it)) }
         }
 
-    /**
-     * Lève [UnsupportedActionException] ([action], par défaut la commande générale elle-même)
-     * si la session déclare ne pas accepter [command].
-     */
     private fun requireCommand(command: String, action: UnsupportedAction = UnsupportedAction.ServerMethod(command)) {
         if (!accepts(knownCommands(), command)) throw UnsupportedActionException(action, device.kind)
     }
@@ -258,7 +236,7 @@ class MediaServerController(
     @Volatile private var pinnedDeviceId: String? =
         device.extras[EXTRA_SESSION_DEVICE_ID]?.takeIf { pinnedSessionId != null && it.isNotBlank() }
 
-    /** Session cible et sa machine, lues ensemble (une seule référence volatile). */
+    /** Lues ensemble via une seule référence volatile. */
     private data class SessionRef(val id: String, val deviceId: String?)
 
     @Volatile private var sessionRef: SessionRef? = pinnedSessionId?.let { SessionRef(it, pinnedDeviceId) }
@@ -279,10 +257,8 @@ class MediaServerController(
         }
         // Jeton enregistré révoqué : 401 traduit (renouvellement ou session expirée).
         val id = withAuth { session() }.id
-        // Session imposée : session() la renvoie sans interroger le serveur. Ses commandes
-        // acceptées (touches, saisie, volume) sont lues à la connexion plutôt qu'au premier
-        // sondage, pour ne pas tout annoncer en attendant. Absente : la première commande la
-        // cherchera par sa machine (404).
+        // Session imposée : ses commandes acceptées sont lues dès la connexion plutôt qu'au premier
+        // sondage, pour ne pas tout annoncer en attendant.
         if (lastSession?.id != id) {
             withAuth { client.sessions(userId) }.firstOrNull { it.id == id }?.let(::remember)
         }
@@ -293,7 +269,7 @@ class MediaServerController(
             ((e is RemoteException && e.cause is kotlinx.serialization.SerializationException) ||
                 (e is HttpStatusException && e.code == 404))
 
-    /** Essaie les chemins de base usuels ; `true` (et client recalé) si l'un expose l'API. */
+    /** `true` (client recalé) si un chemin de base usuel expose l'API. */
     private suspend fun detectBasePath(): Boolean {
         if (client.baseUrl == null) return false
         return when (val path = client.locateBasePath(BASE_PATH_CANDIDATES)) {
@@ -307,9 +283,8 @@ class MediaServerController(
     }
 
     /**
-     * Mot de passe utilisable pour renouveler le jeton : celui saisi pour cette session (extra
-     * transitoire, jamais persisté) ou le mot de passe vide qui a effectivement permis la
-     * connexion initiale (compte sans mot de passe). `null` : aucun renouvellement possible.
+     * Mot de passe saisi (extra transitoire, jamais persisté) ou vide s'il a permis la connexion.
+     * `null` : aucun renouvellement possible.
      */
     @Volatile private var renewalPassword: String? = device.extras[EXTRA_PASSWORD]
 
@@ -319,10 +294,7 @@ class MediaServerController(
      */
     @Volatile private var authLost = false
 
-    /**
-     * Authentification explicite de [connect] : sans mot de passe en mémoire, essaie le mot de
-     * passe vide (Jellyfin et Emby acceptent les comptes sans mot de passe).
-     */
+    /** Sans mot de passe en mémoire, essaie le mot de passe vide (Jellyfin et Emby acceptent les comptes sans). */
     private suspend fun authenticateLocked() {
         val password = renewalPassword.orEmpty()
         authenticateWith(password)
@@ -341,7 +313,6 @@ class MediaServerController(
         }
     }
 
-    /** Lève [RemoteError.SessionExpired] sans requête si l'authentification est perdue. */
     private fun ensureAuthUsable() {
         if (authLost && client.accessToken == null) throw RemoteException(RemoteError.SessionExpired)
     }
@@ -362,7 +333,7 @@ class MediaServerController(
         }
     }
 
-    /** Fait de [session] la cible (sous [mutex]) ; une session imposée suit sa machine. */
+    /** Sous [mutex] ; une session imposée suit sa machine. */
     private fun adoptLocked(session: SessionDto): SessionRef {
         val ref = SessionRef(session.id, session.stableDeviceId)
         sessionRef = ref
@@ -376,7 +347,7 @@ class MediaServerController(
 
     private val SessionDto.stableDeviceId: String? get() = deviceId?.takeIf { it.isNotBlank() }
 
-    /** Choisit une session contrôlable autre que la nôtre, de préférence en cours de lecture. */
+    /** Hors la nôtre, de préférence en cours de lecture. */
     internal fun selectSession(sessions: List<SessionDto>): String {
         val candidates = sessions.filter { it.supportsRemoteControl && (ownDeviceId == null || it.deviceId != ownDeviceId) }
         val target = candidates.firstOrNull { it.nowPlaying != null } ?: candidates.firstOrNull()
@@ -386,15 +357,17 @@ class MediaServerController(
 
     /**
      * Session [stale] introuvable : la même machine sous un autre identifiant (cherchée dans
-     * [known], sinon redemandée au serveur), ou `null`. Jamais une autre machine, même si un
-     * appel concurrent en a déjà choisi une : la commande en cours ne doit pas changer de cible.
+     * [known], sinon redemandée au serveur), ou `null`. Si un appel concurrent a déjà choisi une
+     * session, elle est reprise, sauf si elle est sur une autre machine connue : la commande en
+     * cours ne doit pas changer de machine (sans machine connue, rien ne permet d'en juger).
      * Sans machine retrouvée, la cible est oubliée ; une session imposée dont la machine est
      * connue reste imposée (la machine sera recherchée par la prochaine commande).
      */
     private suspend fun relocate(stale: SessionRef, known: List<SessionDto>? = null): SessionRef? = mutex.withLock {
         val current = sessionRef
         if (current != null && current.id != stale.id) {
-            return@withLock current.takeIf { stale.deviceId != null && it.deviceId == stale.deviceId }
+            val otherMachine = stale.deviceId != null && current.deviceId != null && current.deviceId != stale.deviceId
+            return@withLock current.takeUnless { otherMachine }
         }
         val found = stale.deviceId?.let { device ->
             (known ?: client.sessions(userId)).firstOrNull { it.stableDeviceId == device && it.isControllable() }
@@ -407,21 +380,15 @@ class MediaServerController(
     }
 
     /**
-     * Renouvelle le jeton [refused] s'il est encore le jeton courant : des requêtes parallèles
-     * refusées avec le même jeton ne déclenchent qu'une seule authentification. Le jeton refusé
-     * reste en place pendant l'authentification et n'est oublié qu'en cas d'échec.
-     *
-     * Une seule tentative par jeton refusé : sans mot de passe en mémoire, le mot de passe vide
-     * est essayé une fois (compte sans mot de passe ; refusé : session expirée) ; identifiants refusés, l'authentification est déclarée perdue et les
-     * appels suivants échouent sans contacter le serveur. Une panne réseau pendant le
-     * renouvellement n'est pas un refus : la tentative pourra être refaite.
+     * Seulement si [refused] est encore le jeton courant : des refus parallèles ne déclenchent qu'une
+     * authentification. Une tentative par jeton ; identifiants refusés, l'authentification est perdue.
+     * Une panne réseau n'est pas un refus : la tentative pourra être refaite.
      */
     private suspend fun renewToken(refused: String?) = mutex.withLock {
         if (client.accessToken != refused) return@withLock
         ensureAuthUsable()
-        // Connexion par jeton enregistré : aucun mot de passe en mémoire. Le mot de passe vide
-        // est tenté (une seule fois pour ce jeton, comme dans authenticateLocked) : un compte
-        // sans mot de passe retrouve ainsi un jeton au lieu de rester bloqué sur l'ancien.
+        // Jeton enregistré sans mot de passe en mémoire : le mot de passe vide est tenté une fois, pour
+        // qu'un compte sans mot de passe ne reste pas bloqué sur l'ancien jeton.
         val guessed = renewalPassword == null
         try {
             authenticateWith(renewalPassword.orEmpty())
@@ -461,7 +428,6 @@ class MediaServerController(
             val ref = try {
                 session()
             } catch (e: HttpStatusException) {
-                // Sélection de session refusée : même règle que pour l'action.
                 if (e.code != 401) throw e
                 if (renewed) expired(e)
                 renewed = true
@@ -515,11 +481,8 @@ class MediaServerController(
     }
 
     /**
-     * Lecteur arrêté (fin d'épisode, Stop) mais file conservée : le client (Jellyfin Web…)
-     * n'a plus de lecteur actif et ignore `PlayPause`/`NextTrack`/`PreviousTrack`. La file est
-     * alors relancée (`PlayNow` + `startIndex`) sur l'élément courant, suivant ou précédent.
-     * S'appuie sur le dernier état connu de la session (rafraîchi par [playbackState]).
-     * `true` si la commande a été traitée ainsi.
+     * Lecteur arrêté mais file conservée : le client ignore alors `PlayPause`/`NextTrack`/`PreviousTrack`,
+     * la file est relancée (`PlayNow` + `startIndex`). `true` si la commande a été traitée ainsi.
      */
     private suspend fun resumeIdleQueue(key: RemoteKey): Boolean {
         val offset = when (key) {
@@ -582,13 +545,12 @@ class MediaServerController(
         }
     }
 
-    /** Fanart résolu pour l'élément en cours (identifiant → clé), interrogé une fois par élément. */
+    /** Identifiant → clé, interrogé une fois par élément. */
     private var backdropCache: Pair<String, String?>? = null
 
     /**
-     * Fanart de l'élément en cours. La session ne publie pas toujours les étiquettes de fanart
-     * (lecture lancée par un autre client, transfert…) : la fiche de l'élément, puis celle de la
-     * série, sont alors consultées, une seule fois par élément. `null` : aucun fanart connu.
+     * La session ne publie pas toujours les étiquettes de fanart (lecture lancée ailleurs, transfert) :
+     * fiche de l'élément puis de la série, une seule fois par élément.
      */
     private suspend fun resolveBackdrop(playing: NowPlayingDto): String? {
         val id = playing.id?.takeIf { it.isNotBlank() } ?: return playing.backdropKey
@@ -617,7 +579,6 @@ class MediaServerController(
         return withAuth { client.item(uid, series) }.backdropImageTags?.firstOrNull()?.let { "$series/Backdrop/$it" }
     }
 
-    /** Mémorise l'état de [session] s'il s'agit toujours de la session cible. */
     private fun remember(session: SessionDto) {
         val ref = sessionRef?.takeIf { it.id == session.id } ?: return
         lastSession = session
@@ -629,7 +590,7 @@ class MediaServerController(
         }
     }
 
-    /** Exécute [action] hors session, avec au plus une nouvelle authentification (401). */
+    /** Au plus une nouvelle authentification (401). */
     private suspend fun <T> withAuth(action: suspend () -> T): T {
         ensureAuthUsable()
         val token = client.accessToken
@@ -646,7 +607,7 @@ class MediaServerController(
         }
     }
 
-    /** Exécute [action] avec l'état frais de la session cible (une session disparue est resélectionnée). */
+    /** Une session disparue est resélectionnée. */
     private suspend fun <T> withCurrent(action: suspend (SessionDto) -> T): T = withSession { id ->
         val current = client.sessions(userId).firstOrNull { it.id == id }
             ?: throw HttpStatusException(404) // session disparue : withSession cherche la même machine
@@ -660,8 +621,6 @@ class MediaServerController(
     /** Ni jeton ni extras (qui portent jeton et mot de passe) : sans risque dans un journal. */
     override fun toString() = "MediaServerController(device=${device.id}, kind=${device.kind}, session=$sessionId)"
 
-    // --- Cibles (sessions) ---
-
     override val currentTargetId: String? get() = sessionId
 
     override suspend fun targets(): List<PlaybackTarget> {
@@ -673,10 +632,7 @@ class MediaServerController(
         }
     }
 
-    /**
-     * Impose la session [id] : elle remplace la sélection automatique et est enregistrée
-     * (extra [EXTRA_SESSION_ID] de [persistableExtras]).
-     */
+    /** Remplace la sélection automatique ; enregistrée via [EXTRA_SESSION_ID]. */
     override suspend fun selectTarget(id: String) {
         val target = withAuth { client.sessions(userId) }.firstOrNull { it.id == id && it.isControllable() }
             ?: throw RemoteException(RemoteError.NoControllableClient)
@@ -690,9 +646,7 @@ class MediaServerController(
 
     private fun SessionDto.isControllable() = supportsRemoteControl && (ownDeviceId == null || deviceId != ownDeviceId)
 
-    // --- Pistes ---
-
-    /** Pistes et chapitres de l'élément en cours ; repli sur l'API de bibliothèque s'ils manquent. */
+    /** Repli sur l'API de bibliothèque si la session ne les publie pas. */
     private suspend fun itemDetails(session: SessionDto): ItemDto? {
         val itemId = session.nowPlaying?.id ?: return null
         val uid = userId ?: return null
@@ -722,7 +676,7 @@ class MediaServerController(
     }
 
     private suspend fun details(session: SessionDto): MediaDetails {
-        val playing = session.nowPlaying ?: return MediaDetails(speed = 0)
+        if (session.nowPlaying == null) return MediaDetails(speed = 0)
         val state = session.playState
         val streams = streams(session)
         return MediaDetails(
@@ -761,14 +715,11 @@ class MediaServerController(
         setSubtitle(nextOf(d.subtitles, d.currentSubtitle, wrapToNull = true))
     }
 
-    /** Piste audio suivante, en boucle. */
     override suspend fun nextAudioTrack() {
         val d = mediaDetails()
         if (d.audioTracks.isEmpty()) throw UnsupportedActionException(UnsupportedAction.NoAudioTracks, device.kind)
         setAudioTrack(nextOf(d.audioTracks, d.currentAudio, wrapToNull = false)!!)
     }
-
-    // --- Déplacement, vitesse, modes ---
 
     override suspend fun seekBy(deltaMs: Long) {
         withCurrent { s ->
@@ -807,8 +758,6 @@ class MediaServerController(
         }
     }
 
-    // --- Chapitres ---
-
     override suspend fun nextChapter() = seekChapter(next = true)
 
     override suspend fun previousChapter() = seekChapter(next = false)
@@ -831,8 +780,6 @@ class MediaServerController(
         }
     }
 
-    // --- Interface, messages ---
-
     override suspend fun uiCommand(command: UiCommand) {
         if (command !in uiCommands) {
             throw UnsupportedActionException(UnsupportedAction.Command(command), device.kind)
@@ -844,8 +791,6 @@ class MediaServerController(
         requireCommand("DisplayMessage")
         withSession { client.sendMessage(it, title, text, MESSAGE_TIMEOUT_MS) }
     }
-
-    // --- Maintenance ---
 
     override suspend fun scanLibrary() {
         try {
@@ -860,8 +805,6 @@ class MediaServerController(
         // Jellyfin/Emby retirent les éléments disparus lors de l'analyse.
         throw UnsupportedActionException(UnsupportedAction.CleanLibrary, device.kind)
     }
-
-    // --- Bibliothèque ---
 
     override suspend fun sections(): List<MediaSection> {
         val uid = requireUserId()
@@ -900,7 +843,6 @@ class MediaServerController(
         return learn(withAuth { client.items(uid, query) }.items).map { it.toEntry() }
     }
 
-    /** Saison → série, pour lister les épisodes d'une saison via `/Shows/{seriesId}/Episodes`. */
     private val seasonSeries = ConcurrentHashMap<String, String>()
 
     /** Retient type de média (pour [play]) et rattachement des saisons ; ignore les éléments sans id. */
@@ -912,19 +854,13 @@ class MediaServerController(
             item.mediaType?.takeIf { it.isNotBlank() }?.let { knownMediaTypes[item.id] = it }
             val series = item.seriesId?.takeIf { it.isNotBlank() }
             if (series != null && item.type == "Season") seasonSeries[item.id] = series
-            // Un épisode fait connaître sa saison.
             val season = item.seasonId?.takeIf { it.isNotBlank() }
             if (series != null && season != null && item.type == "Episode") seasonSeries[season] = series
         }
         return valid
     }
 
-    // --- Série en cours ---
-
-    /**
-     * Série de l'épisode en cours : saisons via `GET /Shows/{seriesId}/Seasons`. Si la session
-     * ne publie pas `SeriesId` (anciens serveurs), il est lu sur la fiche de l'épisode.
-     */
+    /** Sans `SeriesId` dans la session (anciens serveurs), il est lu sur la fiche de l'épisode. */
     override suspend fun currentSeries(): SeriesContext? {
         val playing = withCurrent { it.nowPlaying }?.takeIf { it.isEpisode } ?: return null
         val uid = requireUserId()
@@ -955,8 +891,6 @@ class MediaServerController(
         )
     }
 
-    // --- Recherche ---
-
     override val searchKinds: Set<MediaKind> = SEARCH_TYPES.keys
 
     /**
@@ -983,12 +917,9 @@ class MediaServerController(
         return learn(artists + items).distinctBy { it.id }.take(max).map { it.toEntry() }
     }
 
-    // --- Images ---
-
     /**
-     * Image désignée par [imageKey] (`<itemId>/<type>[/<tag>]`, voir [imageKey]) : même client
-     * HTTP et même authentification (en-tête) que le reste de l'API, même hôte uniquement,
-     * au plus [MAX_IMAGE_BYTES] octets. Clé invalide ou image absente (404) : `null`.
+     * Clé `<itemId>/<type>[/<tag>]` ; même hôte et authentification que l'API, au plus [MAX_IMAGE_BYTES].
+     * Clé invalide ou 404 : `null`.
      */
     override suspend fun image(imageKey: String, maxWidth: Int): ByteArray? {
         val (itemId, type, tag) = parseImageKey(imageKey) ?: return null
@@ -1016,8 +947,6 @@ class MediaServerController(
         }
     }
 
-    // --- File d'attente ---
-
     override suspend fun queue(): List<MediaEntry> = withCurrent { s ->
         val queue = s.nowPlayingQueue.orEmpty().filter { it.id.isNotBlank() }
         if (queue.isEmpty()) return@withCurrent emptyList()
@@ -1044,7 +973,7 @@ class MediaServerController(
             ?: s.nowPlaying?.id?.let { id -> queue.indexOfFirst { it.id == id } }?.takeIf { it >= 0 }
     }
 
-    /** Relance toute la file à partir de [index] (`PlayNow` + `startIndex`), sans la modifier. */
+    /** `PlayNow` + `startIndex`, sans modifier la file. */
     override suspend fun playQueueItem(index: Int) {
         withCurrent { s ->
             val ids = s.nowPlayingQueue.orEmpty().map { it.id }.filter { it.isNotBlank() }
@@ -1072,10 +1001,9 @@ class MediaServerController(
         const val EXTRA_SESSION_DEVICE_ID = "sessionDeviceId"
         const val EXTRA_TOKEN = "token"
 
-        /** Chemin de base de l'API (« URL de base » du serveur), ex. `/jellyfin`. */
+        /** « URL de base » du serveur, ex. `/jellyfin`. */
         const val EXTRA_BASE_PATH = "base_path"
 
-        /** Durée d'affichage d'un message à l'écran. */
         const val MESSAGE_TIMEOUT_MS = 5_000L
 
         /** Dans un chapitre depuis moins longtemps, « chapitre précédent » remonte d'un cran. */
@@ -1155,10 +1083,7 @@ class MediaServerController(
             language = language?.takeIf { it.isNotBlank() },
         )
 
-        /**
-         * Entrée de bibliothèque enrichie (nature, année, saison/épisode, durée, vu, image). Sous-titre
-         * d'un épisode : la série ([withSeriesName]) ; code et durée sont formatés par l'interface.
-         */
+        /** Sous-titre d'un épisode : la série ([withSeriesName]) ; code et durée sont formatés par l'interface. */
         internal fun ItemDto.toEntry(withSeriesName: Boolean = true): MediaEntry {
             val isEpisode = type == "Episode"
             val subtitle = if (isEpisode) {
@@ -1182,7 +1107,6 @@ class MediaServerController(
             )
         }
 
-        /** Fiche détaillée d'un élément (`/Items/{id}` renvoie résumé, équipe et flux). */
         internal fun ItemDto.toInfo(): MediaItemInfo {
             val isEpisode = type == "Episode"
             fun people(vararg types: String) = people.orEmpty()
@@ -1213,7 +1137,7 @@ class MediaServerController(
             )
         }
 
-        /** Nature d'un élément selon son `Type` (`BaseItemKind`) ; `null` si le type est absent. */
+        /** Selon `Type` (`BaseItemKind`). */
         internal fun mediaKind(type: String?): MediaKind? = when (type) {
             null, "" -> null
             "Movie" -> MediaKind.MOVIE
@@ -1248,7 +1172,7 @@ class MediaServerController(
             return key(series, "Primary", seriesPrimaryImageTag)
         }
 
-        /** Décompose une clé d'image ; `null` si elle est mal formée ou désigne un type non autorisé. */
+        /** `null` si mal formée ou de type non autorisé. */
         internal fun parseImageKey(key: String): Triple<String, String, String?>? {
             val parts = key.split('/')
             if (parts.size !in 2..3) return null
@@ -1273,7 +1197,6 @@ class MediaServerController(
             MediaKind.CHANNEL to "TvChannel",
         )
 
-        /** Taille maximale d'une image reçue (4 Mio). */
         const val MAX_IMAGE_BYTES = 4L * 1024 * 1024
         private const val IMAGE_QUALITY = 85
         private const val MIN_IMAGE_WIDTH = 16
@@ -1284,7 +1207,7 @@ class MediaServerController(
         private val BASE_PATH_CANDIDATES = MediaServerClient.DEFAULT_BASE_PATHS
         private val BASE_PATH = Regex("^(/[A-Za-z0-9._~-]+)+$")
 
-        /** Chemin de base normalisé (`/a/b`), ou `null` s'il est vide ou invalide. */
+        /** `/a/b`, ou `null` si vide ou invalide. */
         fun normalizeBasePath(raw: String?): String? {
             val trimmed = raw?.trim()?.trim('/')?.takeIf { it.isNotEmpty() } ?: return null
             return "/$trimmed".takeIf(BASE_PATH::matches)
@@ -1303,7 +1226,6 @@ class MediaServerController(
             return root + normalizeBasePath(device.extras[EXTRA_BASE_PATH]).orEmpty()
         }
 
-        /** Description lisible des informations publiques du serveur (logique pure). */
         fun describe(kind: DeviceKind, info: PublicInfoDto): String {
             val product = info.productName?.takeIf { it.isNotBlank() } ?: kind.label
             val head = listOfNotNull(product, info.version?.takeIf { it.isNotBlank() }).joinToString(" ")

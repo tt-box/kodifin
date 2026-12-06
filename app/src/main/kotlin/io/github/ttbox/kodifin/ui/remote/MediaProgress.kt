@@ -85,11 +85,7 @@ internal fun chapterLabel(chapters: List<Chapter>, index: Int): UiText {
     }
 }
 
-/**
- * Barre d'avancement pleine largeur : curseur précis (le temps visé s'affiche pendant le
- * glissement), repères de chapitres sur la piste et bande de chapitres cliquables en dessous
- * (un appui place la lecture au début du chapitre).
- */
+/** Un appui sur la bande de chapitres place la lecture au début du chapitre. */
 @Composable
 fun MediaProgress(
     positionMs: Long,
@@ -128,7 +124,6 @@ fun MediaProgress(
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = positionLabel },
             )
             if (marks.isNotEmpty()) {
-                // Repères de début de chapitre, dessinés sur la piste du curseur.
                 val color = MaterialTheme.colorScheme.onSurface
                 Canvas(Modifier.matchParentSize()) {
                     val y = size.height / 2
@@ -162,7 +157,6 @@ fun MediaProgress(
             )
         }
         if (chapters.size > 1) {
-            // Bande de chapitres : largeur proportionnelle à la durée, chapitre courant en évidence.
             // Chaque chapitre garde une cible tactile minimale : au-delà, la bande défile.
             BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                 val count = chapters.size
@@ -249,10 +243,6 @@ internal fun chapterScrollOffset(weights: List<Float>, index: Int, usable: Float
     return (start + width / 2 - viewport / 2).coerceIn(0f, (band - viewport).coerceAtLeast(0f))
 }
 
-/**
- * Carte « avancement » pleine largeur (tablettes et téléphone couché) : titre compact sur une
- * ligne puis [MediaProgress].
- */
 @Composable
 fun ProgressCard(
     title: String?,

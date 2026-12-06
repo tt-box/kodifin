@@ -35,7 +35,7 @@ class ControllerPoolTest {
     private class Ctrl(override val device: Device) : RemoteController {
         var connects = 0
         var disconnects = 0
-        /** Panne simulée de la connexion gardée (appareil en veille…), levée à l'envoi. */
+        /** Levée à l'envoi. */
         var broken: Exception? = null
         override val supportedKeys: Set<RemoteKey> = setOf(RemoteKey.UP)
         override val capabilities: Set<Capability> = emptySet()
@@ -74,7 +74,6 @@ class ControllerPoolTest {
         advanceTimeBy(1_500)
         runCurrent()
         assertEquals(1, c.disconnects)
-        // Nouvel appui : nouvelle connexion.
         remote.use(kodi) { _, _ -> }
         assertEquals(2, deps.created.size)
         remote.close()

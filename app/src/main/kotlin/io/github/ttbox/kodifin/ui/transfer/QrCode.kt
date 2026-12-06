@@ -36,7 +36,6 @@ fun qrMatrix(payload: String): BitMatrix = QRCodeWriter().encode(
     ),
 )
 
-/** Pixels ARGB (un pixel par module) de la matrice : noir sur blanc. */
 fun BitMatrix.toArgb(): IntArray = IntArray(width * height) { i ->
     if (get(i % width, i / width)) BLACK else WHITE
 }

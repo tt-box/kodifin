@@ -87,7 +87,6 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
     )
 }
 
-/** Rappels de l'écran (regroupés pour garder une signature lisible). */
 class SettingsActions(
     val keepScreenOn: (Boolean) -> Unit,
     val theme: (ThemeMode) -> Unit,
@@ -225,7 +224,6 @@ private fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
 }
 
-/** Choix d'apparence : trois états explicites, « Système » restant le comportement par défaut. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ThemeChoice(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {

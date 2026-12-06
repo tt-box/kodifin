@@ -36,10 +36,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 /**
- * Liste des utilisateurs publics d'un serveur Jellyfin/Emby (`GET /Users/Public`), à la demande :
- * aucun appel réseau tant que l'utilisateur n'a pas appuyé sur le bouton (pas de requête à chaque
- * caractère saisi dans l'adresse). Un choix appelle [onUserSelected] avec le nom et l'indication
- * « mot de passe requis », pour remplir le champ Utilisateur du formulaire.
+ * À la demande (`GET /Users/Public`) : aucun appel réseau tant que l'utilisateur n'a pas
+ * appuyé sur le bouton (pas de requête à chaque caractère saisi dans l'adresse).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

@@ -5,7 +5,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Libellés du média en cours : sous-titre musique / application. */
 class NowPlayingTextTest {
     @Test
     fun `music subtitle is artist then album, else the sender app`() {

@@ -17,11 +17,10 @@ import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** Pochettes Cast : le Chromecast et le LAN seulement, jamais le CDN d'une application. */
 class CastImagePolicyTest {
     private val requested = CopyOnWriteArrayList<String>()
 
-    /** Intercepteur d'application : voit toute requête avant le réseau et répond lui-même. */
+    /** Voit toute requête avant le réseau et répond lui-même. */
     private val http = OkHttpClient.Builder().addInterceptor { chain ->
         requested += chain.request().url.host
         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")

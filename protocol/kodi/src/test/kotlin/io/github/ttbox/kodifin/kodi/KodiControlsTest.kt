@@ -33,10 +33,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/**
- * Serveur JSON-RPC factice : répond par méthode ([results] : JSON de `result`, [errors] : code
- * d'erreur) et enregistre chaque requête reçue (méthode, paramètres).
- */
+/** Répond par méthode ([results] : JSON de `result`, [errors] : code d'erreur) et enregistre chaque requête. */
 internal class KodiStub : Dispatcher() {
     val results = ConcurrentHashMap<String, String>()
     val errors = ConcurrentHashMap<String, Int>()
@@ -56,7 +53,7 @@ internal class KodiStub : Dispatcher() {
         return MockResponse.Builder().body(payload).build()
     }
 
-    /** Appels hors recherche du lecteur actif, pour comparer les commandes émises. */
+    /** Hors `Player.GetActivePlayers`. */
     fun commands() = synchronized(calls) { calls.filter { it.first != KodiMethod.PLAYER_GET_ACTIVE } }
 }
 
@@ -86,7 +83,7 @@ class KodiControlsTest {
         http.release()
     }
 
-    /** Exécute [action] et renvoie les appels émis (hors `Player.GetActivePlayers`). */
+    /** Hors `Player.GetActivePlayers`. */
     private suspend fun commandsOf(action: suspend () -> Unit): List<Pair<String, JsonObject?>> {
         stub.calls.clear()
         action()
@@ -341,8 +338,6 @@ class KodiControlsTest {
         )
     }
 
-    // --- File d'attente -------------------------------------------------------
-
     @Test
     fun `queue is read from the active player's playlist`() = runTest {
         stub.results[KodiMethod.PLAYER_GET_ACTIVE] = """[{"playerid":0,"type":"audio"}]"""
@@ -422,8 +417,6 @@ class KodiControlsTest {
         )
         assertUnsupported(UnsupportedAction.Enqueue) { controller.enqueue("channelid:3") }
     }
-
-    // --- Bibliothèque ---------------------------------------------------------
 
     @Test
     fun `sections include TV channels only when PVR answers`() = runTest {

@@ -31,10 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import okhttp3.OkHttpClient
 
 /**
- * Connexion Jellyfin sans mot de passe (Quick Connect) : affiche un code à saisir dans
- * l'interface Jellyfin d'un appareil déjà connecté (Paramètres › Quick Connect), puis
- * appelle [onAuthenticated] avec le jeton, l'identifiant et le nom de l'utilisateur.
- *
+ * Code à saisir dans Jellyfin sur un appareil déjà connecté (Paramètres › Quick Connect).
  * Le sondage s'arrête si le panneau quitte l'écran ; le jeton n'est jamais affiché.
  */
 @Composable

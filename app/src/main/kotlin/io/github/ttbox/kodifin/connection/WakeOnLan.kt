@@ -6,10 +6,7 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 
-/**
- * Wake-on-LAN : « paquet magique » UDP (6 octets 0xFF suivis de 16 fois l'adresse MAC),
- * envoyé en diffusion sur le réseau local. Format public (AMD Magic Packet).
- */
+/** 6 octets 0xFF puis 16 fois l'adresse MAC, en diffusion locale (format public AMD Magic Packet). */
 object WakeOnLan {
     private val HEX12 = Regex("^[0-9A-Fa-f]{12}$")
 
@@ -30,7 +27,7 @@ object WakeOnLan {
         return ByteArray(6) { 0xFF.toByte() } + ByteArray(16 * 6) { mac[it % 6] }
     }
 
-    /** Envoi réel ; [repeat] envois car l'UDP en diffusion peut se perdre. */
+    /** [repeat] envois car l'UDP en diffusion peut se perdre. */
     suspend fun send(
         target: WakeTarget,
         repeat: Int = 3,

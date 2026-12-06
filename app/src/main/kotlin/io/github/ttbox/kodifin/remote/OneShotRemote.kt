@@ -22,42 +22,31 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Connexion refusée par la restriction réseau de [device] (Wi-Fi seul, réseaux autorisés) : rien n'a été envoyé. */
+/** Rien n'a été envoyé. */
 class NetworkBlockedException(val device: Device, val check: NetworkCheck.Blocked) : Exception("réseau non autorisé pour ${device.name}")
 
-/** Échec de la connexion à [device] (avant toute commande). */
 class ConnectionFailedException(val device: Device, cause: Exception) : Exception(cause.message, cause)
 
 /**
- * Connexion ponctuelle à un appareil enregistré, sans interface : ouverte le temps d'une commande
- * puis refermée (ou gardée quelques secondes pour les widgets, voir [ControllerPool]). Partagée
- * par l'assistant (AppFunctions) et les widgets.
- *
- * Applique les mêmes règles que la télécommande : restriction réseau de l'appareil vérifiée avant
- * tout envoi, jeton obtenu à la connexion enregistré, session Chromecast laissée ouverte.
+ * Connexion ponctuelle sans interface (assistant, widgets), avec les règles de la télécommande :
+ * restriction réseau vérifiée avant tout envoi, jeton obtenu enregistré, session Chromecast laissée ouverte.
  */
 class OneShotRemote(
     private val deps: RemoteDependencies,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val stateTimeoutMs: Long = STATE_TIMEOUT_MS,
-    /**
-     * Portée et durée de maintien des connexions entre deux commandes (widgets) ; sans portée,
-     * chaque connexion est refermée aussitôt (assistant).
-     */
+    /** Maintien des connexions entre deux commandes (widgets) ; sans portée, fermeture immédiate (assistant). */
     keepAliveScope: CoroutineScope? = null,
     keepAliveMs: Long = KEEP_ALIVE_MS,
-    /** Horloge de l'échéance des connexions maintenues (voir [ControllerPool]). */
     keepAliveClock: () -> Long = SystemClock::elapsedRealtime,
 ) {
     private val pool = keepAliveScope?.let { ControllerPool(it, keepAliveMs, keepAliveClock, ::release) }
 
-    /** Version enregistrée de [device] (secrets et jetons compris), sinon [device] tel quel. */
     suspend fun stored(device: Device): Device = deps.loadDevice(device.id) ?: device
 
     /**
-     * Lève [NetworkBlockedException] si le réseau courant n'est pas autorisé pour [device].
-     * Mode strict : sans interface (assistant, widgets), personne ne verrait un avertissement, donc
-     * une restriction impossible à vérifier (SSID illisible, état réseau inconnu) bloque.
+     * Mode strict : sans interface, personne ne verrait un avertissement, donc une restriction impossible
+     * à vérifier (SSID illisible, état réseau inconnu) bloque.
      */
     fun ensureNetworkAllowed(device: Device) {
         val check = NetworkGuard.check(DeviceOptions.networkPolicy(device), deps.network, strict = true)
@@ -65,18 +54,10 @@ class OneShotRemote(
     }
 
     /**
-     * Connecte [device], exécute [block] puis libère la connexion. Les exceptions de [block] sont
-     * propagées telles quelles ; la connexion échoue par [NetworkBlockedException] ou
-     * [ConnectionFailedException].
-     *
-     * Connexion reprise du pool (widgets) : rien ne garantit qu'elle soit encore valide (appareil
-     * mis en veille ou redémarré entre deux appuis). Règle de rejeu : si [block] échoue sur une
-     * connexion REPRISE, cette connexion est refermée et [block] n'est rejoué (UNE fois, sur une
-     * connexion neuve) que si ce rejeu est sans risque : [idempotent] (simple lecture de l'état),
-     * ou échec dont on sait qu'il précède tout envoi ([sentNothing] : appareil injoignable). Un
-     * délai dépassé ou une réponse reçue ne prouvent pas que la commande n'a pas été appliquée
-     * (lecture/pause rejouée annulerait la bascule, volume rejoué doublerait le pas) : l'erreur est
-     * alors propagée. Une connexion neuve qui échoue n'est jamais rejouée.
+     * Une connexion REPRISE du pool peut être morte (veille, redémarrage). Si [block] y échoue, elle est
+     * refermée et [block] n'est rejoué qu'UNE fois, sur une connexion neuve, si c'est sans risque :
+     * [idempotent] ou [sentNothing]. Un délai dépassé ne prouve pas que la commande n'a pas été appliquée
+     * (lecture/pause rejouée annulerait la bascule, volume rejoué doublerait le pas).
      */
     suspend fun <T> use(
         device: Device,
@@ -113,9 +94,7 @@ class OneShotRemote(
     }
 
     /**
-     * Crée et connecte un contrôleur pour [stored], jeton obtenu enregistré. Rend le contrôleur et
-     * l'appareil tel qu'enregistré après la connexion (extras obtenus fusionnés). En
-     * cas d'échec ou d'annulation après la création, le contrôleur est libéré avant de relancer
+     * En cas d'échec ou d'annulation après la création, le contrôleur est libéré avant de relancer
      * (sinon : WebSocket Kodi qui se reconnecte indéfiniment, session ADB laissée ouverte).
      */
     private suspend fun connectNew(stored: Device): Pair<RemoteController, Device> {
@@ -137,10 +116,8 @@ class OneShotRemote(
     }
 
     /**
-     * Exécute [block] sur [c] (avec [device], l'appareil enregistré) puis rend la connexion au pool,
-     * sous [pooled] (appareil après fusion des extras obtenus à la connexion), après un succès ou un
-     * simple refus de commande ; la referme après toute autre erreur (elle peut être rompue) ou une annulation. La
-     * libération a lieu hors annulation : une coroutine annulée referme quand même sa connexion.
+     * Rend la connexion au pool (sous [pooled]) après un succès ou un simple refus de commande ; la referme
+     * après toute autre erreur ou annulation. Libération hors annulation : une coroutine annulée referme quand même.
      */
     private suspend fun <T> runOn(
         device: Device,
@@ -161,10 +138,7 @@ class OneShotRemote(
         }
     }
 
-    /**
-     * Contrôleur de [device] créé sans connexion (le destinataire d'un transfert se connecte
-     * lui-même), libéré après [block]. Restriction réseau vérifiée.
-     */
+    /** Sans connexion : le destinataire d'un transfert se connecte lui-même. Restriction réseau vérifiée. */
     suspend fun <T> useUnconnected(device: Device, block: suspend (Device, RemoteController) -> T): T {
         val stored = stored(device)
         ensureNetworkAllowed(stored)
@@ -176,7 +150,7 @@ class OneShotRemote(
         }
     }
 
-    /** Premier état de lecture publié, ou `null` passé le délai ou en cas d'erreur. */
+    /** `null` passé le délai ou en cas d'erreur. */
     suspend fun playbackState(c: RemoteController): PlaybackState? =
         try {
             withTimeoutOrNull(stateTimeoutMs) { c.playbackState().first() }
@@ -186,15 +160,13 @@ class OneShotRemote(
             null
         }
 
-    /** Referme les connexions maintenues (aucune sans portée de maintien). */
     suspend fun close() {
         pool?.clear()
     }
 
     /**
-     * Referme [c], même depuis une coroutine annulée (sinon rien ne serait fermé), en
-     * [DISCONNECT_TIMEOUT_MS] au plus. Fermer une session Chromecast pourrait interrompre la
-     * lecture : elle reste ouverte.
+     * Même depuis une coroutine annulée, en [DISCONNECT_TIMEOUT_MS] au plus. Une session Chromecast reste
+     * ouverte : la fermer pourrait interrompre la lecture.
      */
     private suspend fun release(device: Device, c: RemoteController) {
         if (device.kind == DeviceKind.CHROMECAST) return
@@ -212,9 +184,8 @@ class OneShotRemote(
     }
 
     /**
-     * Jeton obtenu à la connexion (Jellyfin/Emby) : enregistré comme le fait la télécommande. Rend
-     * [device] tel qu'enregistré (extras fusionnés), pour que le pool reconnaisse
-     * l'appareil relu au prochain appui ; [device] inchangé si l'enregistrement a échoué.
+     * Rend [device] tel qu'enregistré, pour que le pool reconnaisse l'appareil relu au prochain appui ;
+     * inchangé si l'enregistrement a échoué.
      */
     private suspend fun persistCredentials(device: Device, c: RemoteController): Device {
         if (c !is PersistsCredentials) return device
@@ -234,9 +205,8 @@ class OneShotRemote(
 
     companion object {
         /**
-         * Vrai si [e] signale à coup sûr que rien n'a atteint l'appareil (hôte injoignable : aucune
-         * connexion établie). Un délai dépassé ou une coupure ([RemoteError.Interrupted]) peuvent
-         * survenir après l'envoi : ils ne sont pas retenus.
+         * Seul l'hôte injoignable prouve que rien n'a atteint l'appareil ; un délai dépassé ou une coupure
+         * ([RemoteError.Interrupted]) peuvent survenir après l'envoi.
          */
         internal fun sentNothing(e: Throwable): Boolean =
             e is RemoteException && e.reason is RemoteError.Unreachable

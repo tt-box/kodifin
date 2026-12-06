@@ -27,7 +27,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.security.GeneralSecurityException
 
-/** DataStore réel sur un dossier temporaire, sans Robolectric. */
+/** Sans Robolectric. */
 class DeviceRepositoryTest {
     @get:Rule
     val tmp = TemporaryFolder()

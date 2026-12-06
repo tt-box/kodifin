@@ -9,9 +9,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 
-/** Câblage NsdManager → [NsdBackend] : traduction des rappels, sans logique propre. */
 internal class AndroidNsdBackend(private val nsd: NsdManager) : NsdBackend {
-
     override fun startDiscovery(serviceType: String, events: NsdBackend.Events): AutoCloseable {
         val listener = object : NsdManager.DiscoveryListener {
             override fun onServiceFound(info: NsdServiceInfo) {
@@ -64,7 +62,7 @@ internal class AndroidNsdBackend(private val nsd: NsdManager) : NsdBackend {
         }
     }
 
-    /** API Android 14+ isolée pour ne pas charger ces classes sur les versions antérieures. */
+    /** Isolée pour ne pas charger ces classes sur les versions antérieures. */
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private object Api34 {
         private val direct = Executor { it.run() }
@@ -107,7 +105,7 @@ internal class AndroidNsdBackend(private val nsd: NsdManager) : NsdBackend {
     }
 }
 
-/** Résolution NSD → [NsdResolution] : toutes les adresses sur Android 14+, une seule avant. */
+/** Toutes les adresses sur Android 14+, une seule avant. */
 @Suppress("DEPRECATION")
 private fun NsdServiceInfo.toResolution(): NsdResolution =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -116,7 +114,6 @@ private fun NsdServiceInfo.toResolution(): NsdResolution =
         NsdResolution(serviceName, listOfNotNull(host), port)
     }
 
-/** Verrou multicast Wi-Fi réel. */
 internal class AndroidMulticastLock(private val lock: WifiManager.MulticastLock) : MulticastLockPort {
     override val isHeld: Boolean get() = lock.isHeld
     override fun acquire() = lock.acquire()

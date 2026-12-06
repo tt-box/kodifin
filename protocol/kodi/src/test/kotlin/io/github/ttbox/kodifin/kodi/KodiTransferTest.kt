@@ -12,7 +12,6 @@ import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/** Média en cours servi par le serveur web de Kodi pour un autre lecteur (Files.PrepareDownload). */
 class KodiTransferTest {
     private lateinit var server: MockWebServer
     private val http = OkHttpClient()

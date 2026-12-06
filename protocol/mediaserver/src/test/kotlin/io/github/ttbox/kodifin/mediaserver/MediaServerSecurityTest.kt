@@ -27,7 +27,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.TestTimeSource
 
-/** Concurrence des renouvellements de jeton et confiance accordée aux réponses de découverte. */
 class MediaServerSecurityTest {
     private lateinit var server: MockWebServer
     private val authCount = AtomicInteger()

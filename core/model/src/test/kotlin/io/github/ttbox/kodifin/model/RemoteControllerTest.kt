@@ -7,7 +7,7 @@ import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Contrôleur minimal : n'implémente que les membres abstraits pour exercer les défauts. */
+/** N'implémente que les membres abstraits pour exercer les défauts. */
 private class MinimalController : RemoteController {
     override val device = Device("r", "Salon", DeviceKind.ROKU, "10.0.0.5")
     override val capabilities = setOf(Capability.NAVIGATION)

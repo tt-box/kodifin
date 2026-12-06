@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 
-/** Faux socket UDP rejouant des datagrammes ; chaque réception fait avancer [time]. */
+/** Rejoue des datagrammes ; chaque réception fait avancer [time]. */
 internal class FakeUdpSocket(
     private val time: TestTimeSource,
     script: List<UdpDatagram?> = emptyList(),
@@ -58,11 +58,10 @@ internal class FakeUdpSocket(
 
 internal fun datagram(text: String, source: String?) = UdpDatagram(text.toByteArray(Charsets.UTF_8), source)
 
-/** Requête suivante, attendue au plus une seconde. */
+/** Au plus une seconde. */
 internal fun MockWebServer.next(): RecordedRequest =
     takeRequest(1, TimeUnit.SECONDS) ?: throw AssertionError("requête attendue sous une seconde")
 
-/** Vérifie que [block] échoue avec une exception de type [T] et la renvoie. */
 internal suspend inline fun <reified T : Throwable> expectFailure(block: suspend () -> Unit): T {
     val error = try {
         block()

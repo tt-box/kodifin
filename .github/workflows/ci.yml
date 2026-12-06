@@ -100,6 +100,9 @@ jobs:
       - name: Aucune dépendance de pistage
         run: bash scripts/check-no-trackers.sh
 
+      - name: Aucun code mort
+        run: bash scripts/check-dead-code.sh
+
       - name: Badge de couverture
         run: bash scripts/coverage-badge.sh build/reports/kover/report.xml coverage.svg
 

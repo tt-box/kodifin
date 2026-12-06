@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.voice.VoiceEngine
 
-/** Bandeau d'écoute : transcription partielle, moteur utilisé (local / en ligne) et arrêt. */
 @Composable
 fun VoiceListeningBar(voice: VoiceState, onStop: () -> Unit, modifier: Modifier = Modifier) {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = modifier.fillMaxWidth()) {

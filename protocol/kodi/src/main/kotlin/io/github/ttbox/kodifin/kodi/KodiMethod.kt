@@ -1,9 +1,6 @@
 package io.github.ttbox.kodifin.kodi
 
-/**
- * Méthodes JSON-RPC Kodi utilisées par Kodifin (API v12+, voir
- * https://kodi.wiki/view/JSON-RPC_API). Regroupées par espace de noms.
- */
+/** API v12+ : https://kodi.wiki/view/JSON-RPC_API */
 object KodiMethod {
     const val PING = "JSONRPC.Ping"
     const val VERSION = "JSONRPC.Version"

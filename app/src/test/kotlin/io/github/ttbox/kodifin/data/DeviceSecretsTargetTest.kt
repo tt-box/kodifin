@@ -6,7 +6,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** La cible à laquelle un secret est rattaché inclut le mode TLS (non vérifié, empreinte). */
 class DeviceSecretsTargetTest {
     private val pin = List(32) { "AB" }.joinToString(":")
     private val other = List(32) { "EE" }.joinToString(":")

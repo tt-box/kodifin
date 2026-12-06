@@ -4,7 +4,6 @@ import androidx.annotation.StringRes
 import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.model.Capability
 
-/** Disposition de la télécommande selon la place disponible (logique pure, testée sur JVM). */
 enum class RemoteLayout {
     /** Téléphone : une page par onglet, balayage horizontal. */
     PHONE,
@@ -25,7 +24,6 @@ enum class RemoteTab(@param:StringRes val shortRes: Int, @param:StringRes val la
     LIBRARY(R.string.remote_tab_library_short, R.string.remote_tab_library),
     ;
 
-    /** Volet de contenu à charger quand la page est affichée. */
     val panel: RemotePanel?
         get() = when (this) {
             REMOTE -> null

@@ -9,7 +9,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Formulaire : cible changée (schéma compris) et indice « à ressaisir » des secrets supprimés. */
 class RetypeHintTest {
     private val jelly = Device(
         "j", "Serveur", DeviceKind.JELLYFIN, "10.0.0.5", 8096,

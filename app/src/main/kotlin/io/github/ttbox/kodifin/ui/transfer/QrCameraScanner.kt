@@ -78,7 +78,6 @@ fun QrCameraScanner(onResult: (String) -> Unit, onError: () -> Unit, modifier: M
     )
 }
 
-/** Passe le plan de luminance (Y) de chaque image YUV_420_888 au décodeur. */
 private class QrCameraAnalyzer(
     private val decoder: QrFrameDecoder,
     private val onDecoded: (String) -> Unit,

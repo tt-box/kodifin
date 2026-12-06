@@ -3,10 +3,9 @@ package io.github.ttbox.kodifin.mediaserver
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/*
- * Objets échangés avec l'API de sessions et de bibliothèque, communs à Jellyfin et Emby
- * (schémas publics `SessionInfoDto`, `PlayerStateInfo`, `BaseItemDto`… de l'OpenAPI Jellyfin).
- * Seuls les champs utiles sont décrits ; les autres sont ignorés.
+/**
+ * Schémas publics de l'OpenAPI Jellyfin (`SessionInfoDto`, `PlayerStateInfo`, `BaseItemDto`…), communs à Emby ;
+ * seuls les champs utiles sont décrits.
  */
 
 @Serializable
@@ -19,21 +18,20 @@ data class SessionDto(
     @SerialName("SupportsRemoteControl") val supportsRemoteControl: Boolean = false,
     @SerialName("NowPlayingItem") val nowPlaying: NowPlayingDto? = null,
     @SerialName("PlayState") val playState: PlayStateDto? = null,
-    /** Commandes générales acceptées (Emby et anciens Jellyfin la publient ici). */
+    /** Emby et anciens Jellyfin la publient ici. */
     @SerialName("SupportedCommands") val supportedCommands: List<String>? = null,
     @SerialName("PlayableMediaTypes") val playableMediaTypes: List<String>? = null,
-    /** Jellyfin : capacités déclarées par le client. */
     @SerialName("Capabilities") val capabilities: ClientCapabilitiesDto? = null,
-    /** File de lecture (Jellyfin). */
+    /** Jellyfin. */
     @SerialName("NowPlayingQueue") val nowPlayingQueue: List<QueueItemDto>? = null,
-    /** Élément de la file en cours de lecture (Jellyfin). */
+    /** Jellyfin. */
     @SerialName("PlaylistItemId") val playlistItemId: String? = null,
 ) {
-    /** Commandes générales acceptées ; liste vide : inconnue (tout est permis). */
+    /** Liste vide : inconnue (tout est permis). */
     val commands: List<String>
         get() = capabilities?.supportedCommands?.takeIf { it.isNotEmpty() } ?: supportedCommands.orEmpty()
 
-    /** Types de médias lisibles ; liste vide : inconnue. */
+    /** Liste vide : inconnue. */
     val mediaTypes: List<String>
         get() = capabilities?.playableMediaTypes?.takeIf { it.isNotEmpty() } ?: playableMediaTypes.orEmpty()
 }
@@ -62,7 +60,7 @@ data class NowPlayingDto(
     @SerialName("SeriesName") val seriesName: String? = null,
     @SerialName("SeriesId") val seriesId: String? = null,
     @SerialName("SeasonId") val seasonId: String? = null,
-    /** Épisode : numéro de saison. */
+    /** Épisode : saison. */
     @SerialName("ParentIndexNumber") val parentIndexNumber: Int? = null,
     /** Épisode : numéro dans la saison. */
     @SerialName("IndexNumber") val indexNumber: Int? = null,
@@ -73,13 +71,13 @@ data class NowPlayingDto(
     @SerialName("ImageTags") val imageTags: Map<String, String>? = null,
     @SerialName("BackdropImageTags") val backdropImageTags: List<String>? = null,
     @SerialName("ParentBackdropItemId") val parentBackdropItemId: String? = null,
-    /** Conteneur du fichier (`mkv`, `mov,mp4,m4a`…). */
+    /** `mkv`, `mov,mp4,m4a`… */
     @SerialName("Container") val container: String? = null,
 ) {
     val isEpisode: Boolean get() = type.equals("Episode", ignoreCase = true)
     val isAudio: Boolean get() = type.equals("Audio", ignoreCase = true)
 
-    /** Affiche : celle de la série pour un épisode, la pochette d'album pour un titre, sinon la sienne. */
+    /** Celle de la série pour un épisode, la pochette d'album pour un titre, sinon la sienne. */
     val artworkKey: String?
         get() = when {
             isEpisode && !seriesId.isNullOrBlank() -> "$seriesId/Primary"
@@ -88,7 +86,7 @@ data class NowPlayingDto(
             else -> null
         }
 
-    /** Fond : fanart de l'élément, sinon de son parent (série, album), sinon de la série. */
+    /** De l'élément, sinon du parent (série, album), sinon de la série. */
     val backdropKey: String?
         get() = when {
             !backdropImageTags.isNullOrEmpty() && !id.isNullOrBlank() -> "$id/Backdrop/${backdropImageTags.first()}"
@@ -155,19 +153,19 @@ data class ItemDto(
     @SerialName("SeriesId") val seriesId: String? = null,
     @SerialName("SeasonId") val seasonId: String? = null,
     @SerialName("RunTimeTicks") val runTimeTicks: Long? = null,
-    /** Étiquettes d'image par type (`Primary`, `Thumb`, `Logo`…) : la présence vaut disponibilité. */
+    /** Par type (`Primary`, `Thumb`, `Logo`…) : la présence vaut disponibilité. */
     @SerialName("ImageTags") val imageTags: Map<String, String>? = null,
     @SerialName("BackdropImageTags") val backdropImageTags: List<String>? = null,
-    /** Élément (série, album) dont le fanart s'applique, à défaut de fanart propre. */
+    /** Dont le fanart s'applique, à défaut de fanart propre. */
     @SerialName("ParentBackdropItemId") val parentBackdropItemId: String? = null,
     @SerialName("ParentBackdropImageTags") val parentBackdropImageTags: List<String>? = null,
-    /** Épisode ou saison : affiche de la série, à défaut d'image propre. */
+    /** Épisode ou saison, à défaut d'image propre. */
     @SerialName("SeriesPrimaryImageTag") val seriesPrimaryImageTag: String? = null,
     @SerialName("UserData") val userData: UserDataDto? = null,
     @SerialName("Overview") val overview: String? = null,
     @SerialName("CommunityRating") val communityRating: Double? = null,
     @SerialName("OfficialRating") val officialRating: String? = null,
-    /** Date ISO 8601 (`2017-04-08T00:00:00.0000000Z`). */
+    /** ISO 8601 (`2017-04-08T00:00:00.0000000Z`). */
     @SerialName("PremiereDate") val premiereDate: String? = null,
     @SerialName("Genres") val genres: List<String>? = null,
     @SerialName("Studios") val studios: List<NameDto>? = null,
@@ -177,7 +175,7 @@ data class ItemDto(
 @Serializable
 data class NameDto(@SerialName("Name") val name: String = "")
 
-/** Membre de l'équipe : `Type` vaut `Actor`, `Director`, `Writer`, `GuestStar`… */
+/** `Type` : `Actor`, `Director`, `Writer`, `GuestStar`… */
 @Serializable
 data class PersonDto(
     @SerialName("Name") val name: String = "",
@@ -185,7 +183,7 @@ data class PersonDto(
     @SerialName("Type") val type: String? = null,
 )
 
-/** Données propres à l'utilisateur (`UserItemDataDto`) : seul l'état « vu » est utilisé. */
+/** `UserItemDataDto` : seul l'état « vu » est utilisé. */
 @Serializable
 data class UserDataDto(@SerialName("Played") val played: Boolean? = null)
 

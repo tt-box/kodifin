@@ -28,7 +28,7 @@ import kotlin.test.assertTrue
 
 private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
 
-/** En-tête attendu, construit champ par champ d'après la spécification publique. */
+/** Construit champ par champ d'après la spécification publique. */
 private fun header(type: Int, seq: Int, max: Int, payloadSize: Int, uid: Int): ByteArray =
     bytes('X'.code, 'B'.code, 'M'.code, 'C'.code, 2, 0) +
         bytes(type ushr 8, type and 0xFF) +
@@ -87,7 +87,7 @@ class KodiEventPacketTest {
     }
 }
 
-/** Faux socket UDP : enregistre les datagrammes, peut échouer à la demande. */
+/** Enregistre les datagrammes, peut échouer à la demande. */
 private class FakeUdp : UdpSocketFactory, UdpSocket {
     val sent = mutableListOf<Pair<UdpDestination, ByteArray>>()
     var opened = 0
@@ -170,7 +170,6 @@ class KodiEventServerTest {
     }
 }
 
-/** Transport JSON-RPC factice minimal. */
 private class RecordingTransport : KodiTransport {
     val calls = mutableListOf<String>()
     override suspend fun call(method: String, params: JsonObject?): JsonElement {

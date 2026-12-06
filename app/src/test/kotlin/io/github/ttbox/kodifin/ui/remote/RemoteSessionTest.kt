@@ -21,7 +21,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Exécution des commandes : erreurs remontées, sauf celles d'une connexion déjà remplacée. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RemoteSessionTest {
     private class Ctrl(name: String) : RemoteController {

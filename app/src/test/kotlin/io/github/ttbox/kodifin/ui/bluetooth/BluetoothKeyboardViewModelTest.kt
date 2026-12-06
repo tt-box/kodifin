@@ -26,7 +26,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** Écran d'essai du clavier Bluetooth, avec une fausse pile HID. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class BluetoothKeyboardViewModelTest {
     private class FakePort : HidKeyboardPort {

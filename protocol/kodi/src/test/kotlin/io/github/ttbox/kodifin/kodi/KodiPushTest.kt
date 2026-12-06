@@ -28,7 +28,6 @@ import java.util.concurrent.TimeUnit
 import org.junit.Test
 import kotlin.test.assertEquals
 
-/** Transport factice qui pousse des notifications (comme le WebSocket). */
 private class PushTransport : KodiTransport {
     val events = MutableSharedFlow<KodiNotification>(extraBufferCapacity = 16)
     override val notifications = events
@@ -140,7 +139,6 @@ class KodiPushTest {
                 },
             ).build(),
         )
-        // Seconde connexion : répond normalement.
         server.enqueue(
             MockResponse.Builder().webSocketUpgrade(
                 object : WebSocketListener() {

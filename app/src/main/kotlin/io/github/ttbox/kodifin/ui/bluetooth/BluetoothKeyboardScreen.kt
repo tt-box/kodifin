@@ -73,7 +73,6 @@ import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.text.UiText
 import io.github.ttbox.kodifin.ui.text.asString
 
-/** Touches proposées à l'essai, par groupe : ressource du libellé et touche HID. */
 private val MEDIA_KEYS = listOf(
     R.string.bt_keyboard_key_play_pause to RemoteKey.PLAY_PAUSE, R.string.bt_keyboard_key_stop to RemoteKey.STOP,
     R.string.bt_keyboard_key_previous to RemoteKey.PREVIOUS, R.string.bt_keyboard_key_next to RemoteKey.NEXT,

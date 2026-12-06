@@ -7,7 +7,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Décodage d'une image (injectable : remplacé par un faux dans les tests JVM). */
 interface ImageDecoder<T : Any> {
     /** Décode [bytes] en visant une largeur d'au moins [targetWidthPx] pixels ; `null` si illisible. */
     fun decode(bytes: ByteArray, targetWidthPx: Int): T?
@@ -80,7 +79,7 @@ class ImageLoader<T : Any>(
     private val failed = HashSet<String>()
     private val lock = Any()
 
-    /** Image déjà en mémoire (affichage immédiat, sans clignotement). */
+    /** Affichage immédiat, sans clignotement. */
     fun cached(imageKey: String, widthPx: Int): T? = cache[cacheKey(imageKey, widthPx)]
 
     suspend fun load(imageKey: String, widthPx: Int): T? {
@@ -126,7 +125,7 @@ class ImageLoader<T : Any>(
         return image
     }
 
-    /** Oublie tout (changement d'appareil ou reconnexion). */
+    /** Changement d'appareil ou reconnexion. */
     fun clear() {
         synchronized(lock) {
             inFlight.values.forEach { it.deferred.cancel() }
@@ -147,7 +146,6 @@ class ImageLoader<T : Any>(
 
         private fun cacheKey(imageKey: String, widthPx: Int) = "${bucket(widthPx)}|$imageKey"
 
-        /** ~1/8 de la mémoire accordée à l'application. */
         fun defaultCacheBytes(): Long = Runtime.getRuntime().maxMemory() / 8
     }
 }

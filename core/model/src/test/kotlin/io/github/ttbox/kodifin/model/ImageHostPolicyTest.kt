@@ -16,11 +16,9 @@ import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** Politique d'hôte des pochettes : appareil contrôlé ou LAN uniquement, jamais d'hôte public. */
 class ImageHostPolicyTest {
     private fun ip(literal: String): InetAddress = InetAddress.getByName(literal)
 
-    /** Résolveur factice qui journalise les noms demandés. */
     private class FakeResolver(private val table: Map<String, List<String>>) : HostResolver {
         val asked = CopyOnWriteArrayList<String>()
         override fun invoke(host: String): List<InetAddress> {

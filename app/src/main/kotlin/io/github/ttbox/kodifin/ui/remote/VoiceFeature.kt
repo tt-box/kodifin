@@ -25,7 +25,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-/** Écoute en cours : moteur utilisé et transcription partielle affichée. */
 data class VoiceState(
     val listening: Boolean = false,
     val engine: VoiceEngine? = null,
@@ -33,9 +32,8 @@ data class VoiceState(
 )
 
 /**
- * Commande vocale de la télécommande : écoute (locale, ou en ligne si l'utilisateur l'a
- * autorisé), analyse de la phrase, puis exécution sur l'appareil connecté. Une commande que
- * l'appareil ne sait pas faire est refusée avec un message, jamais envoyée à l'aveugle.
+ * Une commande que l'appareil ne sait pas faire est refusée avec un message, jamais envoyée
+ * à l'aveugle.
  */
 class VoiceFeature internal constructor(
     private val session: RemoteSession,
@@ -46,7 +44,6 @@ class VoiceFeature internal constructor(
 ) {
     private var job: Job? = null
 
-    /** Bouton micro : démarre l'écoute, ou l'arrête si elle est en cours. */
     fun toggle(allowCloud: Boolean) = if (job?.isActive == true) stop() else start(allowCloud)
 
     /** [allowCloud] : réglage « Autoriser la reconnaissance en ligne ». */
@@ -78,7 +75,6 @@ class VoiceFeature internal constructor(
         }
     }
 
-    /** Arrête l'écoute (micro coupé, moteur libéré). */
     fun stop() {
         job?.cancel()
         job = null
@@ -190,7 +186,6 @@ class VoiceFeature internal constructor(
     private fun unsupported(command: VoiceCommand) = session.message(UiText.Res(R.string.voice_unsupported, command.label))
 
     internal companion object {
-        /** Grammaire et interface en français. */
         const val LANGUAGE = "fr-FR"
         const val VOLUME_STEP = 5
         const val PLAY_SEARCH_LIMIT = 10

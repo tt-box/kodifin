@@ -43,13 +43,9 @@ object InsecureTls {
         SSLContext.getInstance("TLS").apply { init(null, arrayOf<TrustManager>(trustManager), SecureRandom()) }
 
     /**
-     * Applique le mode non vérifié à [builder]. Avec [pin] (empreinte enregistrée par
-     * « Faire confiance à ce certificat »), seul ce certificat est accepté ([PinnedTrustManager]).
-     * Sans empreinte (appareil enregistré sans empreinte, import, empreinte jamais validée),
-     * toute connexion est refusée ([UnpinnedTrustManager]) : accepter n'importe quel certificat
-     * indéfiniment laisserait passer une interception sans que l'utilisateur le sache. Il doit
-     * refaire confiance au certificat depuis les réglages de l'appareil.
-     * Le nom d'hôte n'est jamais vérifié : un certificat auto-signé porte rarement l'IP locale.
+     * Avec [pin], seul ce certificat est accepté ([PinnedTrustManager]). Sans empreinte, toute
+     * connexion est refusée ([UnpinnedTrustManager]) : tout accepter indéfiniment laisserait passer
+     * une interception à l'insu de l'utilisateur.
      */
     fun applyTo(builder: OkHttpClient.Builder, pin: String? = null): OkHttpClient.Builder {
         // Une empreinte illisible (donnée abîmée) ne retombe pas sur « tout accepter » : elle ne
@@ -70,11 +66,7 @@ object InsecureTls {
         return hex.chunked(2).joinToString(":")
     }
 
-    /**
-     * Empreinte SHA-256 du certificat présenté par `host:port`, lue par une simple poignée de
-     * main TLS (aucune requête HTTP, donc aucun identifiant envoyé), ou `null` si elle échoue.
-     * Sert à afficher l'empreinte à comparer avec celle du serveur.
-     */
+    /** Lue par une simple poignée de main TLS : aucune requête HTTP, donc aucun identifiant envoyé. */
     fun peerFingerprint(host: String, port: Int, timeoutMs: Int = 5_000): String? = try {
         val socket = sslContext().socketFactory.createSocket() as SSLSocket
         socket.use {
@@ -104,11 +96,7 @@ object InsecureTls {
 class CertificatePinMismatchException(val expected: String, val actual: String) :
     CertificateException("Le certificat de l'appareil a changé (empreinte $actual, attendue $expected)")
 
-/**
- * Mode non vérifié sans empreinte de confiance : la connexion est refusée tant que l'utilisateur
- * n'a pas fait confiance au certificat (test de connexion, « Faire confiance à ce certificat »).
- * Sous-classe de [CertificateException], remontée comme cause de l'échec de la poignée de main.
- */
+/** Sous-classe de [CertificateException], remontée comme cause de l'échec de la poignée de main. */
 class CertificatePinMissingException :
     CertificateException("Aucun certificat de confiance enregistré pour cet appareil (mode non vérifié)")
 

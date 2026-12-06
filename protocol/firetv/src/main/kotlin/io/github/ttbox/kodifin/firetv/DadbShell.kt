@@ -1,6 +1,5 @@
 package io.github.ttbox.kodifin.firetv
 
-import dadb.AdbKeyPair
 import dadb.Dadb
 import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
@@ -15,38 +14,27 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.NoRouteToHostException
 import java.net.PortUnreachableException
 import java.net.UnknownHostException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 
 internal data class ShellResult(val output: String, val exitCode: Int)
 
-/** Connexion ADB ouverte ; abstraite pour tester la logique de reconnexion sans appareil. */
+/** Abstraite pour tester la reconnexion sans appareil. */
 internal interface AdbLink : AutoCloseable {
     fun shell(command: String): ShellResult
 }
 
 /**
- * Connexion ADB TCP avec la bibliothèque dadb. La paire de clés RSA est générée une
- * fois dans le répertoire de clés (stockage privé de l'application) ; le téléviseur
- * demande à l'utilisateur d'autoriser cette clé à la première connexion.
- *
- * Les appels réseau sont bloquants : ils s'exécutent sur [Dispatchers.IO] et sont bornés
- * par des délais (sans eux, dadb attend indéfiniment et le verrou n'est jamais rendu).
- *
- * [connector] reçoit `true` tant qu'aucune connexion n'a abouti (ou après un délai dépassé à
- * l'ouverture) : la poignée de main peut alors attendre l'acceptation de la clé sur le téléviseur.
- * [clock] (millisecondes monotones) date la dernière commande, pour sonder une connexion restée
- * inactive (voir [IDLE_PROBE_MS]). Le connecteur s'exécute sur une [AdbOpening] : il y enregistre
- * son socket ([AdbOpening.closeOnAbort]) pour qu'une ouverture abandonnée (appelant annulé, [close])
- * soit interrompue au lieu d'attendre la fin de la poignée de main.
+ * Connexion ADB TCP via dadb ; la clé RSA, conservée par [AdbKeyStorage], est à autoriser sur le téléviseur
+ * à la première connexion.
+ * 
+ * Appels réseau bloquants, sur [Dispatchers.IO] et bornés par des délais (sinon dadb attend indéfiniment
+ * et le verrou n'est jamais rendu). [connector] reçoit `true` tant qu'aucune connexion n'a abouti : la
+ * poignée de main peut attendre l'acceptation de la clé. Il enregistre son socket ([AdbOpening.closeOnAbort])
+ * pour qu'une ouverture abandonnée soit interrompue. [clock] : millisecondes monotones (voir [IDLE_PROBE_MS]).
  */
 class DadbShell internal constructor(
     private val label: String,
@@ -54,47 +42,42 @@ class DadbShell internal constructor(
     private val connector: AdbOpening.(awaitKeyApproval: Boolean) -> AdbLink,
 ) : AdbShell {
 
-    /**
-     * [timeoutMs] : délai de connexion de l'appareil (réglage « Délai » du formulaire).
-     * [tls] : appareil appairé par « Débogage sans fil » (port `adb-tls-connect`), sinon ADB classique.
-     */
-    constructor(host: String, port: Int, keyDir: File, timeoutMs: Int = DEFAULT_TIMEOUT_MS, tls: Boolean = false) : this(
+    /** [timeoutMs] : réglage « Délai » ; [tls] : appairé par « Débogage sans fil » (port `adb-tls-connect`). */
+    constructor(host: String, port: Int, keys: AdbKeyStorage, timeoutMs: Int = DEFAULT_TIMEOUT_MS, tls: Boolean = false) : this(
         "$host:$port",
         connector = if (tls) {
-            { _ -> tlsLink(host, port, keyDir, timeoutMs) }
+            { _ -> tlsLink(host, port, keys, timeoutMs) }
         } else {
-            { awaitKeyApproval -> dadbLink(host, port, keyDir, timeoutMs, awaitKeyApproval) }
+            { awaitKeyApproval -> dadbLink(host, port, keys, timeoutMs, awaitKeyApproval) }
         },
     )
 
     private val lock = Mutex()
 
-    /** Hôte seul (sans le port), pour les erreurs « injoignable ». */
+    /** Pour les erreurs « injoignable ». */
     private val host = label.substringBeforeLast(':')
 
     @Volatile
     private var connection: AdbLink? = null
 
-    /** Posé par [close] : plus aucune (re)connexion ni commande n'est permise ensuite. */
+    /** Définitif : plus aucune (re)connexion ni commande. */
     @Volatile
     private var closed = false
 
-    /** Vrai dès qu'une connexion a abouti : la clé est acceptée, inutile d'attendre l'utilisateur. */
+    /** Clé acceptée : inutile d'attendre l'utilisateur. */
     @Volatile
     private var keyApproved = false
 
-    /** Ouverture en cours (sous le verrou), à interrompre si [close] passe pendant celle-ci. */
+    /** À interrompre si [close] passe pendant celle-ci. */
     @Volatile
     private var opening: AdbOpening? = null
 
-    /** Instant ([clock]) de la dernière commande réussie sur la connexion conservée. */
+    /** Selon [clock]. */
     private var lastUse = 0L
 
     /**
-     * Portée des commandes : l'E/S de dadb est bloquante et ignore l'annulation coopérative. La
-     * commande s'exécute donc hors de la coroutine appelante, qui peut être rendue tout de suite à
-     * l'annulation (délai d'un widget…) ; la connexion utilisée est alors fermée, ce qui débloque
-     * l'E/S en cours au lieu d'attendre ses délais (lecture, poignée de main).
+     * L'E/S de dadb est bloquante et ignore l'annulation : la commande tourne hors de la coroutine appelante,
+     * rendue tout de suite à l'annulation ; fermer le lien débloque l'E/S au lieu d'attendre ses délais.
      */
     private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -125,7 +108,6 @@ class DadbShell internal constructor(
             throw toRemote(e)
         }
         if (result.exitCode != 0) {
-            // Sortie de la commande : texte de l'appareil, affiché tel quel.
             throw RemoteException(
                 RemoteError.DeviceRefused(detail = result.output.trim().take(200), code = result.exitCode.toString()),
             )
@@ -134,12 +116,9 @@ class DadbShell internal constructor(
     }
 
     /**
-     * Exécute [command] ; les échecs sont rangés par phase (connexion ou commande). Une connexion
-     * conservée mais inactive depuis [IDLE_PROBE_MS] (téléviseur passé en veille, Wi-Fi coupé)
-     * est d'abord sondée par une commande sans effet ([PROBE_COMMAND]) : si elle est morte, elle
-     * est remplacée avant que [command] ne soit écrite, ce qui permet de ne jamais rejouer celle-ci.
-     * Appelant parti entre-temps ([active] faux, après une connexion longue) : [command] n'est pas
-     * écrite du tout.
+     * Une connexion inactive depuis [IDLE_PROBE_MS] (veille, Wi-Fi coupé) est d'abord sondée par [PROBE_COMMAND] et
+     * remplacée si morte, avant d'écrire [command] : elle n'est ainsi jamais rejouée. Appelant parti ([active] faux) :
+     * [command] n'est pas écrite.
      */
     private suspend fun run(command: String, call: ShellCall, active: () -> Boolean): ShellResult {
         ensureOpen()
@@ -167,7 +146,7 @@ class DadbShell internal constructor(
         }
     }
 
-    /** Vrai si la connexion [link] répond encore ; tout échec la déclare morte. */
+    /** Tout échec déclare la connexion morte. */
     private fun probe(link: AdbLink): Boolean = try {
         link.shell(PROBE_COMMAND)
         true
@@ -178,12 +157,9 @@ class DadbShell internal constructor(
     }
 
     /**
-     * Ouvre une connexion. Le connecteur (bloquant, jusqu'à [KEY_APPROVAL_TIMEOUT_MS] le temps
-     * d'accepter la clé sur le téléviseur) tourne hors de la coroutine qui tient le verrou, laquelle
-     * ne fait que l'attendre : si l'appelant est annulé ou si [close] passe, l'attente cesse tout de
-     * suite, le verrou est rendu et l'ouverture est interrompue ([AdbOpening.abort] ferme son socket).
-     * Une commande suivante n'attend donc jamais une ouverture abandonnée ; si celle-ci aboutit
-     * malgré tout, son lien est fermé dès sa remise (jamais conservé ni fui).
+     * Le connecteur (bloquant, jusqu'à [KEY_APPROVAL_TIMEOUT_MS]) tourne hors de la coroutine qui tient le verrou :
+     * annulation ou [close] rendent le verrou aussitôt et interrompent l'ouverture ([AdbOpening.abort]). Un lien
+     * obtenu malgré tout est fermé dès sa remise, jamais fui.
      */
     private suspend fun openLink(): AdbLink {
         val pending = AdbOpening()
@@ -212,7 +188,7 @@ class DadbShell internal constructor(
         return link
     }
 
-    /** Exécute le connecteur pour [pending] (fil d'E/S) et lui remet le lien ou l'échec. */
+    /** Sur un fil d'E/S ; remet le lien ou l'échec. */
     private fun connect(pending: AdbOpening, awaitKeyApproval: Boolean) {
         val link = try {
             connector(pending, awaitKeyApproval)
@@ -241,16 +217,14 @@ class DadbShell internal constructor(
         runCatching { current?.close() }
     }
 
-    /** Ferme [link] (depuis un autre fil) ; oublié s'il est encore la connexion conservée. */
+    /** Depuis un autre fil ; oublié s'il est encore la connexion conservée. */
     private fun dropLink(link: AdbLink) {
         synchronized(this) { if (connection === link) connection = null }
         runCatching { link.close() }
     }
 
     /**
-     * Traduit un échec : délai dépassé ou appareil injoignable ne sont pas des refus ;
-     * seul un port fermé ou une connexion refusée par l'appareil (clé non acceptée,
-     * débogage désactivé) demande un réglage sur le téléviseur.
+     * Seuls un port fermé ou un refus de l'appareil (clé non acceptée, débogage désactivé) demandent un réglage sur le téléviseur.
      */
     private fun toRemote(failure: ShellFailure): RemoteException {
         val cause = failure.cause
@@ -267,50 +241,42 @@ class DadbShell internal constructor(
     }
 
     /**
-     * Ferme sans attendre le verrou : fermer le socket débloque une commande en cours
-     * au lieu d'attendre l'expiration de son délai. Définitif : les commandes suivantes
-     * échouent au lieu de rouvrir une connexion qui ne serait jamais fermée.
+     * Sans attendre le verrou : fermer le socket débloque une commande en cours. Définitif : les commandes
+     * suivantes échouent au lieu de rouvrir une connexion qui ne serait jamais fermée.
      */
     override suspend fun close() = withContext(Dispatchers.IO) {
         closed = true
-        // Ouverture en cours : son socket est fermé et la commande qui l'attend échoue tout de suite.
         opening?.abort(RemoteException(RemoteError.Interrupted(host)))
         dropConnection()
     }
 
-    /** Échec d'une phase : [connecting] vrai si la connexion n'a pas pu s'ouvrir. */
     private class ShellFailure(override val cause: Exception, val connecting: Boolean) : Exception(cause)
 
     companion object {
-        /** Extra d'appareil : `"true"` si appairé par « Débogage sans fil » (connexion TLS). */
+        /** `"true"` : connexion TLS (appairé par « Débogage sans fil »). */
         const val EXTRA_TLS = "adbTls"
 
-        /** Extra d'appareil : GUID annoncé par le téléviseur à l'appairage (information). */
+        /** GUID annoncé à l'appairage (information). */
         const val EXTRA_GUID = "adbGuid"
 
-        /** Délai par défaut si l'appareil n'en précise pas. */
         const val DEFAULT_TIMEOUT_MS = 5_000
 
         /**
-         * Minimum du délai de la poignée de main en ADB classique, à la première connexion
-         * seulement : l'utilisateur doit accepter la clé sur le téléviseur avant que celui-ci
-         * ne réponde. Une fois la connexion établie, c'est [MIN_READ_TIMEOUT_MS] qui s'applique.
+         * Poignée de main en ADB classique à la première connexion : l'utilisateur doit accepter la clé avant que
+         * le téléviseur ne réponde. Ensuite, [MIN_READ_TIMEOUT_MS] s'applique.
          */
         internal const val KEY_APPROVAL_TIMEOUT_MS = 30_000
 
-        /** Minimum du délai de lecture d'une connexion établie : une commande (`am start`…) peut prendre quelques secondes. */
+        /** Une commande (`am start`…) peut prendre quelques secondes. */
         internal const val MIN_READ_TIMEOUT_MS = 10_000
 
-        /** Inactivité au-delà de laquelle une connexion conservée est sondée avant d'envoyer une commande. */
+        /** Au-delà, une connexion conservée est sondée avant d'envoyer une commande. */
         internal const val IDLE_PROBE_MS = 10_000L
 
-        /** Commande de sondage, sans effet sur l'appareil. */
+        /** Sans effet sur l'appareil. */
         internal const val PROBE_COMMAND = "true"
 
-        /**
-         * Délais dérivés du délai de l'appareil : [AdbTimeouts.handshake] pour la poignée de main
-         * quand la clé peut être à accepter, [AdbTimeouts.read] pour tout le reste.
-         */
+        /** [AdbTimeouts.handshake] quand la clé peut être à accepter, [AdbTimeouts.read] pour tout le reste. */
         internal fun timeouts(timeoutMs: Int, tls: Boolean): AdbTimeouts {
             val connect = timeoutMs.coerceAtLeast(1)
             val read = maxOf(connect, MIN_READ_TIMEOUT_MS)
@@ -319,18 +285,17 @@ class DadbShell internal constructor(
             return AdbTimeouts(connect, handshake, read)
         }
 
-        /** Connecteur ADB classique ; le socket est enregistré sur l'ouverture pour pouvoir l'interrompre. */
-        private fun AdbOpening.dadbLink(host: String, port: Int, keyDir: File, timeoutMs: Int, awaitKeyApproval: Boolean): AdbLink {
+        /** Le socket est enregistré sur l'ouverture pour pouvoir l'interrompre. */
+        private fun AdbOpening.dadbLink(host: String, port: Int, storage: AdbKeyStorage, timeoutMs: Int, awaitKeyApproval: Boolean): AdbLink {
             val t = timeouts(timeoutMs, tls = false)
             val handshake = if (awaitKeyApproval) t.handshake else t.read
-            val keys = AdbKeys.load(keyDir)
+            val keys = AdbKeys.load(storage)
             return DadbLink(AdbClassicConnection.open(host, port, keys, t.connect, handshake, t.read) { closeOnAbort(it) })
         }
 
-        /** Connecteur TLS (appareil appairé) ; même enregistrement du socket. */
-        private fun AdbOpening.tlsLink(host: String, port: Int, keyDir: File, timeoutMs: Int): AdbLink {
+        private fun AdbOpening.tlsLink(host: String, port: Int, storage: AdbKeyStorage, timeoutMs: Int): AdbLink {
             val t = timeouts(timeoutMs, tls = true)
-            val identity = AdbIdentity.load(keyDir)
+            val identity = AdbIdentity.load(storage)
             return DadbLink(AdbTlsConnection.open(host, port, identity, t.connect, t.read) { closeOnAbort(it) })
         }
     }
@@ -344,14 +309,10 @@ class DadbShell internal constructor(
 }
 
 /**
- * Ouverture d'une connexion ADB, interruptible depuis un autre fil. Le connecteur y enregistre ses
- * ressources bloquantes ([closeOnAbort], typiquement le socket dès sa création) : [abort] les ferme,
- * ce qui débloque la connexion TCP ou la poignée de main en cours. Le lien obtenu est remis par
- * [deliver] ; celui d'une ouverture déjà abandonnée, ou abandonnée avant d'être réclamée par
- * [claim], est fermé : il n'est jamais fui.
+ * Interruptible depuis un autre fil : [abort] ferme les ressources de [closeOnAbort] (le socket), ce qui
+ * débloque la connexion en cours. Le lien d'une ouverture abandonnée avant [claim] est fermé, jamais fui.
  */
 internal class AdbOpening {
-    /** Lien ouvert, ou échec de l'ouverture (y compris son abandon). */
     val result = CompletableDeferred<AdbLink>()
 
     private val resources = mutableListOf<AutoCloseable>()
@@ -362,7 +323,7 @@ internal class AdbOpening {
     var aborted = false
         private set
 
-    /** Fermera [resource] si l'ouverture est abandonnée ; la ferme tout de suite si elle l'est déjà. */
+    /** La ferme tout de suite si l'ouverture est déjà abandonnée. */
     fun closeOnAbort(resource: AutoCloseable) {
         val now = synchronized(this) {
             if (!aborted) resources += resource
@@ -371,7 +332,7 @@ internal class AdbOpening {
         if (now) runCatching { resource.close() }
     }
 
-    /** Remet le lien ouvert ; fermé aussitôt si l'ouverture a été abandonnée entre-temps. */
+    /** Fermé aussitôt si l'ouverture a été abandonnée entre-temps. */
     fun deliver(opened: AdbLink) {
         val accepted = synchronized(this) {
             if (!aborted) {
@@ -384,21 +345,18 @@ internal class AdbOpening {
         if (!accepted) runCatching { opened.close() }
     }
 
-    /** Échec de l'ouverture (ignoré si elle a déjà été abandonnée). */
+    /** Ignoré si déjà abandonnée. */
     fun fail(cause: Throwable) {
         result.completeExceptionally(cause)
     }
 
-    /** Le lien remis devient la connexion de l'appelant : faux si l'ouverture a été abandonnée avant. */
+    /** Faux si l'ouverture a été abandonnée avant. */
     fun claim(): Boolean = synchronized(this) {
         if (!aborted) claimed = true
         claimed
     }
 
-    /**
-     * Abandonne l'ouverture ([cause] est remise à qui l'attend encore) : ferme les ressources
-     * enregistrées et le lien déjà remis mais pas encore réclamé. Sans effet après [claim].
-     */
+    /** Ferme les ressources enregistrées et le lien remis non réclamé. Sans effet après [claim]. */
     fun abort(cause: Throwable) {
         val toClose = synchronized(this) {
             if (aborted || claimed) return
@@ -411,15 +369,14 @@ internal class AdbOpening {
 }
 
 /**
- * Lien utilisé par une commande, à fermer si son appelant abandonne. [abandon] et [detach] partagent
- * un moniteur : un appelant parti après la fin de sa commande ne peut pas fermer le lien que la
- * commande suivante vient de reprendre.
+ * [abandon] et [detach] partagent un moniteur : un appelant parti après sa commande ne peut pas fermer
+ * le lien que la commande suivante vient de reprendre.
  */
 internal class ShellCall(private val drop: (AdbLink) -> Unit) {
     private var link: AdbLink? = null
     private var abandoned = false
 
-    /** La commande va écrire sur [used] ; refusé si l'appelant est déjà parti. */
+    /** Refusé si l'appelant est déjà parti. */
     @Synchronized
     fun attach(used: AdbLink) {
         if (abandoned) throw CancellationException("commande abandonnée par l'appelant")
@@ -431,7 +388,6 @@ internal class ShellCall(private val drop: (AdbLink) -> Unit) {
         link = null
     }
 
-    /** L'appelant est parti : le lien encore utilisé par sa commande est fermé. */
     @Synchronized
     fun abandon() {
         abandoned = true
@@ -440,55 +396,5 @@ internal class ShellCall(private val drop: (AdbLink) -> Unit) {
     }
 }
 
-/** Délais d'une connexion ADB (ms) : ouverture TCP, poignée de main, lecture une fois connecté. */
+/** En ms : ouverture TCP, poignée de main, lecture une fois connecté. */
 internal data class AdbTimeouts(val connect: Int, val handshake: Int, val read: Int)
-
-/** Gestion de la paire de clés ADB, partagée par toutes les connexions Fire TV. */
-internal object AdbKeys {
-    private val locks = ConcurrentHashMap<String, Any>()
-
-    /**
-     * Charge la paire de clés, ou la (re)génère si elle est absente ou illisible.
-     * Sérialisé par répertoire : deux appareils connectés en même temps ne doivent pas
-     * générer deux paires différentes (clé privée et publique dépareillées).
-     */
-    fun load(keyDir: File, generate: (File, File) -> Unit = AdbKeyPair::generate): AdbKeyPair =
-        locked(keyDir) {
-            val private = File(keyDir, PRIVATE)
-            val public = File(keyDir, PUBLIC)
-            val existing = if (private.isFile && public.isFile) {
-                runCatching { AdbKeyPair.read(private, public) }.getOrNull()
-            } else {
-                null
-            }
-            existing ?: run {
-                generateAtomically(keyDir, generate)
-                AdbKeyPair.read(private, public)
-            }
-        }
-
-    /**
-     * Exécute [block] sous le verrou du répertoire [keyDir] (réentrant) : toute lecture des
-     * fichiers de clé doit s'y faire, sinon elle peut voir une paire en cours de régénération.
-     */
-    fun <T> locked(keyDir: File, block: () -> T): T =
-        synchronized(locks.computeIfAbsent(keyDir.canonicalPath) { Any() }, block)
-
-    /** Génère dans des fichiers temporaires puis renomme : jamais de paire à moitié écrite. */
-    internal fun generateAtomically(keyDir: File, generate: (File, File) -> Unit) {
-        if (!keyDir.isDirectory && !keyDir.mkdirs()) throw IOException("Impossible de créer $keyDir")
-        val tmpPrivate = File(keyDir, "$PRIVATE.tmp")
-        val tmpPublic = File(keyDir, "$PUBLIC.tmp")
-        try {
-            generate(tmpPrivate, tmpPublic)
-            Files.move(tmpPublic.toPath(), File(keyDir, PUBLIC).toPath(), StandardCopyOption.REPLACE_EXISTING)
-            Files.move(tmpPrivate.toPath(), File(keyDir, PRIVATE).toPath(), StandardCopyOption.REPLACE_EXISTING)
-        } finally {
-            tmpPrivate.delete()
-            tmpPublic.delete()
-        }
-    }
-
-    private const val PRIVATE = "adbkey"
-    private const val PUBLIC = "adbkey.pub"
-}

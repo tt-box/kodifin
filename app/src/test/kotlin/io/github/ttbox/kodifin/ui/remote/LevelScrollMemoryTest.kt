@@ -3,7 +3,6 @@ package io.github.ttbox.kodifin.ui.remote
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Positions de défilement retrouvées au retour vers le dossier parent. */
 class LevelScrollMemoryTest {
     @Test
     fun `going back to the parent restores its position`() {

@@ -26,15 +26,12 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
 
 /**
- * Client du Kodi Event Server (UDP). Au premier envoi : ouverture du socket et HELO ; ensuite
- * un PING toutes les [pingIntervalMs] ms maintient la « connexion » (Kodi oublie un client muet
- * au bout d'une minute) ; [close] envoie BYE. Rien n'est acquitté par Kodi.
- *
- * La fabrique par défaut ([ConnectedUdpSocketFactory]) résout l'hôte une fois (IPv4 de
- * préférence) et connecte le socket : un port fermé (Event Server désactivé) remonte alors une
- * erreur ICMP « port injoignable ». Juste après HELO, une courte écoute de [probeTimeoutMs] ms
- * recueille cette erreur ; détectée là ou à n'importe quel envoi, elle rend le client
- * définitivement indisponible ([isUnavailable]) : l'appelant bascule sur JSON-RPC.
+ * Au premier envoi : socket et HELO ; puis PING toutes les [pingIntervalMs] (Kodi oublie un client muet au bout
+ * d'une minute) ; [close] envoie BYE. Rien n'est acquitté.
+ * 
+ * [ConnectedUdpSocketFactory] connecte le socket : un port fermé remonte une erreur ICMP, recueillie par une
+ * écoute de [probeTimeoutMs] après HELO ou à tout envoi ; le client devient alors définitivement
+ * indisponible ([isUnavailable]) et l'appelant bascule sur JSON-RPC.
  */
 class KodiEventServer(
     host: String,
@@ -52,7 +49,7 @@ class KodiEventServer(
     private val lock = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + context)
 
-    /** Socket courant ; aussi lu et vidé par [close], hors [lock] (d'où la référence atomique). */
+    /** Aussi vidé par [close] hors [lock], d'où la référence atomique. */
     private val socket = AtomicReference<UdpSocket?>(null)
 
     @Volatile private var pinger: Job? = null
@@ -61,15 +58,15 @@ class KodiEventServer(
 
     @Volatile private var unavailable = false
 
-    /** Event Server injoignable (port fermé) : inutile d'insister pendant cette session. */
+    /** Port fermé : inutile d'insister pendant cette session. */
     val isUnavailable: Boolean get() = unavailable
 
-    /** Ouvre le socket, envoie HELO et vérifie l'absence de refus, si ce n'est pas déjà fait. */
+    /** Si ce n'est pas déjà fait. */
     suspend fun start() {
         lock.withLock { ensureStarted() }
     }
 
-    /** Envoie une touche par son nom de table Kodi (`KB` clavier, `R1` télécommande…). */
+    /** `KB` clavier, `R1` télécommande… */
     suspend fun sendButton(name: String, map: String = MAP_KEYBOARD, flags: Int = KodiEventPacket.ButtonFlags.TAP) {
         send { KodiEventPacket.buttonByName(uid, map, name, flags) }
     }
@@ -118,9 +115,7 @@ class KodiEventServer(
     }
 
     /**
-     * Appelé sous [lock]. Écoute brièvement après HELO : sur un socket connecté, un port fermé
-     * se manifeste par [PortUnreachableException]. Le silence (cas normal : Kodi n'acquitte pas)
-     * ou toute autre erreur de réception n'est pas concluant.
+     * Sous [lock]. Un port fermé donne [PortUnreachableException] ; le silence (normal) ou toute autre erreur n'est pas concluant.
      */
     private suspend fun probe(s: UdpSocket) {
         if (probeTimeoutMs <= 0) return
@@ -130,14 +125,11 @@ class KodiEventServer(
             markUnavailable()
             throw unreachable(e)
         } catch (_: IOException) {
-            // Non concluant : l'Event Server est présumé actif.
         }
     }
 
     /**
-     * Appelé sous [lock]. Un échec ferme le socket (le prochain envoi refera HELO) et lève
-     * [RemoteException] pour permettre le repli JSON-RPC ; un port injoignable rend le client
-     * définitivement indisponible.
+     * Sous [lock]. Un échec ferme le socket (HELO refait au prochain envoi) et lève [RemoteException] pour le repli JSON-RPC.
      */
     private suspend fun transmit(s: UdpSocket, data: ByteArray) {
         try {
@@ -165,7 +157,7 @@ class KodiEventServer(
         socket.getAndSet(null)?.let { runCatching { it.close() } }
     }
 
-    /** Envoie BYE (au mieux) et libère le socket ; l'instance n'est plus utilisable ensuite. */
+    /** Au mieux ; l'instance n'est plus utilisable ensuite. */
     suspend fun stop() {
         lock.withLock {
             if (closed) return
@@ -178,9 +170,7 @@ class KodiEventServer(
     }
 
     /**
-     * Version non suspendue de [stop], appelable depuis n'importe quel thread (fil principal
-     * compris) : ni réseau ni résolution sur l'appelant. Le socket est retiré atomiquement ;
-     * BYE part sur [context] (adresse déjà résolue du socket connecté), puis le socket est fermé.
+     * Appelable depuis n'importe quel thread : BYE part sur [context] (adresse déjà résolue), puis le socket est fermé.
      */
     override fun close() {
         if (closed) return
@@ -203,22 +193,22 @@ class KodiEventServer(
         const val DEFAULT_PORT = 9777
         const val PING_INTERVAL_MS = 45_000L
 
-        /** Écoute après HELO pour recueillir un éventuel refus ICMP (port fermé). */
+        /** Recueille un éventuel refus ICMP (port fermé). */
         const val PROBE_TIMEOUT_MS = 300
 
         const val MAP_KEYBOARD = "KB"
 
-        /** Extra « Event Server activé » (valeur `true`) et port associé. */
+        /** Valeur `true`. */
         const val EXTRA_ENABLED = "kodi_eventserver"
         const val EXTRA_PORT = "kodi_eventserver_port"
 
-        /** Port configuré, ou [DEFAULT_PORT] s'il est absent ou invalide. */
+        /** [DEFAULT_PORT] s'il est absent ou invalide. */
         fun port(device: Device): Int =
             device.extras[EXTRA_PORT]?.trim()?.toIntOrNull()?.takeIf { it in 1..65_535 } ?: DEFAULT_PORT
 
         fun isEnabled(device: Device): Boolean = device.extras[EXTRA_ENABLED]?.trim().equals("true", ignoreCase = true)
 
-        /** Client Event Server pour [device], ou `null` si l'option n'est pas activée. */
+        /** `null` si l'option n'est pas activée. */
         fun fromDevice(device: Device, sockets: UdpSocketFactory = ConnectedUdpSocketFactory()): KodiEventServer? =
             if (isEnabled(device)) KodiEventServer(device.host, port(device), sockets) else null
     }

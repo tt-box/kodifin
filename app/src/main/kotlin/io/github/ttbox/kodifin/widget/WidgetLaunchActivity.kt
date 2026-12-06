@@ -8,11 +8,7 @@ import android.os.Bundle
 import io.github.ttbox.kodifin.MainActivity
 import io.github.ttbox.kodifin.container
 
-/**
- * Relais non exporté (lancé uniquement par les PendingIntent des widgets de l'application) :
- * transmet l'appareil à ouvrir à [MainActivity] par un jeton interne ([WidgetLaunchTokens]),
- * puis se termine sans rien afficher.
- */
+/** Relais non exporté (PendingIntent des widgets uniquement) : transmet l'appareil à [MainActivity] par un jeton interne. */
 class WidgetLaunchActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,10 +25,9 @@ class WidgetLaunchActivity : Activity() {
     companion object {
         private const val EXTRA_DEVICE_ID = "io.github.ttbox.kodifin.extra.WIDGET_DEVICE_ID"
 
-        /** Ouvre la télécommande de [deviceId] (PendingIntent d'un widget). */
         fun intent(context: Context, deviceId: String): Intent =
             Intent(context, WidgetLaunchActivity::class.java)
-                // Une donnée distincte par appareil : un PendingIntent par widget, pas de mélange.
+                // Une donnée distincte par appareil : un PendingIntent par widget.
                 .setData(Uri.fromParts("kodifin", "remote", deviceId))
                 .putExtra(EXTRA_DEVICE_ID, deviceId)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)

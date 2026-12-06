@@ -109,7 +109,7 @@ class SsdpTest {
         assertEquals(20, socket.receives)
     }
 
-    /** Fabrique rendant un socket par famille d'adresses, scénarisé selon sa première destination. */
+    /** Scénarisé selon sa première destination. */
     private class FamilySockets(
         private val time: TestTimeSource,
         private val v4: List<UdpDatagram?>,
@@ -173,7 +173,7 @@ class SsdpTest {
     }
 }
 
-/** Faux socket UDP rejouant des datagrammes ; chaque réception fait avancer [time]. */
+/** Chaque réception fait avancer [time]. */
 private class SsdpFakeSocket(
     private val time: TestTimeSource,
     script: List<UdpDatagram?> = emptyList(),
@@ -216,5 +216,3 @@ private class SsdpFakeSocket(
 }
 
 private fun ssdpDatagram(text: String, source: String?) = UdpDatagram(text.toByteArray(Charsets.UTF_8), source)
-
-/** Requête suivante, attendue au plus une seconde. */

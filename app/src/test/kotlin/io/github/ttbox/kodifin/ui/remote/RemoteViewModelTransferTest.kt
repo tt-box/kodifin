@@ -47,7 +47,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** Envoi d'un fichier du téléphone et transfert de la lecture vers un autre appareil. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RemoteViewModelTransferTest {
     private val dispatcher = StandardTestDispatcher()
@@ -60,7 +59,6 @@ class RemoteViewModelTransferTest {
     /** Destination enregistrée limitée au Wi-Fi « Maison » (non listée : relue par son identifiant). */
     private val homeOnly = Device("home", "Grenier", DeviceKind.ROKU, "10.0.0.8", extras = mapOf("wifi_ssids" to "Maison"))
 
-    /** Réseau courant : Wi-Fi d'un voisin. */
     private object NeighbourWifi : NetworkInfo {
         override fun isWifiConnected() = true
         override fun currentSsid() = "Voisin"
@@ -117,7 +115,12 @@ class RemoteViewModelTransferTest {
         )
         override var currentTargetId: String? = "phone"
         override suspend fun selectTarget(id: String) { log += "select:$id"; currentTargetId = id }
-        override suspend fun resume(media: TransferableMedia, targetId: String) { log += "resume:${media.itemId}@${media.positionMs}>$targetId" }
+        /** Reprise qui n'aboutit qu'une fois ce signal donné (transfert en cours). */
+        var resumeGate: CompletableDeferred<Unit>? = null
+        override suspend fun resume(media: TransferableMedia, targetId: String) {
+            resumeGate?.await()
+            log += "resume:${media.itemId}@${media.positionMs}>$targetId"
+        }
     }
 
     private class Share : LocalShare {
@@ -220,6 +223,28 @@ class RemoteViewModelTransferTest {
         assertEquals("tv", env.vm.state.value.targets.currentId)
         assertEquals(null, env.vm.state.value.transfer.followDeviceId)
         assertTrue(UiText.Res(R.string.remote_transfer_done, "Jellyfin Tizen – TV") in env.messages)
+        close(env)
+    }
+
+    @Test
+    fun `after reconnecting to the same server the new controller follows the resumed session`() = runTest(dispatcher) {
+        val env = connected(film.copy(itemId = "i1"), from = jelly)
+        val old = env.deps.created.getValue(jelly.id) as Server
+        val gate = CompletableDeferred<Unit>()
+        old.resumeGate = gate
+        env.vm.transfer.open()
+        advanceUntilIdle()
+        env.vm.transfer.transferTo("session:tv", transcode = false, stopHere = true)
+        advanceUntilIdle()
+        env.vm.retry()
+        advanceUntilIdle()
+        val current = env.deps.created.getValue(jelly.id) as Server
+        assertTrue(current !== old)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertFalse("select:tv" in old.log)
+        assertTrue("select:tv" in current.log)
+        assertEquals("tv", env.vm.state.value.targets.currentId)
         close(env)
     }
 

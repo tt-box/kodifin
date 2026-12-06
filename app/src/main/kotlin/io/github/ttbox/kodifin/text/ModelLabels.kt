@@ -8,13 +8,7 @@ import io.github.ttbox.kodifin.model.PowerAction
 import io.github.ttbox.kodifin.model.StandardSection
 import io.github.ttbox.kodifin.model.UiCommand
 
-/*
- * Libellés traduisibles des énumérations de core/model. Le module JVM garde son `label`
- * (journaux, tests) ; l'interface affiche toujours ces ressources. Le `when` exhaustif fait
- * échouer la compilation si une valeur est ajoutée sans libellé.
- *
- * DeviceKind n'a pas d'équivalent : ses libellés sont des noms de produits, identiques partout.
- */
+/* Le `when` exhaustif fait échouer la compilation si une valeur de core/model est ajoutée sans libellé. DeviceKind n'en a pas : noms de produits. */
 
 val UiCommand.text: UiText
     get() = UiText.Res(labelRes)
@@ -79,7 +73,7 @@ val StandardSection.labelRes: Int
         StandardSection.VIDEO_ADDONS -> R.string.section_video_addons
     }
 
-/** Nom d'une rubrique : celui du serveur, sinon le libellé traduit de son rôle ([MediaSection.standard]). */
+/** Celui du serveur, sinon le libellé traduit de son rôle ([MediaSection.standard]). */
 val MediaSection.text: UiText
     get() {
         val standard = standard

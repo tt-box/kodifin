@@ -35,7 +35,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Transport factice : réponses brutes par méthode, ou exception à lever. */
 private class ScriptedTransport(
     private val responses: Map<String, String> = emptyMap(),
     private val errors: Map<String, Throwable> = emptyMap(),
@@ -70,7 +69,6 @@ class KodiClientRobustnessTest {
             ),
         )
         val unexpected = RemoteError.UnexpectedResponse("Kodi")
-        // La méthode en cause reste dans la cause, pour les journaux.
         fun RemoteException.blames(method: String) =
             assertTrue(cause?.message.orEmpty().contains(method), "cause : $cause")
         assertFailsWithReason(unexpected) { client.activePlayers() }.blames(KodiMethod.PLAYER_GET_ACTIVE)
@@ -270,7 +268,6 @@ class KodiWebSocketTransportRobustnessTest {
             }
         }
 
-    /** Serveur muet qui répond à la fermeture pour un arrêt propre. */
     private open class SilentServer : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) = Unit
 

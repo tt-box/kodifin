@@ -88,7 +88,6 @@ fun TransferScreen(deviceId: String? = null, onBack: () -> Unit) {
     )
     val state by vm.state.collectAsStateWithLifecycle()
     val resolver = context.contentResolver
-    // Nom proposé pour le fichier d'export (Storage Access Framework), dans la langue de l'utilisateur.
     val exportFileName = stringResource(R.string.transfer_export_file_name)
 
     val createDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -109,7 +108,6 @@ fun TransferScreen(deviceId: String? = null, onBack: () -> Unit) {
             }
         }
     }
-    // Scanner CameraX ouvert par-dessus l'écran (conservé à la rotation).
     var scanning by rememberSaveable { mutableStateOf(false) }
     // Refus définitif : le système n'affiche plus la demande, seuls les réglages de l'app la lèvent.
     var cameraBlocked by rememberSaveable { mutableStateOf(false) }
@@ -269,7 +267,6 @@ private fun DeviceChoice(label: String, selected: Boolean, onClick: () -> Unit) 
     }
 }
 
-/** Scanner plein écran : aperçu de la caméra, consigne et bouton d'annulation. QR code seulement, hors ligne. */
 @Composable
 private fun QrScanDialog(onResult: (String) -> Unit, onError: () -> Unit, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {

@@ -17,7 +17,6 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
-/** Média en cours décrit pour un autre lecteur : flux direct et variante convertie par le serveur. */
 class MediaServerTransferTest {
     private lateinit var server: MockWebServer
 

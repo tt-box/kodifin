@@ -12,7 +12,6 @@ import io.github.ttbox.kodifin.model.MIN_CONNECT_TIMEOUT_S
 import io.github.ttbox.kodifin.plex.PlexController
 import io.github.ttbox.kodifin.text.UiText
 
-/** Mode de connexion HTTP d'un appareil. */
 enum class ConnectionMode(@param:StringRes val labelRes: Int) {
     HTTP(R.string.sys_connection_mode_http),
     HTTPS(R.string.sys_connection_mode_https),
@@ -21,54 +20,41 @@ enum class ConnectionMode(@param:StringRes val labelRes: Int) {
     HTTPS_INSECURE(R.string.sys_connection_mode_https_insecure),
     ;
 
-    /** Libellé affiché dans le formulaire. */
     val text: UiText get() = UiText.Res(labelRes)
 
     val secure: Boolean get() = this != HTTP
 }
 
-/**
- * Options avancées de connexion saisies dans le formulaire (valeurs textuelles, telles que
- * tapées). Elles sont stockées dans [Device.extras] par [DeviceOptions.apply].
- */
+/** Valeurs textuelles telles que saisies ; stockées dans [Device.extras] par [DeviceOptions.apply]. */
 data class AdvancedOptions(
-    /** HTTP, HTTPS ou HTTPS sans vérification du certificat (Kodi, Jellyfin, Emby, Plex). */
     val mode: ConnectionMode = ConnectionMode.HTTP,
-    /** Délai de connexion en secondes (1 à 60), tel que saisi. */
+    /** Secondes (1 à 60). */
     val timeoutS: String = DEFAULT_CONNECT_TIMEOUT_S.toString(),
-    /** Connexion autorisée uniquement en Wi-Fi. */
     val wifiOnly: Boolean = false,
-    /** Réseaux Wi-Fi (SSID) autorisés, un par ligne ; vide = tous. */
+    /** Un SSID par ligne ; vide = tous. */
     val wifiSsids: String = "",
-    /** Kodi : Event Server UDP (comportement fourni par un autre module). */
     val kodiEventServer: Boolean = false,
     val kodiEventServerPort: String = DeviceOptions.DEFAULT_KODI_EVENTSERVER_PORT.toString(),
     /** UPnP/DLNA : métadonnées DIDL-Lite alternatives pour les renderers capricieux. */
     val upnpAltDidl: Boolean = false,
-    /** Kodi : transport JSON-RPC par WebSocket (événements en temps réel) au lieu de HTTP. */
     val kodiWebSocket: Boolean = false,
     val kodiWebSocketPort: String = DeviceOptions.DEFAULT_KODI_WS_PORT.toString(),
-    /** Wake-on-LAN : adresse MAC de la machine à réveiller (vide = désactivé). */
+    /** Vide = désactivé. */
     val wolMac: String = "",
     val wolBroadcast: String = DeviceOptions.DEFAULT_BROADCAST,
     val wolPort: String = DeviceOptions.DEFAULT_WOL_PORT.toString(),
-    /** Envoie le signal de réveil avant chaque connexion, puis patiente pendant le démarrage. */
+    /** Avant chaque connexion, puis patiente pendant le démarrage. */
     val wolAuto: Boolean = false,
-    /** Jellyfin/Emby : chemin de base de l'API (« URL de base » du serveur), ex. `/jellyfin`. */
+    /** « URL de base » du serveur, ex. `/jellyfin`. */
     val basePath: String = "",
-    /**
-     * Mode non vérifié : empreinte SHA-256 du certificat auquel l'utilisateur a fait confiance
-     * (« Faire confiance à ce certificat »), vide si aucune. Ce n'est pas un secret.
-     */
+    /** Empreinte SHA-256 du certificat accepté en mode non vérifié, vide si aucune. Ce n'est pas un secret. */
     val tlsPin: String = "",
-    /** Plex : identifiant du lecteur ciblé (`clientIdentifier`), vide = résolu à la connexion. */
+    /** `clientIdentifier` du lecteur ciblé, vide = résolu à la connexion. */
     val plexClientId: String = "",
 ) {
-    /** Connexion chiffrée, certificat vérifié ou non. */
     val https: Boolean get() = mode.secure
 }
 
-/** Destination d'un paquet magique Wake-on-LAN. */
 data class WakeTarget(val mac: ByteArray, val broadcast: String, val port: Int) {
     override fun equals(other: Any?) =
         other is WakeTarget && mac.contentEquals(other.mac) && broadcast == other.broadcast && port == other.port
@@ -76,7 +62,6 @@ data class WakeTarget(val mac: ByteArray, val broadcast: String, val port: Int) 
     override fun hashCode() = (mac.contentHashCode() * 31 + broadcast.hashCode()) * 31 + port
 }
 
-/** Lecture, validation et application des options avancées (logique pure, testée unitairement). */
 object DeviceOptions {
     /** Même clé que la découverte Jellyfin/Emby (`MediaServerDiscovery.EXTRA_SCHEME`). */
     const val SCHEME = "scheme"
@@ -84,16 +69,13 @@ object DeviceOptions {
     const val TLS_INSECURE = "tls_insecure"
 
     /**
-     * Empreinte SHA-256 (`AB:CD:…`) du certificat FEUILLE accepté en mode non vérifié
-     * (confiance au premier usage). Choix du certificat plutôt que de la clé publique (SPKI) :
-     * c'est l'empreinte qu'affichent le test de connexion, `openssl x509 -fingerprint -sha256`
-     * et les navigateurs, donc celle que l'utilisateur peut comparer ; en contrepartie, un
-     * certificat régénéré impose de refaire confiance. Exportée (ce n'est pas un secret).
+     * Empreinte SHA-256 (`AB:CD:…`) du certificat FEUILLE accepté en mode non vérifié. Certificat plutôt que
+     * SPKI : c'est l'empreinte qu'affichent le test de connexion, `openssl x509 -fingerprint -sha256` et les
+     * navigateurs ; en contrepartie, un certificat régénéré impose de refaire confiance. Exportable.
      */
     const val TLS_PIN = "tls_pin"
     const val TIMEOUT = "timeout_s"
     const val WIFI_ONLY = "wifi_only"
-    /** SSID autorisés, séparés par des retours à la ligne. */
     const val WIFI_SSIDS = "wifi_ssids"
     const val KODI_EVENTSERVER = "kodi_eventserver"
     const val KODI_EVENTSERVER_PORT = "kodi_eventserver_port"
@@ -104,9 +86,7 @@ object DeviceOptions {
     const val WOL_BROADCAST = "wol_broadcast"
     const val WOL_PORT = "wol_port"
     const val WOL_AUTO = "wol_auto"
-    /** Même clé que `MediaServerController.EXTRA_BASE_PATH`. */
     const val BASE_PATH = MediaServerController.EXTRA_BASE_PATH
-    /** Même clé que `PlexController.EXTRA_CLIENT_ID` (identifiant du lecteur ciblé). */
     const val PLEX_CLIENT_ID = PlexController.EXTRA_CLIENT_ID
 
     const val DEFAULT_KODI_WS_PORT = 9090
@@ -124,17 +104,14 @@ object DeviceOptions {
     private val IPV4 = Regex("""^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$""")
 
     /**
-     * Types pour lesquels le formulaire propose HTTPS. Plex en est retiré : l'API de contrôle du
-     * lecteur (port 32500) ne parle pas HTTPS en pratique. Un `scheme=https` déjà enregistré
-     * pour Plex reste lu et reconduit tel quel ([readsHttps]).
+     * Pas Plex : l'API du lecteur (port 32500) ne parle pas HTTPS en pratique ; un `scheme=https`
+     * enregistré pour Plex est toutefois reconduit ([readsHttps]).
      */
     fun supportsHttps(kind: DeviceKind) =
         kind == DeviceKind.KODI || kind == DeviceKind.JELLYFIN || kind == DeviceKind.EMBY
 
-    /** Types dont un `scheme=https` enregistré est honoré (Plex compris, voir [supportsHttps]). */
     fun readsHttps(kind: DeviceKind) = supportsHttps(kind) || kind == DeviceKind.PLEX
 
-    /** Plex : identifiant client et jeton propres à l'appareil (options avancées). */
     fun supportsPlexOptions(kind: DeviceKind) = kind == DeviceKind.PLEX
 
     /** Chromecast passe par le SDK Cast : ni délai ni restriction réseau propres. */
@@ -148,7 +125,6 @@ object DeviceOptions {
     /** Chromecast se réveille par le réseau Cast ; tous les autres peuvent être une machine à allumer. */
     fun supportsWakeOnLan(kind: DeviceKind) = kind != DeviceKind.CHROMECAST
 
-    /** Options d'un appareil existant (valeurs par défaut si [device] est `null`). */
     fun read(device: Device?): AdvancedOptions {
         val e = device?.extras ?: return AdvancedOptions()
         return AdvancedOptions(
@@ -171,7 +147,6 @@ object DeviceOptions {
         )
     }
 
-    /** Message d'erreur pour des options invalides, ou `null`. */
     fun error(kind: DeviceKind, o: AdvancedOptions): UiText? = when {
         supportsTimeout(kind) && o.timeoutS.trim().toIntOrNull() !in MIN_CONNECT_TIMEOUT_S..MAX_CONNECT_TIMEOUT_S ->
             UiText.Res(R.string.sys_options_invalid_timeout, MIN_CONNECT_TIMEOUT_S, MAX_CONNECT_TIMEOUT_S)
@@ -197,10 +172,7 @@ object DeviceOptions {
         else -> null
     }
 
-    /**
-     * Extras de l'appareil avec les options appliquées : les clés d'options sont réécrites,
-     * seules les options utiles au type [kind] et différentes du défaut sont conservées.
-     */
+    /** Seules les options utiles au type [kind] et différentes du défaut sont conservées. */
     fun apply(extras: Map<String, String>, kind: DeviceKind, o: AdvancedOptions): Map<String, String> = buildMap {
         putAll(extras - KEYS)
         // Plex : HTTPS absent du formulaire, mais un réglage déjà enregistré est reconduit.
@@ -240,43 +212,37 @@ object DeviceOptions {
         }
     }
 
-    /** Mode de connexion enregistré ; `scheme=https` sans `tls_insecure` donne [ConnectionMode.HTTPS]. */
+    /** `scheme=https` sans `tls_insecure` donne [ConnectionMode.HTTPS]. */
     fun connectionMode(device: Device): ConnectionMode = when {
         !readsHttps(device.kind) || device.extras[SCHEME] != "https" -> ConnectionMode.HTTP
         device.extras[TLS_INSECURE] == "true" -> ConnectionMode.HTTPS_INSECURE
         else -> ConnectionMode.HTTPS
     }
 
-    /** Certificat non vérifié demandé pour cet appareil (jamais pour les autres). */
+    /** Pour cet appareil seulement, jamais pour les autres. */
     fun insecureTls(device: Device): Boolean = connectionMode(device) == ConnectionMode.HTTPS_INSECURE
 
     /**
-     * Empreinte imposée aux connexions de l'appareil (mode non vérifié uniquement), ou `null` :
-     * appareil sans empreinte (importé, ou confiance jamais accordée), dont les connexions sont refusées
-     * ([io.github.ttbox.kodifin.model.CertificatePinMissingException]) tant que l'utilisateur n'a
-     * pas refait confiance au certificat.
+     * `null` en mode non vérifié sans empreinte (importé, confiance jamais accordée) : connexions refusées
+     * ([io.github.ttbox.kodifin.model.CertificatePinMissingException]) jusqu'à ce que l'utilisateur refasse confiance.
      */
     fun tlsPin(device: Device): String? =
         device.extras[TLS_PIN]?.takeIf { it.isNotBlank() && insecureTls(device) }
 
-    /** Délai de connexion de l'appareil en secondes (défaut si absent ou invalide). */
+    /** Défaut si absent ou invalide. */
     fun timeoutSeconds(device: Device?): Int = device?.extras?.get(TIMEOUT)?.toIntOrNull()
         ?.takeIf { it in MIN_CONNECT_TIMEOUT_S..MAX_CONNECT_TIMEOUT_S } ?: DEFAULT_CONNECT_TIMEOUT_S
 
-    /** Restriction réseau (Wi-Fi uniquement, SSID autorisés) de l'appareil. */
     fun networkPolicy(device: Device): NetworkPolicy {
         if (!supportsNetworkRestriction(device.kind)) return NetworkPolicy()
         return NetworkPolicy(device.extras[WIFI_ONLY] == "true", parseSsids(device.extras[WIFI_SSIDS].orEmpty()).toSet())
     }
 
-    /** SSID saisis : un par ligne, espaces de bord et guillemets retirés, doublons et lignes vides ignorés. */
+    /** Espaces de bord et guillemets retirés, doublons et lignes vides ignorés. */
     fun parseSsids(text: String): List<String> =
         text.lines().map { it.trim().removeSurrounding("\"") }.filter { it.isNotEmpty() }.distinct()
 
-    /**
-     * URL de base saisie dans le formulaire (`https://hôte:port/chemin`), ou `null` si l'hôte
-     * ou le port est invalide. Sert aux composants additionnels de la section Identifiants.
-     */
+    /** `null` si l'hôte ou le port est invalide. */
     fun formBaseUrl(mode: ConnectionMode, host: String, port: Int, basePath: String = ""): String? {
         val h = host.trim()
         if (h.isEmpty() || port !in 1..65535 || h.any { it.isWhitespace() || it == '/' }) return null
@@ -285,15 +251,12 @@ object DeviceOptions {
         return "$scheme://$bracketed:$port" + MediaServerController.normalizeBasePath(basePath).orEmpty()
     }
 
-    /** URL HTTP(S) de base, selon le mode de connexion. */
     fun httpBaseUrl(device: Device): String =
         if (device.extras[SCHEME] == "https") "https" + device.baseUrl.removePrefix("http") else device.baseUrl
 
     /**
-     * URL WebSocket JSON-RPC de Kodi si l'option est activée, sinon `null`. Toujours `ws://` :
-     * le serveur JSON-RPC TCP/WebSocket de Kodi (port 9090) ne fait jamais de TLS, même quand
-     * l'interface web est en HTTPS ; il n'a pas non plus d'authentification (le mot de passe
-     * HTTP n'y sert pas) et le flux circule en clair sur le réseau local.
+     * Toujours `ws://` : le serveur JSON-RPC de Kodi (port 9090) ne fait jamais de TLS ni
+     * d'authentification, même quand l'interface web est en HTTPS.
      */
     fun kodiWebSocketUrl(device: Device): String? {
         if (device.kind != DeviceKind.KODI || device.extras[KODI_WEBSOCKET] != "true") return null
@@ -302,7 +265,7 @@ object DeviceOptions {
         return "ws://$host:$port/jsonrpc"
     }
 
-    /** Cible Wake-on-LAN de l'appareil, ou `null` si aucune adresse MAC valide n'est configurée. */
+    /** `null` sans adresse MAC valide. */
     fun wakeTarget(device: Device?): WakeTarget? {
         if (device == null || !supportsWakeOnLan(device.kind)) return null
         val mac = WakeOnLan.parseMac(device.extras[WOL_MAC].orEmpty()) ?: return null
@@ -313,10 +276,8 @@ object DeviceOptions {
     }
 
     /**
-     * Adresse IPv4 utilisable pour le paquet magique sans quitter le réseau local : diffusion
-     * générale (`255.255.255.255`) ou adresse privée (RFC 1918 : 10/8, 172.16/12, 192.168/16) ou
-     * lien local (169.254/16), unicast ou diffusion dirigée. Une adresse publique enverrait de
-     * l'UDP hors du réseau local (interdit : Kodifin ne parle qu'aux appareils pilotés).
+     * Diffusion générale, adresse privée (RFC 1918) ou lien local (169.254/16) : une adresse publique
+     * enverrait de l'UDP hors du réseau local (Kodifin ne parle qu'aux appareils pilotés).
      */
     fun isLocalBroadcast(address: String): Boolean {
         if (!IPV4.matches(address)) return false
@@ -325,6 +286,5 @@ object DeviceOptions {
         return a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168) || (a == 169 && b == 254)
     }
 
-    /** Réveil automatique demandé (et possible) avant la connexion. */
     fun autoWake(device: Device): Boolean = device.extras[WOL_AUTO] == "true" && wakeTarget(device) != null
 }

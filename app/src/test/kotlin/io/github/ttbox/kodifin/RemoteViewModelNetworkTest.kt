@@ -32,7 +32,6 @@ import org.junit.Before
 import org.junit.Test
 import io.github.ttbox.kodifin.text.UiText
 
-/** Garde réseau (Wi-Fi uniquement, SSID autorisés) appliquée avant toute connexion. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RemoteViewModelNetworkTest {
     private val dispatcher = StandardTestDispatcher()

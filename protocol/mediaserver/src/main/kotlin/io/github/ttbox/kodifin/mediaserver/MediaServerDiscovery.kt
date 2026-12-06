@@ -20,14 +20,11 @@ internal data class DiscoveryReply(
     @SerialName("Name") val name: String? = null,
 )
 
-/**
- * Découverte Jellyfin / Emby : diffusion UDP sur le port 7359 du message
- * `who is JellyfinServer?` (ou `EmbyServer`) ; chaque serveur répond en JSON.
- */
+/** Diffusion UDP sur le port 7359 de `who is JellyfinServer?` (ou `EmbyServer`) ; réponses en JSON. */
 object MediaServerDiscovery {
     const val PORT = 7359
 
-    /** Extra portant le schéma annoncé (`https`) : [Device.baseUrl] impose `http`. */
+    /** Schéma annoncé (`https`) : [Device.baseUrl] impose `http`. */
     const val EXTRA_SCHEME = "scheme"
 
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
@@ -38,13 +35,9 @@ object MediaServerDiscovery {
     }
 
     /**
-     * Convertit une réponse en [Device] ; `null` si elle est invalide.
-     *
-     * Quand [sourceAddress] (émetteur du paquet) est connu, il fait foi : une adresse annoncée
-     * désignant un autre hôte est remplacée par l'émetteur (le port annoncé est conservé), sinon
-     * un paquet forgé redirigerait identifiants et jeton vers un tiers. L'émetteur remplace aussi
-     * une adresse inutilisable (absente, boucle locale ou joker), cas fréquent derrière Docker.
-     * Un schéma `https` annoncé est conservé dans l'extra [EXTRA_SCHEME].
+     * `null` si invalide. [sourceAddress], s'il est connu, fait foi : une adresse annoncée vers un autre hôte est
+     * remplacée (port conservé), sinon un paquet forgé redirigerait le jeton vers un tiers ; il remplace aussi une
+     * adresse inutilisable (boucle locale, joker : fréquent derrière Docker).
      */
     fun parseReply(payload: String, flavor: MediaServerFlavor, sourceAddress: String? = null): Device? {
         val reply = runCatching { json.decodeFromString(DiscoveryReply.serializer(), payload) }.getOrNull() ?: return null
@@ -72,7 +65,7 @@ object MediaServerDiscovery {
         )
     }
 
-    /** Compare deux hôtes littéraux sans résolution DNS (IPv6 normalisée). */
+    /** Hôtes littéraux, sans DNS (IPv6 normalisée). */
     private fun sameHost(announced: String, source: String): Boolean {
         if (announced.equals(source, ignoreCase = true)) return true
         if (':' !in announced || ':' !in source) return false
@@ -82,7 +75,7 @@ object MediaServerDiscovery {
     private fun isUnusableHost(host: String): Boolean =
         host == "localhost" || host == "0.0.0.0" || host == "::" || host == "::1" || host.startsWith("127.")
 
-    /** Diffuse la sonde puis collecte les réponses jusqu'à l'échéance globale [timeoutMs]. */
+    /** Jusqu'à l'échéance globale [timeoutMs]. */
     suspend fun discover(
         flavor: MediaServerFlavor,
         timeoutMs: Int = 2_000,

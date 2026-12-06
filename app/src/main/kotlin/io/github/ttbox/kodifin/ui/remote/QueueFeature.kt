@@ -4,7 +4,6 @@ import io.github.ttbox.kodifin.model.SupportsQueue
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** Volet « File d'attente » : contenu de la playlist en cours et actions sur ses éléments. */
 class QueueFeature internal constructor(private val session: RemoteSession) {
     private var job: Job? = null
 

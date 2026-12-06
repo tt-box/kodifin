@@ -20,7 +20,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/** Épinglage du certificat auto-signé (mode « HTTPS – certificat non vérifié »). */
 class PinnedTlsTest {
     private val keyStore = KeyStore.getInstance("PKCS12").apply {
         load(Base64.getDecoder().decode(KEYSTORE).inputStream(), PASSWORD)
@@ -119,7 +118,6 @@ class PinnedTlsTest {
     private fun allCauses(e: Throwable): List<Throwable> =
         listOf(e) + (listOfNotNull(e.cause) + e.suppressed).flatMap(::allCauses)
 
-    /** Empreinte qui diffère de celle du certificat de test par son premier octet. */
     private fun otherFingerprint() = (if (fingerprint.startsWith("00")) "11" else "00") + fingerprint.substring(2)
 
     private companion object {

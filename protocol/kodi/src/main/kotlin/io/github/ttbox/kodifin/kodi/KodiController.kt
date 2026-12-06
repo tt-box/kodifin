@@ -63,24 +63,15 @@ import kotlinx.serialization.json.put
 import kotlin.math.abs
 
 /**
- * Télécommande Kodi. Les commandes passent par HTTP (`/jsonrpc`) ; l'état peut
- * aussi être alimenté par le WebSocket (port 9090) quand il est disponible.
- *
- * Avec un [eventServer] (option `kodi_eventserver`), les touches de navigation et de lecture
- * passent par l'Event Server UDP, plus réactif ; en cas d'échec d'envoi, repli sur JSON-RPC.
- * À la connexion, les réglages de Kodi (`services.esenabled`, `services.esallinterfaces`) sont
- * lus : un Event Server désactivé ou limité à l'hôte local ignorerait les touches en silence,
- * elles passent alors en JSON-RPC pour toute la session. De même si l'Event Server se révèle
- * injoignable (port fermé, [KodiEventServer.isUnavailable]).
- * Volume, texte, lecture d'URL et état restent en JSON-RPC.
- *
- * Avec un transport qui pousse les notifications (WebSocket), l'état est relu à chaque
- * notification utile ([STATE_NOTIFICATIONS]) et, en secours, toutes les
- * [fallbackPollIntervalMs] (position de lecture) ; sinon il est interrogé toutes les [pollIntervalMs].
- *
- * Images ([SupportsImages]) : `imageFetcher` (clé `image://…` → octets), sinon celui du transport
- * HTTP ([KodiHttpTransport.images]) ; avec le WebSocket, l'appelant fournit un [KodiImageFetcher]
- * pointant vers le serveur web de l'appareil. Sans source d'images, [image] renvoie `null`.
+ * Commandes en HTTP (`/jsonrpc`), état éventuellement poussé par WebSocket (port 9090).
+ * 
+ * Avec [eventServer] (option `kodi_eventserver`), navigation et lecture passent par l'Event Server UDP, repli
+ * JSON-RPC en cas d'échec. Si Kodi le déclare désactivé ou limité à l'hôte local (`services.esenabled`,
+ * `services.esallinterfaces`), ou s'il est injoignable, il ignorerait les touches en silence : JSON-RPC
+ * pour toute la session.
+ * 
+ * Images : `imageFetcher`, sinon [KodiHttpTransport.images] ; avec le WebSocket, l'appelant fournit un
+ * [KodiImageFetcher] vers le serveur web de l'appareil. Sans source, [image] renvoie `null`.
  */
 class KodiController(
     override val device: Device,
@@ -89,16 +80,9 @@ class KodiController(
     private val eventServer: KodiEventServer? = null,
     private val fallbackPollIntervalMs: Long = 10_000,
     imageFetcher: (suspend (String) -> ByteArray?)? = null,
-    /**
-     * Racine du serveur web de Kodi telle qu'un autre lecteur peut la joindre (identifiants
-     * inclus s'il en faut), pour le transfert de la lecture ; `null` : transfert impossible.
-     */
+    /** Joignable par un autre lecteur (identifiants inclus s'il en faut) ; `null` : transfert impossible. */
     private val webBaseUrl: String? = null,
-    /**
-     * Contexte des vérifications bornées de [connect] (PVR, Event Server) : par défaut
-     * [Dispatchers.Default], pour que leur délai soit mesuré en temps réel même quand
-     * l'appelant tourne sur une horloge virtuelle.
-     */
+    /** [Dispatchers.Default] par défaut : délais mesurés en temps réel même sous horloge virtuelle. */
     private val probeContext: CoroutineContext = Dispatchers.Default,
 ) : RemoteController,
     SupportsTransferOut,
@@ -125,7 +109,6 @@ class KodiController(
 
     override suspend fun itemInfo(entryId: String): MediaItemInfo? = translatingRpc { library.itemInfo(entryId) }
 
-    /** Fiche du média en cours (épisode ou film de la bibliothèque). */
     override suspend fun nowPlayingInfo(): MediaItemInfo? {
         val player = client.activePlayers().firstOrNull() ?: return null
         val item = try {
@@ -142,7 +125,7 @@ class KodiController(
         return itemInfo("$type:$id")
     }
 
-    /** Élément inconnu de Kodi (supprimé entre-temps) : pas de fiche plutôt qu'une erreur. */
+    /** Élément supprimé entre-temps : pas de fiche plutôt qu'une erreur. */
     private suspend fun <T> translatingRpc(block: suspend () -> T?): T? = try {
         block()
     } catch (_: KodiRpcException) {
@@ -150,10 +133,9 @@ class KodiController(
     }
 
     /**
-     * Média en cours, servi par le serveur web de Kodi (`Files.PrepareDownload`) ; un flux déjà
-     * en HTTP est repris sans le suffixe d'en-têtes de Kodi (`url|User-Agent=…&Authorization=…`),
-     * dont les identifiants ne doivent pas suivre l'adresse jusqu'à la cible. Extensions, PVR et
-     * entrées sans fichier : `null`.
+     * Servi par `Files.PrepareDownload` ; un flux HTTP est repris sans le suffixe d'en-têtes de Kodi
+     * (`url|User-Agent=…&Authorization=…`), dont les identifiants ne doivent pas suivre l'adresse. Extensions,
+     * PVR et entrées sans fichier : `null`.
      */
     override suspend fun currentMedia(): TransferableMedia? {
         val player = client.activePlayers().firstOrNull() ?: return null
@@ -180,7 +162,7 @@ class KodiController(
 
     private val images: (suspend (String) -> ByteArray?)? = imageFetcher ?: client.httpImages?.let { it::fetch }
 
-    /** PVR détecté (à la connexion ou à la lecture des rubriques) : ajoute les chaînes à la recherche. */
+    /** Ajoute les chaînes à la recherche. */
     @Volatile
     private var pvrAvailable = false
 
@@ -188,8 +170,7 @@ class KodiController(
     override val supportedKeys = RemoteKey.entries.toSet()
 
     override suspend fun connect() {
-        // Un serveur qui répond 200 sans être Kodi (ou une réponse inattendue) ne doit
-        // pas être considéré comme connecté.
+        // Un serveur qui répond 200 sans être Kodi ne doit pas être considéré comme connecté.
         if (!client.ping()) throw RemoteException(RemoteError.UnexpectedResponse("Kodi"))
         // Version JSON-RPC lue une fois : la forme de Player.Seek a changé en v12 (Kodi 19).
         apiMajor = try {
@@ -204,12 +185,12 @@ class KodiController(
         pvrAvailable = probe(PVR_PROBE_TIMEOUT_MS) { library.hasPvr() } ?: false
         eventServer?.let { events ->
             eventServerUsable = probe(EVENT_SERVER_PROBE_TIMEOUT_MS) { eventServerEnabled() } ?: true
-            // HELO et vérification d'un éventuel refus dès la connexion (pas au premier appui).
+            // Refus détecté dès la connexion, pas au premier appui.
             if (eventServerUsable) probe(EVENT_SERVER_PROBE_TIMEOUT_MS) { events.start() }
         }
     }
 
-    /** Exécute [block] au plus [timeoutMs] ms ; `null` en cas d'échec ou de délai dépassé. */
+    /** `null` en cas d'échec ou de délai dépassé. */
     private suspend fun <T> probe(timeoutMs: Long, block: suspend () -> T): T? = try {
         withContext(probeContext) { withTimeoutOrNull(timeoutMs) { block() } }
     } catch (e: kotlin.coroutines.cancellation.CancellationException) {
@@ -218,21 +199,18 @@ class KodiController(
         null
     }
 
-    /**
-     * `false` si Kodi déclare l'Event Server désactivé ou limité à l'hôte local (« Autoriser le
-     * contrôle à distance depuis d'autres systèmes » décoché) ; réglages illisibles : `true`.
-     */
+    /** Faux si l'Event Server est désactivé ou limité à l'hôte local ; réglages illisibles : `true`. */
     private suspend fun eventServerEnabled(): Boolean {
         val enabled = client.booleanSetting(SETTING_ES_ENABLED)
         val allInterfaces = client.booleanSetting(SETTING_ES_ALL_INTERFACES)
         return enabled != false && allInterfaces != false
     }
 
-    /** Event Server à utiliser pour les touches : faux si Kodi l'a désactivé (lu à la connexion). */
+    /** Lu à la connexion. */
     @Volatile
     private var eventServerUsable = true
 
-    /** Version majeure JSON-RPC lue à la connexion ; `null` (inconnue) = API récente supposée. */
+    /** `null` (inconnue) : API récente supposée. */
     @Volatile
     internal var apiMajor: Int? = null
 
@@ -314,7 +292,6 @@ class KodiController(
     override fun playbackState(): Flow<PlaybackState> =
         if (client.pushesNotifications) pushedPlaybackState() else polledPlaybackState()
 
-    /** WebSocket : relecture à chaque notification d'état, interrogation lente de secours. */
     private fun pushedPlaybackState(): Flow<PlaybackState> = channelFlow {
         val triggers = Channel<Unit>(Channel.CONFLATED)
         // Abonnement immédiat (UNDISPATCHED) : aucune notification perdue avant le premier état.
@@ -370,16 +347,13 @@ class KodiController(
     }
 
     override suspend fun disconnect() {
-        // Sans effet pour HTTP ; ferme la connexion et libère les requêtes en attente
-        // pour un transport WebSocket. L'Event Server reçoit BYE.
+        // L'Event Server reçoit BYE ; un transport WebSocket libère ses requêtes en attente.
         try {
             eventServer?.stop()
         } finally {
             client.close()
         }
     }
-
-    // --- Pistes ----------------------------------------------------------
 
     override suspend fun mediaDetails(): MediaDetails {
         val player = client.activePlayers().firstOrNull() ?: return MediaDetails(speed = 0)
@@ -440,8 +414,6 @@ class KodiController(
 
     override suspend fun nextAudioTrack() = requirePlayer { client.setAudioStream(it, JsonPrimitive("next")) }
 
-    // --- Saut, vitesse, synchronisation, modes, chapitres ----------------
-
     override suspend fun seekBy(deltaMs: Long) {
         val seconds = deltaMs / 1000
         if (seconds == 0L) return
@@ -490,8 +462,6 @@ class KodiController(
 
     override suspend fun previousChapter() = client.executeAction("chapterorbigstepback")
 
-    // --- Interface --------------------------------------------------------
-
     /** Kodi n'a pas de fenêtre de recherche globale publique : SEARCH n'est pas proposé. */
     override val uiCommands: Set<UiCommand> = UiCommand.entries.toSet() - UiCommand.SEARCH
 
@@ -521,8 +491,6 @@ class KodiController(
             UiCommand.SEARCH -> throw UnsupportedActionException(UnsupportedAction.Search, device.kind)
         }
     }
-
-    // --- Alimentation, notification, maintenance ------------------------
 
     override suspend fun availablePowerActions(): Set<PowerAction> {
         val props = client.systemProperties(POWER_PROPERTIES.values.toList())
@@ -555,8 +523,6 @@ class KodiController(
         client.cleanAudioLibrary()
     }
 
-    // --- Bibliothèque -----------------------------------------------------
-
     override suspend fun sections(): List<MediaSection> =
         library.sections().also { list -> pvrAvailable = list.any { it.id == KodiLibrary.SECTION_TV } }
 
@@ -577,9 +543,7 @@ class KodiController(
         }
     }
 
-    // --- File d'attente ---------------------------------------------------
-
-    /** Playlist du lecteur actif (vidéo par défaut sans lecteur) et position en cours. */
+    /** Vidéo par défaut sans lecteur. */
     private data class ActivePlaylist(val playerId: Int?, val playlistId: Int, val position: Int?)
 
     private suspend fun activePlaylist(): ActivePlaylist {
@@ -624,12 +588,7 @@ class KodiController(
         client.playlistClear(activePlaylist().playlistId)
     }
 
-    // --- Série en cours, recherche, images ---------------------------------
-
-    /**
-     * Série de l'épisode en cours : `Player.GetItem` (type `episode`, `tvshowid`, `season`, `id`)
-     * puis `VideoLibrary.GetSeasons`. Les épisodes d'une saison se lisent par [browse] (`season:<série>:<n>`).
-     */
+    /** `Player.GetItem` puis `VideoLibrary.GetSeasons` ; les épisodes se lisent par [browse] (`season:<série>:<n>`). */
     override suspend fun currentSeries(): SeriesContext? {
         val player = client.activePlayers().firstOrNull { it.type == "video" } ?: return null
         val item = try {
@@ -649,7 +608,6 @@ class KodiController(
         )
     }
 
-    /** Films, séries, épisodes, artistes, albums, titres ; chaînes TV si le PVR est disponible. */
     override val searchKinds: Set<MediaKind>
         get() = if (pvrAvailable) SEARCH_KINDS + MediaKind.CHANNEL else SEARCH_KINDS
 
@@ -658,29 +616,19 @@ class KodiController(
         return library.search(query, if (kinds.isEmpty()) available else kinds intersect available, limit)
     }
 
-    /**
-     * [imageKey] : chemin d'image Kodi (`image://…`), téléchargé sur le serveur web de l'appareil.
-     * [maxWidth] est ignoré : `/image/` ne redimensionne pas de façon garantie (l'image est celle
-     * du cache de Kodi) ; la mise à l'échelle se fait à l'affichage.
-     */
+    /** [maxWidth] ignoré : `/image/` sert l'image du cache de Kodi sans redimensionnement garanti. */
     override suspend fun image(imageKey: String, maxWidth: Int): ByteArray? {
         if (!imageKey.startsWith(KodiImageFetcher.IMAGE_SCHEME)) return null
         return images?.invoke(imageKey)
     }
 
-    /**
-     * Touche de lecture (lecture/pause, arrêt, suivant…) sur le lecteur actif ; sans lecteur, la
-     * touche est sans effet, comme sur une télécommande physique.
-     */
+    /** Sans lecteur actif, la touche est sans effet, comme sur une télécommande physique. */
     private suspend fun withPlayer(action: suspend (Int) -> Unit) {
         val player = client.activePlayers().firstOrNull() ?: return
         action(player.id)
     }
 
-    /**
-     * Action explicite (position, pistes, vitesse, modes) sur le lecteur actif : sans lecteur,
-     * l'échec est signalé ([RemoteError.NothingPlaying]) au lieu de ne rien faire en silence.
-     */
+    /** Sans lecteur actif : [RemoteError.NothingPlaying] plutôt qu'un échec silencieux. */
     private suspend fun requirePlayer(action: suspend (Int) -> Unit) {
         val player = client.activePlayers().firstOrNull() ?: throw RemoteException(RemoteError.NothingPlaying)
         action(player.id)
@@ -690,10 +638,9 @@ class KodiController(
         const val EXTRA_USERNAME = "username"
         const val EXTRA_PASSWORD = "password"
 
-        /** Délai de détection du PVR à la connexion : au-delà, PVR ignoré (connexion non bloquée). */
+        /** Au-delà, PVR ignoré (connexion non bloquée). */
         internal const val PVR_PROBE_TIMEOUT_MS = 2_000L
 
-        /** Délai de lecture des réglages / de vérification de l'Event Server à la connexion. */
         internal const val EVENT_SERVER_PROBE_TIMEOUT_MS = 2_000L
 
         internal const val SETTING_ES_ENABLED = "services.esenabled"
@@ -719,10 +666,9 @@ class KodiController(
         }
         internal const val EPISODE_TYPE = "episode"
 
-        /** Saisons lues au plus pour [currentSeries]. */
         internal const val MAX_SEASONS = 500
 
-        /** Natures toujours interrogeables (CHANNEL s'y ajoute si le PVR répond). */
+        /** CHANNEL s'y ajoute si le PVR répond. */
         internal val SEARCH_KINDS = setOf(
             MediaKind.MOVIE, MediaKind.SERIES, MediaKind.EPISODE, MediaKind.ARTIST, MediaKind.ALBUM, MediaKind.SONG,
         )
@@ -730,7 +676,7 @@ class KodiController(
         /** Première version JSON-RPC (Kodi 19) acceptant `Player.Seek {value:{step|seconds|time}}`. */
         internal const val MODERN_SEEK_API = 12
 
-        /** Notifications Kodi qui déclenchent une relecture de l'état (WebSocket). */
+        /** Via WebSocket. */
         internal val STATE_NOTIFICATIONS = setOf(
             "Player.OnPlay", "Player.OnPause", "Player.OnResume", "Player.OnStop",
             "Player.OnSeek", "Player.OnSpeedChanged", "Player.OnAVChange", "Player.OnAVStart",
@@ -743,7 +689,7 @@ class KodiController(
         /** Seuil de repli vers le grand saut (`bigforward`/`bigbackward`). */
         private const val BIG_STEP_SECONDS = 300L
 
-        /** Action d'alimentation → propriété `System.GetProperties` qui l'autorise. */
+        /** Propriété `System.GetProperties` qui autorise chaque action. */
         internal val POWER_PROPERTIES = linkedMapOf(
             PowerAction.SHUTDOWN to "canshutdown",
             PowerAction.SUSPEND to "cansuspend",
@@ -752,9 +698,8 @@ class KodiController(
         )
 
         /**
-         * Touches envoyées par l'Event Server, désignées par leur nom dans la table clavier
-         * (`KB`) de Kodi, dont les actions par défaut (keyboard.xml) correspondent aux appels
-         * JSON-RPC équivalents. HOME reste en JSON-RPC (pas de touche clavier dédiée par défaut).
+         * Noms de la table clavier (`KB`) de Kodi, dont les actions par défaut (keyboard.xml) équivalent aux appels
+         * JSON-RPC. HOME reste en JSON-RPC (pas de touche clavier dédiée).
          */
         internal val EVENT_BUTTONS: Map<RemoteKey, String> = mapOf(
             RemoteKey.UP to "up",

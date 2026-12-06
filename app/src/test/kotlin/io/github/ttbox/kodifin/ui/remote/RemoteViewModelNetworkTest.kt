@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.model.DetachableController
+import io.github.ttbox.kodifin.connection.NetworkChanges
 import io.github.ttbox.kodifin.connection.NetworkInfo
 import io.github.ttbox.kodifin.model.Capability
 import io.github.ttbox.kodifin.model.Device
@@ -21,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -38,12 +40,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** Restriction réseau revérifiée pendant la connexion et connexion remplacée sans couper la diffusion Cast. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RemoteViewModelNetworkTest {
     private val dispatcher = StandardTestDispatcher()
 
-    /** Appareil limité au Wi-Fi « Maison ». */
     private val homeOnly = Device("k", "Salon", DeviceKind.KODI, "10.0.0.2", extras = mapOf("wifi_ssids" to "Maison"))
     private val chromecast = Device("cc", "Salon TV", DeviceKind.CHROMECAST, "10.0.0.5")
 
@@ -89,6 +89,8 @@ class RemoteViewModelNetworkTest {
 
     private class Deps(private val scope: CoroutineScope, val device: Device, override val network: NetworkInfo?) : RemoteDependencies {
         val controllers = mutableListOf<Ctrl>()
+        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        override val networkChanges = NetworkChanges { changes }
 
         /** Connexion Cast suspendue tant qu'elle n'est pas complétée (récepteur lent à se lancer). */
         var castGate: CompletableDeferred<Unit>? = null
@@ -134,6 +136,22 @@ class RemoteViewModelNetworkTest {
     }
 
     private val notAllowed = UiText.Res(R.string.sys_network_ssid_not_allowed, "Voisin")
+
+    @Test
+    fun `leaving the allowed wifi disconnects at once, before any command`() = runTest(dispatcher) {
+        val wifi = Wifi()
+        val env = start(homeOnly, wifi)
+        assertTrue(env.vm.state.value.connected)
+        val c = env.deps.controllers.single()
+        wifi.ssid = "Voisin"
+        env.deps.changes.tryEmit(Unit)
+        advanceUntilIdle()
+        assertFalse(env.vm.state.value.connected)
+        assertEquals(notAllowed, env.vm.state.value.networkBlocked)
+        assertEquals(1, c.disconnects)
+        assertTrue(c.sent.isEmpty())
+        close(env)
+    }
 
     @Test
     fun `a command sent after leaving the allowed wifi is dropped and disconnects`() = runTest(dispatcher) {

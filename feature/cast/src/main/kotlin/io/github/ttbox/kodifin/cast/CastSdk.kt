@@ -50,16 +50,14 @@ private val castInitExecutor: Executor by lazy {
     Executors.newSingleThreadExecutor { Thread(it, "kodifin-cast-init").apply { isDaemon = true } }
 }
 
-/** Singleton du SDK, lié au contexte applicatif : aucune activité n'est retenue. */
+/** Lié au contexte applicatif : aucune activité n'est retenue. */
 @SuppressLint("StaticFieldLeak")
 @Volatile
 private var sharedCastContext: CastContext? = null
 
 /**
- * Initialisation asynchrone du SDK Cast (API `getSharedInstance(Context, Executor)`), sur le
- * thread principal exigé par le SDK. Le contexte obtenu est mémorisé. Lève [RemoteException]
- * si les services Google Play sont absents ou trop anciens, et [RemoteError.Timeout] si
- * l'initialisation dépasse [CAST_INIT_TIMEOUT_MS].
+ * Sur le thread principal exigé par le SDK. Lève [RemoteException] si les services Google Play
+ * sont absents ou trop anciens, [RemoteError.Timeout] au-delà de [CAST_INIT_TIMEOUT_MS].
  */
 suspend fun castContext(context: Context): CastContext {
     sharedCastContext?.let { return it }
@@ -94,7 +92,7 @@ private val castSelector: MediaRouteSelector = MediaRouteSelector.Builder()
     .addControlCategory(CastMediaControlIntent.categoryForCast(CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID))
     .build()
 
-/** Découverte des appareils Cast via MediaRouter (scan actif tant que le flux est collecté). */
+/** Scan MediaRouter actif tant que le flux est collecté. */
 fun castDevices(context: Context): Flow<List<Device>> = callbackFlow {
     castContext(context)
     val router = MediaRouter.getInstance(context.applicationContext)
@@ -128,7 +126,6 @@ fun castDevices(context: Context): Flow<List<Device>> = callbackFlow {
     awaitClose { router.removeCallback(callback) }
 }.flowOn(Dispatchers.Main)
 
-/** Attend le résultat d'une commande média, borné dans le temps. */
 private suspend fun PendingResult<RemoteMediaClient.MediaChannelResult>.awaitResult() {
     val status = suspendCancellableCoroutine { cont ->
         cont.invokeOnCancellation { runCatching { cancel() } }
@@ -142,13 +139,12 @@ private suspend fun PendingResult<RemoteMediaClient.MediaChannelResult>.awaitRes
 
 private const val RESULT_TIMEOUT_S = 15L
 
-/** Délai maximal d'initialisation du SDK (services Google Play lents ou bloqués). */
+/** Services Google Play lents ou bloqués. */
 internal const val CAST_INIT_TIMEOUT_MS = 15_000L
 
-/** Clé des données personnalisées portant le plafond de débit (bit/s). */
+/** Plafond de débit (bit/s) en données personnalisées. */
 private const val CUSTOM_MAX_BITRATE = "maxBitrate"
 
-/** Conversion vers le TextTrackStyle du SDK (couleurs ARGB, échelle de police). */
 private fun CastSubtitleStyle.toSdk(): TextTrackStyle = TextTrackStyle().apply {
     fontScale = size.fontScale
     foregroundColor = textColor.argb
@@ -161,7 +157,7 @@ private fun CastSubtitleStyle.toSdk(): TextTrackStyle = TextTrackStyle().apply {
     }
 }
 
-/** [CastPlatform] réel : SessionManager + MediaRouter. Appelé sur le thread principal. */
+/** Appelé sur le thread principal. */
 internal class SdkCastPlatform(private val context: Context) : CastPlatform {
     private var cast: CastContext? = null
 
@@ -360,7 +356,6 @@ private class SdkCastMedia(private val client: RemoteMediaClient) : CastMediaPor
         // Plafond de débit : aucune API du récepteur par défaut ; transmis en données
         // personnalisées pour un récepteur qui sait l'exploiter (ignoré sinon).
         options.maxBitrate?.let { request.setCustomData(JSONObject().put(CUSTOM_MAX_BITRATE, it)) }
-        // Format non pris en charge, URL injoignable… : l'échec est remonté au lieu d'être ignoré.
         client.load(request.build()).awaitResult()
     }
 }

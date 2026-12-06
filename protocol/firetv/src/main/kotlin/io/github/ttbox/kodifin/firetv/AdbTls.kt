@@ -13,21 +13,16 @@ import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509ExtendedTrustManager
 
 /**
- * Tunnel TLS 1.3 tel qu'utilisé par ADB sans fil (Android 11+) : appairage
- * (`_adb-tls-pairing._tcp`) et connexion (`_adb-tls-connect._tcp`, après le message STLS).
- *
- * - Le client présente toujours le certificat dérivé de sa clé ADB. Le téléviseur envoie une
- *   liste d'autorités fictive (empreintes des clés connues) : un gestionnaire de clés standard
- *   filtrerait sur cette liste et n'enverrait rien, d'où [FixedKeyManager].
- * - Le certificat du téléviseur est auto-signé et n'est pas vérifiable (l'outil `adb` d'AOSP
- *   l'accepte aussi sans contrôle) : à l'appairage, l'authentification repose sur SPAKE2, lié
- *   au tunnel par l'export de matériel de clé ; à la connexion, c'est le téléviseur qui
- *   authentifie notre clé.
+ * TLS 1.3 d'ADB sans fil (Android 11+) : appairage (`_adb-tls-pairing._tcp`) et connexion (`_adb-tls-connect._tcp`).
+ * 
+ * - Le téléviseur envoie une liste d'autorités fictive : un gestionnaire standard n'enverrait aucun certificat,
+ *   d'où [FixedKeyManager].
+ * - Son certificat auto-signé n'est pas vérifiable (`adb` d'AOSP non plus) : l'authentification repose sur
+ *   SPAKE2 lié au tunnel (appairage) ou sur l'acceptation de notre clé (connexion).
  */
 internal object AdbTls {
     const val PROTOCOL = "TLSv1.3"
 
-    /** Ouvre une connexion TCP bornée par les délais. */
     fun connect(host: String, port: Int, connectTimeoutMs: Int, socketTimeoutMs: Int, onSocket: (Socket) -> Unit = {}): Socket =
         Socket().apply {
             try {
@@ -42,7 +37,6 @@ internal object AdbTls {
             }
         }
 
-    /** Superpose TLS 1.3 (rôle client) au socket et effectue la poignée de main. */
     fun handshake(socket: Socket, host: String, port: Int, identity: AdbIdentity, socketTimeoutMs: Int): SSLSocket {
         val context = SSLContext.getInstance("TLS")
         context.init(arrayOf(FixedKeyManager(identity)), arrayOf(PeerCertificateTrustManager), null)
@@ -63,7 +57,7 @@ internal object AdbTls {
     }
 }
 
-/** Présente toujours le certificat de l'application, quelle que soit la liste d'autorités demandée. */
+/** Quelle que soit la liste d'autorités demandée. */
 internal class FixedKeyManager(private val identity: AdbIdentity) : X509ExtendedKeyManager() {
     override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?) = ALIAS
     override fun chooseEngineClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, engine: SSLEngine?) = ALIAS
@@ -79,10 +73,7 @@ internal class FixedKeyManager(private val identity: AdbIdentity) : X509Extended
     }
 }
 
-/**
- * Accepte le certificat auto-signé présenté par le téléviseur (voir [AdbTls]) ; exige
- * seulement qu'un certificat soit présenté. Utilisé uniquement pour ADB, jamais pour HTTPS.
- */
+/** Exige seulement un certificat (voir [AdbTls]) ; uniquement pour ADB, jamais pour HTTPS. */
 internal object PeerCertificateTrustManager : X509ExtendedTrustManager() {
     private fun requireCertificate(chain: Array<out X509Certificate>?) {
         if (chain.isNullOrEmpty()) throw CertificateException("Aucun certificat présenté par l'appareil ADB")
@@ -103,10 +94,8 @@ internal object PeerCertificateTrustManager : X509ExtendedTrustManager() {
 }
 
 /**
- * Export de matériel de clé TLS (RFC 8446 §7.5), nécessaire pour lier SPAKE2 au tunnel.
- * Pas d'API standard commune : Android 10+ fournit `android.net.ssl.SSLSockets`, le JDK 25+
- * `ExtendedSSLSession.exportKeyingMaterialData`. Appel par réflexion pour garder ce module
- * en Kotlin/JVM pur.
+ * RFC 8446 §7.5, pour lier SPAKE2 au tunnel. Android 10+ : `android.net.ssl.SSLSockets`, JDK 25+ :
+ * `ExtendedSSLSession.exportKeyingMaterialData` ; par réflexion pour garder ce module en JVM pur.
  */
 fun interface TlsKeyExporter {
     fun export(socket: SSLSocket, label: String, length: Int): ByteArray
@@ -120,9 +109,7 @@ fun interface TlsKeyExporter {
         private const val UNAVAILABLE = "Export de matériel de clé TLS indisponible (Android 10 ou plus requis)"
 
         /**
-         * Une API absente ou de signature différente selon la version (méthode introuvable,
-         * argument refusé, état de session inattendu…) devient [UnsupportedOperationException],
-         * seule erreur que l'appelant traduit en échec TLS ; les erreurs d'E/S passent telles quelles.
+         * Toute incompatibilité d'API devient [UnsupportedOperationException], seule erreur traduite en échec TLS ; l'E/S passe telle quelle.
          */
         internal fun reflective(block: () -> ByteArray?): ByteArray? = try {
             block()
@@ -152,7 +139,7 @@ fun interface TlsKeyExporter {
             return unwrap { method.invoke(session, label, null, length) }
         }
 
-        /** Résultat d'un appel par réflexion ; l'erreur levée par la méthode appelée remplace son enveloppe. */
+        /** L'erreur levée par la méthode appelée remplace son enveloppe. */
         private inline fun unwrap(invoke: () -> Any?): ByteArray = try {
             invoke() as? ByteArray ?: throw UnsupportedOperationException(UNAVAILABLE)
         } catch (e: java.lang.reflect.InvocationTargetException) {

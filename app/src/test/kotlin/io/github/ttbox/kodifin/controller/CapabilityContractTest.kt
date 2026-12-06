@@ -40,15 +40,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
- * Contrat des capacités appliqué à chaque contrôleur produit par [ControllerFactory] : ce
- * qu'il annonce ne lève jamais « non pris en charge ». Le contrat couvre aussi les interfaces
- * facultatives `Supports*` implémentées. Fire TV et Chromecast (faux SDK via `CastPlatform`)
- * sont couverts dans leur module.
- *
- * Deux variantes par protocole : appareil injoignable (127.0.0.1:1, refus avant tout échange)
- * et faux serveur qui répond ([ContractServer]), connecté au préalable. Seule la seconde atteint
- * le code exécuté après une réponse : refus selon les commandes déclarées par la session
- * Jellyfin/Emby, services de la description UPnP, lecteur actif de Kodi.
+ * Fire TV et Chromecast sont couverts dans leur module. Deux variantes par protocole : appareil injoignable
+ * et faux serveur ([ContractServer]) ; seule la seconde atteint le code exécuté après une réponse.
  */
 class CapabilityContractTest {
     @get:Rule
@@ -103,7 +96,6 @@ class CapabilityContractTest {
     @Test fun roku() = check(DeviceKind.ROKU)
     @Test fun airplay() = check(DeviceKind.AIRPLAY)
 
-    /** Contrat après [RemoteController.connect] auprès d'un [ContractServer] ; la connexion doit réussir. */
     private fun checkWithServer(kind: DeviceKind, sessionCommands: List<String>? = null) = runBlocking {
         val mock = MockWebServer().also { server = it }
         mock.dispatcher = ContractServer(kind, sessionCommands)
@@ -131,17 +123,13 @@ class CapabilityContractTest {
     @Test fun `roku with responding server`() = checkWithServer(DeviceKind.ROKU)
     @Test fun `airplay with responding server`() = checkWithServer(DeviceKind.AIRPLAY)
 
-    /**
-     * Client sans interface (lecteur audio, MPV Shim…) : il ne déclare ni navigation, ni saisie,
-     * ni commandes d'interface. Ce qui reste annoncé doit être accepté, le reste masqué.
-     */
+    /** Client sans interface (lecteur audio, MPV Shim…) : ni navigation, ni saisie, ni commandes d'interface. */
     @Test
     fun `jellyfin session with restricted commands`() = checkWithServer(DeviceKind.JELLYFIN, RESTRICTED_COMMANDS)
 
     @Test
     fun `emby session with restricted commands`() = checkWithServer(DeviceKind.EMBY, RESTRICTED_COMMANDS)
 
-    /** Le contrat détecte bien une capacité annoncée mais absente. */
     @Test(expected = AssertionError::class)
     fun `contract catches an advertised but missing capability`() = runBlocking {
         assertHonorsCapabilities(object : RemoteController {
@@ -152,7 +140,6 @@ class CapabilityContractTest {
         })
     }
 
-    /** Contrôleur minimal qui implémente la maintenance de bibliothèque et la file d'attente. */
     private open inner class Optional(
         private val cleanUnsupported: Boolean = false,
         private val playUnsupported: Boolean = false,
@@ -175,14 +162,12 @@ class CapabilityContractTest {
         override suspend fun clearQueue() = Unit
     }
 
-    /** Une interface facultative implémentée mais qui refuse « non pris en charge » est détectée. */
     @Test
     fun `contract checks optional interfaces`() = runBlocking {
         val error = assertFailsWith<AssertionError> { assertHonorsCapabilities(Optional(cleanUnsupported = true)) }
         assertTrue("SupportsLibraryMaintenance.cleanLibrary" in error.message.orEmpty())
     }
 
-    /** Une fonction déclarée indisponible ([DeclaresAvailability]) est masquée, donc pas vérifiée. */
     @Test
     fun `feature declared unavailable is not checked`() = runBlocking {
         assertHonorsCapabilities(object : Optional(cleanUnsupported = true), DeclaresAvailability {
@@ -190,13 +175,11 @@ class CapabilityContractTest {
         })
     }
 
-    /** Les refus liés au contenu (élément visé, média en cours) ne sont pas des manquements. */
     @Test
     fun `content dependent refusal is tolerated`() = runBlocking {
         assertHonorsCapabilities(Optional(playUnsupported = true))
     }
 
-    /** Un manquement connu est toléré ; une exception devenue inutile fait échouer le contrat. */
     @Test
     fun `known gaps are tolerated and must stay necessary`() = runBlocking {
         val gap = setOf("SupportsLibraryMaintenance.cleanLibrary")
@@ -213,11 +196,7 @@ class CapabilityContractTest {
     }
 }
 
-/**
- * Faux appareil minimal mais valide pour [kind] : un média en lecture, réponses positives aux
- * commandes. [sessionCommands] : commandes déclarées par la session Jellyfin/Emby (`null` :
- * liste absente, tout est permis).
- */
+/** [sessionCommands] `null` : liste absente, tout est permis. */
 private class ContractServer(
     private val kind: DeviceKind,
     private val sessionCommands: List<String>?,

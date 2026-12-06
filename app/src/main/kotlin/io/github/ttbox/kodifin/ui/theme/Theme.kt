@@ -104,7 +104,6 @@ private val DarkColors = darkColorScheme(
     surfaceContainerHighest = Color(0xFF303538),
 )
 
-/** Formes Material 3 Expressive : angles plus généreux que le thème Material standard. */
 private val ExpressiveShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
@@ -113,17 +112,12 @@ private val ExpressiveShapes = Shapes(
     extraLarge = RoundedCornerShape(32.dp),
 )
 
-/** Résout le mode choisi : seul [ThemeMode.SYSTEM] dépend du réglage d'Android. */
 internal fun ThemeMode.isDark(systemInDarkTheme: Boolean): Boolean = when (this) {
     ThemeMode.SYSTEM -> systemInDarkTheme
     ThemeMode.LIGHT -> false
     ThemeMode.DARK -> true
 }
 
-/**
- * Thème unique de l'application. [ThemeMode.SYSTEM] suit le réglage d'Android ; les deux autres
- * modes forcent l'apparence et restent appliqués d'un lancement à l'autre.
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun KodifinTheme(themeMode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit) {

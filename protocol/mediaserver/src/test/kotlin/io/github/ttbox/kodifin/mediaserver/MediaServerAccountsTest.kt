@@ -20,7 +20,6 @@ import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.TimeUnit
 
-/** Choix de l'utilisateur, Quick Connect et comptes sans mot de passe (Jellyfin / Emby). */
 class MediaServerAccountsTest {
     private lateinit var server: MockWebServer
     private val http = OkHttpClient()

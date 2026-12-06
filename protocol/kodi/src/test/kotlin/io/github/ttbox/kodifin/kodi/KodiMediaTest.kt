@@ -31,7 +31,6 @@ import kotlin.test.assertTrue
 
 private fun json(text: String) = Json.parseToJsonElement(text) as JsonObject
 
-/** Série en cours, enrichissement des éléments, recherche et images (serveur JSON-RPC factice). */
 class KodiMediaTest {
     private lateinit var server: MockWebServer
     private val http = OkHttpClient()
@@ -39,7 +38,7 @@ class KodiMediaTest {
     private lateinit var controller: KodiController
     private val device = Device("k", "Salon", DeviceKind.KODI, "10.0.0.2")
 
-    /** Images servies sous `/image/…` ; le reste est du JSON-RPC traité par [stub]. */
+    /** Le reste est du JSON-RPC traité par [stub]. */
     private val images = mutableMapOf<String, MockResponse>()
 
     @Before
@@ -65,8 +64,6 @@ class KodiMediaTest {
     }
 
     private fun paramsOf(method: String): JsonObject? = synchronized(stub.calls) { stub.calls.single { it.first == method }.second }
-
-    // --- État de lecture et série en cours --------------------------------------
 
     @Test
     fun `snapshot reports series, season and episode for an episode only`() = runTest {
@@ -165,8 +162,6 @@ class KodiMediaTest {
         assertEquals(1, stub.calls.count { it.first == KodiMethod.PLAYER_GET_ITEM })
     }
 
-    // --- Enrichissement ---------------------------------------------------------
-
     @Test
     fun `entries carry kind, year, image and watched state`() = runTest {
         stub.results[KodiMethod.VIDEO_GET_MOVIES] = """{"movies":[
@@ -225,8 +220,6 @@ class KodiMediaTest {
             controller.queue(),
         )
     }
-
-    // --- Recherche --------------------------------------------------------------
 
     private fun stubSearchResults() {
         stub.results[KodiMethod.VIDEO_GET_MOVIES] = """{"movies":[{"movieid":1,"label":"Alien","year":1979}]}"""
@@ -328,8 +321,6 @@ class KodiMediaTest {
         assertTrue(stub.calls.isEmpty())
     }
 
-    // --- Images -----------------------------------------------------------------
-
     @Test
     fun `image is downloaded from the device web server with basic auth`() = runTest {
         val key = "image://smb%3a%2f%2fnas%2fa b.jpg/"
@@ -348,12 +339,9 @@ class KodiMediaTest {
         assertNull(controller.image("http://ailleurs.example/x.jpg", 100))
         assertNull(controller.image("/etc/passwd", 100))
         server.assertNoRequest()
-        // 404.
         assertNull(controller.image("image://absent/", 100))
-        // Type non image.
         images["/image/image%3A%2F%2Fhtml%2F"] = MockResponse.Builder().addHeader("Content-Type", "text/html").body("<html/>").build()
         assertNull(controller.image("image://html/", 100))
-        // Trop volumineux pour la borne.
         images["/image/image%3A%2F%2Fgros%2F"] =
             MockResponse.Builder().addHeader("Content-Type", "image/png").body(Buffer().write(ByteArray(64))).build()
         val small = KodiImageFetcher(http, server.url("/").toString(), maxBytes = 16)

@@ -15,49 +15,39 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/**
- * Chiffrement des secrets qui doivent être conservés (mot de passe Kodi, exigé à chaque requête
- * en authentification Basic). Isolé derrière une interface pour garder la logique testable en JVM.
- */
+/** Isolé derrière une interface pour garder la logique testable en JVM. */
 interface SecretStore {
-    /** Chiffre [plain] ; lève une exception plutôt que de renvoyer le texte en clair. */
+    /** Lève une exception plutôt que de renvoyer le texte en clair. */
     fun encrypt(plain: String): String
 
     /**
-     * Déchiffre une valeur produite par [encrypt] en distinguant un secret PERDU pour de bon
-     * ([Decryption.Lost] : clé absente ou invalidée, données abîmées — à purger) d'un échec du
-     * MOMENT ([Decryption.Unavailable] : Keystore occupé ou indisponible — à conserver).
-     * Un secret ABSENT ne passe jamais par ici : c'est l'absence de la clé chiffrée dans les
-     * extras de l'appareil ([DeviceSecrets.reveal] distingue les cas).
+     * Distingue un secret PERDU ([Decryption.Lost] : à purger) d'un échec du MOMENT
+     * ([Decryption.Unavailable] : Keystore occupé, à conserver).
      */
     fun open(encoded: String): Decryption
 
-    /** Texte en clair, ou `null` si [open] n'a pas pu déchiffrer (perdu ou indisponible). */
+    /** `null` si perdu ou indisponible. */
     fun decrypt(encoded: String): String? = (open(encoded) as? Decryption.Plain)?.value
 }
 
-/** Résultat typé de [SecretStore.open]. */
 sealed interface Decryption {
-    /** Secret déchiffré ; [toString] ne le révèle pas (journaux). */
+    /** [toString] ne le révèle pas (journaux). */
     class Plain(val value: String) : Decryption {
         override fun equals(other: Any?): Boolean = other is Plain && other.value == value
         override fun hashCode(): Int = value.hashCode()
         override fun toString(): String = "Plain(***)"
     }
 
-    /** Définitivement illisible (clé perdue ou invalidée, chiffré abîmé) : le secret peut être purgé. */
+    /** Clé perdue ou invalidée, chiffré abîmé : peut être purgé. */
     data object Lost : Decryption
 
-    /** Erreur passagère du Keystore : le secret est peut-être intact, il ne faut surtout pas l'effacer. */
+    /** Le secret est peut-être intact : ne surtout pas l'effacer. */
     data object Unavailable : Decryption
 
     companion object {
         /**
-         * Classe une exception levée pendant le déchiffrement : seules celles qui prouvent que le
-         * chiffré ne pourra plus jamais être lu donnent [Lost] (clé invalidée ou irrécupérable,
-         * étiquette GCM fausse, données tronquées ou Base64 invalide) ; tout le reste
-         * ([ProviderException], [java.io.IOException], [java.security.KeyStoreException]…) est
-         * considéré comme passager ([Unavailable]), pour ne jamais détruire un secret par erreur.
+         * Seules les exceptions qui prouvent que le chiffré ne sera plus jamais lisible donnent [Lost] ; tout
+         * le reste est passager ([Unavailable]), pour ne jamais détruire un secret par erreur.
          */
         fun ofFailure(e: Throwable): Decryption = when (e) {
             is KeyPermanentlyInvalidatedException, is UnrecoverableKeyException,
@@ -69,22 +59,19 @@ sealed interface Decryption {
 }
 
 /**
- * AES-GCM avec une clé générée dans l'Android Keystore : non exportable, elle ne quitte jamais
- * le matériel sécurisé (ou le processus keystore) et disparaît avec l'application.
+ * Clé AES-GCM non exportable de l'Android Keystore, disparaît avec l'application.
  * Format : Base64(IV de 12 octets ‖ texte chiffré + étiquette).
  */
 class KeystoreSecretStore(private val alias: String = "kodifin_secrets") : SecretStore {
-
-    /** Clé existante, ou `null` si elle a disparu (données effacées, restauration sur un autre téléphone). */
+    /** `null` si elle a disparu (données effacées, restauration sur un autre téléphone). */
     private fun existingKey(): SecretKey? {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         return keyStore.getKey(alias, null) as? SecretKey
     }
 
     /**
-     * Clé de chiffrement, créée si besoin. Seul [encrypt] la crée : au déchiffrement, une clé
-     * absente signifie que les anciens chiffrés sont perdus, et en recréer une sous le même
-     * alias masquerait cette perte (le déchiffrement échouerait de toute façon).
+     * Seul [encrypt] la crée : au déchiffrement, une clé absente signifie que les anciens chiffrés sont
+     * perdus, et en recréer une sous le même alias masquerait cette perte.
      */
     private fun key(): SecretKey {
         existingKey()?.let { return it }
@@ -124,7 +111,6 @@ class KeystoreSecretStore(private val alias: String = "kodifin_secrets") : Secre
     } catch (e: IllegalArgumentException) {
         Decryption.ofFailure(e)
     } catch (e: java.io.IOException) {
-        // Chargement du Keystore impossible pour le moment.
         Decryption.ofFailure(e)
     } catch (e: ProviderException) {
         // Keystore occupé ou indisponible : passager, le secret est conservé.

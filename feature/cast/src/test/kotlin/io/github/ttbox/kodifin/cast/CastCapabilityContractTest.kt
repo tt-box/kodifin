@@ -7,11 +7,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import kotlin.coroutines.EmptyCoroutineContext
 
-/**
- * Contrat des capacités appliqué à [CastController] (y compris ses interfaces facultatives :
- * pistes, vitesse, modes, file, images, alimentation, transfert), le SDK Cast étant remplacé
- * par un faux [CastPlatform] : la route de l'appareil ouvre aussitôt une session.
- */
 class CastCapabilityContractTest {
     private class Media : CastMediaPort {
         override val title: String? = "Film"
@@ -34,7 +29,7 @@ class CastCapabilityContractTest {
         override var isMute = false
     }
 
-    /** Faux SDK : une seule route, dont la sélection ouvre une session (avec ou sans lecteur). */
+    /** Une seule route, dont la sélection ouvre une session (avec ou sans lecteur). */
     private class Platform(private val withMedia: Boolean) : CastPlatform {
         private val route = CastRoute(ROUTE_ID, "192.168.1.20", "cast-salon")
         private val listeners = mutableListOf<CastSessionEvents>()

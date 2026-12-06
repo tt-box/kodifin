@@ -40,13 +40,8 @@ import androidx.glance.text.TextStyle
 import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.container
 
-/**
- * Widget « Raccourci appareil » (1 × 1) : ouvre la télécommande de l'appareil ; bouton de réveil
- * (Wake-on-LAN) quand il est configuré, dans une zone distincte de 48 dp (à droite si la largeur
- * le permet, sinon en bas) qui ne chevauche pas celle d'ouverture. Aucune connexion à l'affichage.
- */
+/** Réveil dans une zone distincte de 48 dp (à droite si la largeur le permet, sinon en bas). Aucune connexion à l'affichage. */
 class DeviceShortcutWidget : GlanceAppWidget() {
-    /** Taille réelle : la disposition dépend de la place disponible. */
     override val sizeMode = SizeMode.Exact
 
     override suspend fun onDelete(context: Context, glanceId: GlanceId) = forgetWidget(context, glanceId)
@@ -78,7 +73,6 @@ class DeviceShortcutWidget : GlanceAppWidget() {
         }
     }
 
-    /** Zone d'ouverture de la télécommande : icône (si la place le permet) et nom ou état. */
     @Composable
     private fun Open(m: WidgetUiModel, modifier: GlanceModifier, icon: Boolean) {
         val ctx = LocalContext.current
@@ -103,7 +97,6 @@ class DeviceShortcutWidget : GlanceAppWidget() {
         }
     }
 
-    /** Zone de réveil, séparée de la zone d'ouverture. */
     @Composable
     private fun Wake(modifier: GlanceModifier) {
         Box(modifier.clickable(actionRunCallback<WakeAction>()), contentAlignment = Alignment.Center) {
@@ -117,13 +110,10 @@ class DeviceShortcutWidget : GlanceAppWidget() {
     }
 
     private companion object {
-        /** Zone tactile minimale recommandée. */
         val TOUCH = 48.dp
 
-        /** Largeur à partir de laquelle le réveil se place à droite plutôt qu'en bas. */
         val SIDE_BY_SIDE_WIDTH = 100.dp
 
-        /** Hauteur de la zone d'ouverture en dessous de laquelle l'icône est masquée. */
         val ICON_MIN_HEIGHT = 64.dp
     }
 }

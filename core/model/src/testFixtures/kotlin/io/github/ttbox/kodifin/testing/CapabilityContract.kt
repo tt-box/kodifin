@@ -56,35 +56,22 @@ fun UnsupportedAction.dependsOnContent(): Boolean = when (this) {
 }
 
 /**
- * Contrat des capacités : ce qu'un contrôleur annonce ne doit jamais lever
- * [UnsupportedActionException]. L'interface se fie à ces annonces pour afficher les commandes :
- * une capacité annoncée mais absente donnerait un bouton qui répond « non pris en charge ».
- *
- * Sont annoncés :
- * - [RemoteController.capabilities] et [RemoteController.supportedKeys] ;
- * - chaque interface facultative `Supports*` implémentée (`MediaControls.kt`,
- *   `MediaTransfer.kt`) : l'interface affiche la fonction dès que le contrôleur l'implémente,
- *   sauf si [DeclaresAvailability.isAvailable] la déclare impossible (même règle que
- *   `RemoteFeatures.of` côté application) ; les méthodes d'une fonction ainsi masquée ne sont
- *   pas appelées. [SupportsUiCommands.uiCommand] n'est essayée que pour les commandes de
- *   [SupportsUiCommands.uiCommands], [SupportsPower.power] que pour les actions renvoyées par
- *   [SupportsPower.availablePowerActions] (aucune si cette liste n'a pu être lue), en dernier.
- *
- * Chaque action est appelée une fois, avec des arguments neutres. Les autres erreurs (appareil
- * injoignable, non connecté, rien en lecture…) sont tolérées, ainsi que les refus liés au
- * contenu ([dependsOnContent]) : le contrat porte sur la cohérence des annonces, pas sur le
- * réseau. L'appareil du contrôleur doit donc pointer vers une adresse qui refuse vite
- * (127.0.0.1:1) ou un faux transport.
- *
- * NOW_PLAYING n'a pas d'action propre : on vérifie que [RemoteController.playbackState] n'est
- * pas le flux vide par défaut, qu'il ne lève pas « non pris en charge » et qu'il ne se termine
- * pas sans rien émettre. Le flux est observé au plus [nowPlayingProbeMs] ms : un flux qui attend
- * (sondage, appareil injoignable) est accepté.
- *
- * [knownGaps] : manquements connus, tolérés TEMPORAIREMENT, désignés par leur libellé tel
- * qu'il apparaît dans le message d'échec (ex. `SupportsQueue.clearQueue`). Une exception
- * devenue inutile (l'appel ne lève plus « non pris en charge ») fait échouer le contrat, pour
- * qu'elle soit retirée.
+ * Ce qu'un contrôleur annonce ne doit jamais lever [UnsupportedActionException] : l'interface s'y
+ * fie pour afficher les commandes. Sont annoncés [RemoteController.capabilities],
+ * [RemoteController.supportedKeys] et chaque interface `Supports*` implémentée, sauf si
+ * [DeclaresAvailability.isAvailable] la masque (même règle que `RemoteFeatures.of`).
+ * [SupportsUiCommands.uiCommand] n'est essayée que pour [SupportsUiCommands.uiCommands],
+ * [SupportsPower.power] que pour [SupportsPower.availablePowerActions], en dernier.
+ * 
+ * Chaque action est appelée une fois avec des arguments neutres ; les autres erreurs et les refus
+ * liés au contenu ([dependsOnContent]) sont tolérés. L'appareil doit pointer vers une adresse qui
+ * refuse vite (127.0.0.1:1) ou un faux transport.
+ * 
+ * NOW_PLAYING : [RemoteController.playbackState] ne doit être ni le flux vide par défaut, ni lever
+ * « non pris en charge », ni se terminer sans émettre ; observé au plus [nowPlayingProbeMs] ms.
+ * 
+ * [knownGaps] : manquements tolérés TEMPORAIREMENT, par libellé d'échec (ex. `SupportsQueue.clearQueue`) ;
+ * une exception devenue inutile fait échouer le contrat pour qu'elle soit retirée.
  */
 suspend fun assertHonorsCapabilities(
     controller: RemoteController,
@@ -127,12 +114,12 @@ suspend fun assertHonorsCapabilities(
     }
 }
 
-/** Échecs relevés au fil du contrat ; [gapsSeen] : manquements connus effectivement rencontrés. */
+/** [gapsSeen] : manquements connus effectivement rencontrés. */
 private class ContractRun(private val knownGaps: Set<String>) {
     val failures = mutableListOf<String>()
     val gapsSeen = mutableSetOf<String>()
 
-    /** Appelle [block] ; seul un « non pris en charge » qui ne dépend pas du contenu est retenu. */
+    /** Seul un « non pris en charge » qui ne dépend pas du contenu est retenu. */
     suspend fun attempt(label: String, block: suspend () -> Unit) {
         val error = try {
             block()
@@ -150,7 +137,6 @@ private class ContractRun(private val knownGaps: Set<String>) {
     }
 }
 
-/** Appelle les méthodes de chaque interface `Supports*` implémentée par [controller]. */
 private suspend fun ContractRun.checkOptionalFeatures(controller: RemoteController) {
     val availability = controller as? DeclaresAvailability
     fun available(feature: ControlFeature) = availability?.isAvailable(feature) ?: true
@@ -254,5 +240,4 @@ private suspend fun ContractRun.checkOptionalFeatures(controller: RemoteControll
     }
 }
 
-/** Identifiant neutre d'élément, de cible ou d'image. */
 private const val NEUTRAL_ID = "1"

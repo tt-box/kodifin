@@ -2,10 +2,7 @@ package io.github.ttbox.kodifin.data
 
 import java.security.GeneralSecurityException
 
-/**
- * Faux chiffrement pour les tests JVM (pas d'Android Keystore) : réversible, mais le texte
- * chiffré ne contient jamais le texte en clair (inversé et préfixé).
- */
+/** Réversible, mais le chiffré ne contient jamais le texte en clair (inversé et préfixé). */
 class FakeSecretStore : SecretStore {
     var failEncrypt = false
     val decrypted = mutableListOf<String>()
@@ -18,7 +15,7 @@ class FakeSecretStore : SecretStore {
     /** Simule un Keystore momentanément indisponible (occupé, ProviderException…). */
     var unavailable = false
 
-    /** Fil d'exécution de chaque déchiffrement (vérifie qu'il ne s'agit pas du thread principal). */
+    /** Vérifie que le déchiffrement n'a pas lieu sur le thread principal. */
     val openThreads = mutableListOf<String>()
 
     override fun open(encoded: String): Decryption {

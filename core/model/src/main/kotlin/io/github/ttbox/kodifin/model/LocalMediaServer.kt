@@ -16,13 +16,12 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Fichier publié : nom (avec extension, utile aux lecteurs), type, taille et ouverture à un décalage. */
+/** [name] : avec extension, utile aux lecteurs. */
 class LocalMedia(
     val name: String,
     val mimeType: String,
-    /** Taille en octets ; négative si inconnue (pas de reprise ni de saut possible). */
+    /** Négative si inconnue (pas de reprise ni de saut possible). */
     val length: Long,
-    /** Flux positionné à [offset] octets du début. */
     val open: (offset: Long) -> InputStream,
 )
 
@@ -53,10 +52,9 @@ class LocalMediaServer(
 
     val isRunning: Boolean get() = socket?.isClosed == false
 
-    /** Nombre de fichiers publiés. */
     val publishedCount: Int get() = media.size
 
-    /** Démarre (si besoin) sur [bindAddress], port libre choisi par le système. */
+    /** Port libre choisi par le système. */
     @Synchronized
     fun start(bindAddress: InetAddress) {
         if (isRunning && host == bindAddress.hostAddress) return
@@ -79,7 +77,6 @@ class LocalMediaServer(
         executor.execute { acceptLoop(server, executor) }
     }
 
-    /** Arrête le serveur et oublie tous les fichiers publiés. */
     @Synchronized
     fun stop() {
         media.clear()
@@ -91,9 +88,8 @@ class LocalMediaServer(
     }
 
     /**
-     * Publie [item] et renvoie son adresse ; le serveur doit être démarré. Synchronisé avec
-     * [start]/[stop] : le socket et l'hôte lus ici restent cohérents, et une publication
-     * concurrente d'un arrêt n'est pas conservée après lui.
+     * Le serveur doit être démarré. Synchronisé avec [start]/[stop] : une publication concurrente
+     * d'un arrêt n'est pas conservée après lui.
      */
     @Synchronized
     fun publish(item: LocalMedia): String {
@@ -105,7 +101,6 @@ class LocalMediaServer(
         return "http://$address:${server.localPort}/m/$token/${encodeName(item.name)}"
     }
 
-    /** Retire un fichier publié (adresse renvoyée par [publish]). */
     fun unpublish(url: String) {
         tokenOf(url)?.let(media::remove)
     }
@@ -287,22 +282,18 @@ class LocalMediaServer(
 
         private val TOKEN = Regex("^/m/([0-9a-f]{32})(/[^?#]*)?(\\?.*)?$")
 
-        /** Jeton d'un chemin ou d'une adresse `…/m/<jeton>/<nom>`, `null` sinon. */
         internal fun tokenOf(pathOrUrl: String): String? {
             val path = pathOrUrl.substringAfter("://", "").let { if (it.isEmpty()) pathOrUrl else "/" + it.substringAfter('/', "") }
             return TOKEN.find(path)?.groupValues?.get(1)
         }
 
-        /** Nom de fichier sûr dans une URL (extension conservée pour que le lecteur devine le format). */
+        /** Extension conservée pour que le lecteur devine le format. */
         internal fun encodeName(name: String): String {
             val clean = name.replace(Regex("[\\\\/\\p{Cntrl}]"), "_").ifBlank { "media" }.take(120)
             return URLEncoder.encode(clean, "UTF-8").replace("+", "%20")
         }
 
-        /**
-         * Plage `bytes=a-b`, `bytes=a-` ou `bytes=-n` (une seule) ; `null` si invalide ou hors du
-         * fichier de [length] octets.
-         */
+        /** Une seule plage `bytes=a-b`, `bytes=a-` ou `bytes=-n` ; `null` si invalide ou hors du fichier. */
         internal fun parseRange(header: String, length: Long): LongRange? {
             val spec = header.trim().removePrefix("bytes=").takeIf { header.trim().startsWith("bytes=") } ?: return null
             if (',' in spec || length <= 0) return null
@@ -319,7 +310,7 @@ class LocalMediaServer(
             }
         }
 
-        /** Ligne terminée par CRLF (ou LF), bornée ; `null` en fin de flux. */
+        /** CRLF ou LF, bornée ; `null` en fin de flux. */
         private fun readLine(input: InputStream): String? {
             val sb = StringBuilder()
             while (true) {

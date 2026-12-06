@@ -103,6 +103,8 @@ android {
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
         // Cible Android 16 (API 36) volontaire.
         disable += "OldTargetApi"
+        // Code mort : ressources et identifiants jamais référencés (:feature:cast compris).
+        error += setOf("UnusedResources", "UnusedIds")
     }
 
     packaging {

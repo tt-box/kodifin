@@ -21,10 +21,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
-/**
- * Connexion ADB classique : la poignée de main peut attendre l'acceptation de la clé (délai long),
- * mais une fois connectée, une commande sans réponse échoue au délai de lecture court.
- */
 class AdbClassicConnectionTest {
     @Test
     fun `handshake waits for key approval but commands use the short read timeout`() {
@@ -48,7 +44,7 @@ class AdbClassicConnectionTest {
                 }
             })
             val dadb = AdbClassicConnection.open(
-                "127.0.0.1", server.localPort, AdbKeys.load(keys),
+                "127.0.0.1", server.localPort, AdbKeys.load(FileAdbKeyStorage(keys)),
                 connectTimeoutMs = 2_000, handshakeTimeoutMs = HANDSHAKE_TIMEOUT_MS, readTimeoutMs = READ_TIMEOUT_MS,
             ) { client.set(it) }
             try {
@@ -96,7 +92,7 @@ class AdbClassicConnectionTest {
                 server.accept().close()
                 gone
             })
-            val shell = DadbShell("127.0.0.1", server.localPort, keys, timeoutMs = 2_000)
+            val shell = DadbShell("127.0.0.1", server.localPort, FileAdbKeyStorage(keys), timeoutMs = 2_000)
             val pending = async(Dispatchers.IO) { shell.shell("echo") }
             assertTrue(handshakeStarted.await(10, TimeUnit.SECONDS))
             // Garde-fou bien en deçà des 30 s de la poignée de main : seul l'abandon peut rendre la main.
@@ -105,7 +101,6 @@ class AdbClassicConnectionTest {
                 shell.shell("echo")
                 fail("la connexion refusée aurait dû échouer")
             } catch (_: RemoteException) {
-                // Attendu : connexion fermée par l'appareil.
             }
             assertTrue("socket de la poignée de main fermé", clientGone.get(10, TimeUnit.SECONDS))
             shell.close()

@@ -17,7 +17,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import kotlin.test.assertFailsWith
 
-/** Le contrat des capacités vérifie aussi le flux d'état annoncé par NOW_PLAYING. */
 class CapabilityContractSelfTest {
     private fun controller(state: () -> Flow<PlaybackState>?) = object : RemoteController {
         override val device = Device("c", "Contrat", DeviceKind.ROKU, "127.0.0.1", 1)

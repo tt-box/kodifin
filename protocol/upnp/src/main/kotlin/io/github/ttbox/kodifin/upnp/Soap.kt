@@ -16,7 +16,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okio.ByteString
 import java.io.IOException
 
-/** Échappement XML minimal pour les arguments SOAP et les métadonnées DIDL-Lite. */
+/** Pour les arguments SOAP et les métadonnées DIDL-Lite. */
 fun xmlEscape(value: String): String = buildString(value.length) {
     value.forEach { c ->
         when (c) {
@@ -30,17 +30,11 @@ fun xmlEscape(value: String): String = buildString(value.length) {
     }
 }
 
-/**
- * Faute SOAP renvoyée par l'appareil : [description] est son texte (`errorDescription`),
- * transmis tel quel avec [errorCode].
- */
+/** [description] (`errorDescription`) vient de l'appareil. */
 class UpnpSoapFault(val errorCode: String?, val description: String?) :
     RemoteException(RemoteError.DeviceRefused(detail = description, code = errorCode))
 
-/**
- * Client d'actions SOAP UPnP. [maxBodyBytes] borne la réponse lue en mémoire (un appareil
- * défaillant ou hostile ne doit pas pouvoir épuiser la mémoire).
- */
+/** [maxBodyBytes] : un appareil défaillant ou hostile ne doit pas épuiser la mémoire. */
 class SoapClient(private val http: OkHttpClient, private val maxBodyBytes: Long = DEFAULT_MAX_BODY_BYTES) {
 
     fun envelope(serviceType: String, action: String, args: List<Pair<String, String>>): String = buildString {
@@ -52,7 +46,7 @@ class SoapClient(private val http: OkHttpClient, private val maxBodyBytes: Long 
         append("</u:").append(action).append("></s:Body></s:Envelope>")
     }
 
-    /** Invoque [action] et renvoie les arguments de sortie (nom local → texte). */
+    /** Arguments de sortie : nom local → texte. */
     suspend fun invoke(
         controlUrl: String,
         serviceType: String,
@@ -101,10 +95,7 @@ class SoapClient(private val http: OkHttpClient, private val maxBodyBytes: Long 
         return out
     }
 
-    /**
-     * Lit le corps (faute SOAP d'un statut 500 comprise) sans dépasser [maxBodyBytes] : au plus
-     * `maxBodyBytes + 1` octets sont demandés, jamais le corps entier.
-     */
+    /** Au plus `maxBodyBytes + 1` octets demandés, jamais le corps entier. */
     private fun readBounded(response: Response, host: String): String {
         val body = response.body
         val tooLarge = { RemoteException(RemoteError.ResponseTooLarge(host, maxBodyBytes)) }
@@ -118,7 +109,6 @@ class SoapClient(private val http: OkHttpClient, private val maxBodyBytes: Long 
             if (charset == Charsets.UTF_8 && buffer.size >= 3 && buffer.rangeEquals(0, UTF8_BOM)) buffer.skip(3)
             buffer.readString(charset)
         } catch (e: IOException) {
-            // Corps interrompu : la réponse est inutilisable.
             throw RemoteException(RemoteError.Interrupted(host), e)
         }
     }
@@ -126,7 +116,7 @@ class SoapClient(private val http: OkHttpClient, private val maxBodyBytes: Long 
     private companion object {
         val UTF8_BOM = ByteString.of(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
 
-        /** `urn:<domaine>:service:<type>:<version>` (UPnP Device Architecture), ASCII seulement. */
+        /** UPnP Device Architecture, ASCII seulement. */
         val SERVICE_TYPE = Regex("^urn:[A-Za-z0-9][A-Za-z0-9.-]*:service:[A-Za-z0-9_.-]+:[0-9]+$")
     }
 }

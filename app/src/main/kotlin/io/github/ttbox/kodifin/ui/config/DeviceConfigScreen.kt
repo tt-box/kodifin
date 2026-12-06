@@ -124,7 +124,6 @@ fun DeviceConfigScreen(
     onBack: () -> Unit,
     /** Identifiant d'un appareil enregistré à modifier (prioritaire sur [prefillJson]). */
     editDeviceId: String? = null,
-    /** Emplacement optionnel sous les identifiants ; `null` : rien n'est affiché. */
     accountExtras: AccountExtras? = null,
     /** Fire TV / Android TV : ouvre l'appairage en débogage sans fil (Android 11+). */
     onAdbPairing: () -> Unit = {},
@@ -166,7 +165,6 @@ private fun DeviceConfigForm(
     onBack: () -> Unit,
     accountExtras: AccountExtras? = null,
     onAdbPairing: () -> Unit = {},
-    /** Un mot de passe enregistré était illisible et vient d'être effacé : le signaler. */
     storedSecretLost: Boolean = false,
 ) {
     val context = LocalContext.current
@@ -191,7 +189,6 @@ private fun DeviceConfigForm(
     // ne reçoit pas l'ancien mot de passe, cf. buildDevice).
     val storedPasswordExists = editing && prefill?.extras?.containsKey(DeviceSecrets.ENCRYPTED_PASSWORD) == true
 
-    // Options : mode de connexion, délai, réseau, WebSocket Kodi, Wake-on-LAN…
     val initial = remember(prefill) { DeviceOptions.read(prefill) }
     var advancedOpen by rememberSaveable { mutableStateOf(false) }
     var mode by rememberSaveable { mutableStateOf(initial.mode) }
@@ -208,7 +205,6 @@ private fun DeviceConfigForm(
     var wolPort by rememberSaveable { mutableStateOf(initial.wolPort) }
     var wolAuto by rememberSaveable { mutableStateOf(initial.wolAuto) }
     var basePath by rememberSaveable { mutableStateOf(initial.basePath) }
-    // Empreinte du certificat de confiance (mode non vérifié) et options propres à Plex.
     var tlsPin by rememberSaveable { mutableStateOf(initial.tlsPin) }
     var plexClientId by rememberSaveable { mutableStateOf(initial.plexClientId) }
     // Jeton saisi : jamais dans le Bundle d'état sauvegardé (comme le mot de passe).
@@ -265,7 +261,7 @@ private fun DeviceConfigForm(
         locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
 
-    /** Valide le formulaire et construit l'appareil, ou affiche l'erreur et renvoie `null`. */
+    /** Affiche l'erreur et renvoie `null` si le formulaire est invalide. */
     fun draftOrNull(): DeviceDraft? {
         error = (ConfigValidation.error(kind, host, port, location, username, password) ?: DeviceOptions.error(kind, options))
             ?.resolve(resources)
@@ -301,7 +297,7 @@ private fun DeviceConfigForm(
     var installationId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { installationId = context.container.devices.installationId() }
 
-    /** Quick Connect réussi : enregistre l'appareil avec le jeton, sans aucun mot de passe. */
+    /** Quick Connect : enregistré avec le jeton, sans mot de passe. */
     fun saveWithToken(token: String, userId: String, userName: String) {
         val draft = draftOrNull() ?: return
         // Jeton en clair dans ce brouillon seulement : le dépôt le chiffre avant écriture.
@@ -341,7 +337,6 @@ private fun DeviceConfigForm(
         }
     }
 
-    // --- Sections du formulaire, disposées en une ou deux colonnes selon la largeur.
     val deviceSection: @Composable () -> Unit = {
         FormSection(stringResource(R.string.config_section_device)) {
             if (prefill == null) {
@@ -372,7 +367,6 @@ private fun DeviceConfigForm(
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
-                // Hôte et port sur la même ligne : le port est court, l'adresse prend la place.
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                     OutlinedTextField(
                         host, { host = it },
@@ -717,7 +711,6 @@ private fun DeviceConfigForm(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 if (wide) {
-                    // Tablette : connexion à gauche, options avancées toujours visibles à droite.
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             deviceSection()
@@ -729,7 +722,6 @@ private fun DeviceConfigForm(
                         }
                     }
                 } else {
-                    // Téléphone : une colonne, options avancées repliables.
                     deviceSection()
                     connectionSection()
                     credentialsSection()
@@ -746,7 +738,6 @@ private fun DeviceConfigForm(
     }
 }
 
-/** Bloc titré du formulaire ; repliable si [onToggle] est fourni. */
 @Composable
 private fun FormSection(
     title: String,
@@ -773,7 +764,6 @@ private fun FormSection(
     }
 }
 
-/** Choix HTTP / HTTPS / HTTPS non vérifié, avec avertissement pour ce dernier. */
 @Composable
 private fun ConnectionModeChooser(mode: ConnectionMode, onChange: (ConnectionMode) -> Unit) {
     Text(stringResource(R.string.config_connection_mode), style = MaterialTheme.typography.titleSmall)
@@ -797,7 +787,6 @@ private fun ConnectionModeChooser(mode: ConnectionMode, onChange: (ConnectionMod
     }
 }
 
-/** Certificat épinglé (mode non vérifié), ou avertissement si aucun ne l'est encore. */
 @Composable
 private fun TrustedCertificate(pin: String, onForget: () -> Unit) {
     if (pin.isBlank()) {
@@ -825,7 +814,6 @@ private fun WarningCard(text: String, action: (@Composable () -> Unit)? = null) 
     }
 }
 
-/** Résultat du test : titre, conseil, empreinte du certificat et actions de confiance. */
 @Composable
 private fun TestResultView(result: ConnectionTestResult, onUseInsecure: (() -> Unit)?, onTrust: (() -> Unit)?) {
     val success = result is ConnectionTestResult.Success

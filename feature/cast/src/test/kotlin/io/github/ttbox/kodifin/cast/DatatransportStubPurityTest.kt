@@ -5,11 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Vérifie la promesse « rien n'est envoyé » : les stubs ne référencent que leur propre paquet,
- * quelques types de base Java et android.content.Context. Aucun réseau, fichier, thread,
- * réflexion, ni invokedynamic. Ajouter un type ici exige de justifier qu'il ne peut rien émettre.
- */
+/** Ajouter un type autorisé exige de justifier qu'il ne peut rien émettre. */
 class DatatransportStubPurityTest {
     private val allowed = setOf(
         "android/content/Context",

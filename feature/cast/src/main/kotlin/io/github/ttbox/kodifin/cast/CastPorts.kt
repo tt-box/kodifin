@@ -5,10 +5,8 @@ package io.github.ttbox.kodifin.cast
  * ces interfaces et se teste avec des faux ; le câblage réel est dans [SdkCastPlatform].
  */
 
-/** Route MediaRouter compatible Cast, réduite à ce qui sert à la retrouver. */
 data class CastRoute(val id: String, val host: String?, val deviceId: String?)
 
-/** Métadonnées du média en cours, telles que publiées par l'application émettrice. */
 data class CastNowPlaying(
     val title: String? = null,
     val subtitle: String? = null,
@@ -24,16 +22,14 @@ data class CastNowPlaying(
 
 enum class CastTrackType { AUDIO, TEXT, VIDEO }
 
-/** Piste du média (MediaTrack) : identifiant Cast, nature, nom et langue. */
 data class CastTrack(val id: Long, val type: CastTrackType, val name: String?, val language: String?)
 
-/** Élément de la file du récepteur (MediaQueueItem). */
 data class CastQueueItem(val itemId: Int, val title: String?, val subtitle: String?, val imageUrl: String?)
 
-/** Modes de répétition de la file Cast (MediaStatus.REPEAT_MODE_*). */
+/** MediaStatus.REPEAT_MODE_*. */
 enum class CastRepeat { OFF, ALL, SINGLE, ALL_AND_SHUFFLE }
 
-/** Lecteur distant (RemoteMediaClient). Les membres à valeur par défaut sont facultatifs. */
+/** RemoteMediaClient. Les membres à valeur par défaut sont facultatifs. */
 interface CastMediaPort {
     val title: String?
     val isPlaying: Boolean
@@ -47,7 +43,7 @@ interface CastMediaPort {
     val queueItems: List<CastQueueItem> get() = emptyList()
     val currentItemId: Int? get() = null
 
-    /** Adresse du média en cours (contentUrl, sinon contentId s'il s'agit d'une URL). */
+    /** contentUrl, sinon contentId s'il s'agit d'une URL. */
     val contentUrl: String? get() = null
     val contentType: String? get() = null
 
@@ -65,19 +61,12 @@ interface CastMediaPort {
     suspend fun previous()
     suspend fun seek(positionMs: Long)
 
-    /**
-     * Charge et lance un média avec les [options] (style des sous-titres, plafond de débit) ;
-     * lève [io.github.ttbox.kodifin.model.RemoteException] si refusé.
-     */
     suspend fun load(url: String, contentType: String, title: String, options: CastLoadOptions)
 
-    /** Applique le style des sous-titres au média en cours (RemoteMediaClient.setTextTrackStyle). */
     suspend fun setTextTrackStyle(style: CastSubtitleStyle)
 }
 
-/** Session Cast (CastSession). */
 interface CastSessionPort {
-    /** Identifiant de l'appareil Cast de la session. */
     val deviceId: String?
     val isConnected: Boolean
     val isConnecting: Boolean
@@ -98,25 +87,20 @@ interface CastSessionPort {
 interface CastSessionEvents {
     fun started(session: CastSessionPort)
 
-    /**
-     * Échec d'ouverture ou de reprise de la session de l'appareil [deviceId] : [code] d'erreur
-     * Cast du SDK et, s'il le fournit, son libellé [detail] (texte du SDK, jamais rédigé ici).
-     */
+    /** [detail] : libellé du SDK s'il le fournit, jamais rédigé ici. */
     fun failed(deviceId: String?, code: Int, detail: String? = null)
 
-    /** Fin de la session de l'appareil [deviceId] (arrêt, coupure réseau, autre émetteur…). */
     fun ended(deviceId: String?) {}
 }
 
-/** Accès au SessionManager et au MediaRouter (thread principal). */
+/** Thread principal. */
 interface CastPlatform {
-    /** Initialise le SDK si besoin ; lève RemoteException s'il est indisponible. */
     suspend fun ready()
     fun routes(): List<CastRoute>
     fun currentSession(): CastSessionPort?
     fun selectRoute(route: CastRoute)
     fun endCurrentSession()
 
-    /** Écoute les ouvertures de session jusqu'à la fermeture du résultat. */
+    /** Jusqu'à la fermeture du résultat. */
     fun listen(events: CastSessionEvents): AutoCloseable
 }

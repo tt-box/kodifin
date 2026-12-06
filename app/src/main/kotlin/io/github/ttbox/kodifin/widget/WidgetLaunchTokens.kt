@@ -4,14 +4,10 @@ import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Canal interne entre l'activité relais des widgets ([WidgetLaunchActivity], non exportée) et
- * MainActivity (exportée) : l'appareil à ouvrir n'est jamais lu dans l'intent reçu, seulement un
- * jeton aléatoire à usage unique émis par le relais dans ce processus. Une autre application ne
- * peut donc pas faire ouvrir une télécommande (connexion, réveil automatique) sans geste de
- * l'utilisateur sur un widget.
+ * MainActivity (exportée) ne lit jamais l'appareil dans l'intent, seulement un jeton aléatoire à usage
+ * unique émis par le relais non exporté : une autre application ne peut pas faire ouvrir une télécommande.
  */
 class WidgetLaunchTokens(
-    /** Horloge (ms) : un jeton expire après [ttlMs]. */
     private val clock: () -> Long = System::currentTimeMillis,
     private val ttlMs: Long = TTL_MS,
     private val newToken: () -> String = ::randomToken,
@@ -20,7 +16,6 @@ class WidgetLaunchTokens(
 
     private val pending = ConcurrentHashMap<String, Pending>()
 
-    /** Émet un jeton à usage unique pour ouvrir la télécommande de [deviceId]. */
     fun issue(deviceId: String): String {
         val now = clock()
         pending.entries.removeIf { now - it.value.issuedAt > ttlMs }
@@ -29,7 +24,7 @@ class WidgetLaunchTokens(
         return token
     }
 
-    /** Appareil associé à [token] s'il a été émis ici, n'a pas servi et n'a pas expiré ; consommé. */
+    /** Consommé ; `null` s'il n'a pas été émis ici, a déjà servi ou a expiré. */
     fun consume(token: String?): String? {
         if (token.isNullOrBlank()) return null
         val entry = pending.remove(token) ?: return null
@@ -37,7 +32,7 @@ class WidgetLaunchTokens(
     }
 
     companion object {
-        /** Durée de validité d'un jeton : le temps de lancer MainActivity. */
+        /** Le temps de lancer MainActivity. */
         const val TTL_MS = 60_000L
 
         private val random = SecureRandom()

@@ -4,7 +4,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import java.util.Locale
 
-/** Touches logiques de la télécommande, traduites par chaque protocole. */
 enum class RemoteKey {
     UP, DOWN, LEFT, RIGHT, SELECT, BACK, HOME, MENU, INFO,
     PLAY_PAUSE, STOP, NEXT, PREVIOUS, REWIND, FAST_FORWARD,
@@ -24,14 +23,13 @@ data class PlaybackState(
     val seriesTitle: String? = null,
     val season: Int? = null,
     val episode: Int? = null,
-    /** Musique : artiste et album (affichés sous le titre). */
     val artist: String? = null,
     val album: String? = null,
     /** Application qui diffuse (Chromecast : « YouTube », « Netflix »…). */
     val appName: String? = null,
-    /** Pochette ou affiche, clé à passer à [SupportsImages.image] ; `null` sans image. */
+    /** Clé à passer à [SupportsImages.image] ; `null` sans image. */
     val artworkKey: String? = null,
-    /** Image de fond (fanart de la série ou du film), même principe que [artworkKey]. */
+    /** Fanart de la série ou du film, même principe que [artworkKey]. */
     val backdropKey: String? = null,
 )
 
@@ -42,23 +40,14 @@ fun PlaybackState.episodeCode(): String? = when {
     else -> null
 }
 
-/**
- * Levée quand une action n'existe pas pour le protocole de l'appareil. [action] dit laquelle,
- * [kind] le type d'appareil concerné s'il est utile au libellé ; le message ne sert qu'aux journaux.
- */
+/** [kind] : type d'appareil, s'il est utile au libellé. Le message ne sert qu'aux journaux. */
 class UnsupportedActionException(val action: UnsupportedAction, val kind: DeviceKind? = null, cause: Throwable? = null) :
     UnsupportedOperationException("Non pris en charge : $action" + kind?.let { " ($it)" }.orEmpty(), cause)
 
-/**
- * Erreur de communication avec l'appareil. [reason] dit ce qui s'est passé et se traduit
- * dans l'application ; le message (dérivé de la raison) ne sert qu'aux journaux.
- */
+/** [reason] se traduit dans l'application ; le message ne sert qu'aux journaux. */
 open class RemoteException(val reason: RemoteError, cause: Throwable? = null) : Exception(reason.toString(), cause)
 
-/**
- * Contrat commun à tous les protocoles. Les implémentations ne doivent rien envoyer
- * ailleurs qu'à l'appareil piloté (pas de télémétrie).
- */
+/** Les implémentations ne doivent rien envoyer ailleurs qu'à l'appareil piloté (pas de télémétrie). */
 interface RemoteController {
     val device: Device
     val capabilities: Set<Capability>
@@ -82,28 +71,23 @@ interface RemoteController {
     suspend fun sendText(text: String): Unit =
         throw UnsupportedActionException(UnsupportedAction.TextInput, device.kind)
 
-    /** État de lecture ; flux vide si l'appareil ne le publie pas. */
+    /** Flux vide si l'appareil ne publie pas son état. */
     fun playbackState(): Flow<PlaybackState> = emptyFlow()
 
     suspend fun disconnect() {}
 }
 
-/**
- * Implémenté par les contrôleurs qui échangent des identifiants contre un jeton :
- * l'application enregistre ces extras (sans mot de passe) après connexion.
- */
+/** Identifiants échangés contre un jeton : l'application enregistre ces extras (sans mot de passe). */
 interface PersistsCredentials {
     fun persistableExtras(): Map<String, String>
 }
 
-/** Vérifie qu'une touche est prise en charge, sinon lève [UnsupportedActionException]. */
 fun RemoteController.requireKey(key: RemoteKey) {
     if (key !in supportedKeys) {
         throw UnsupportedActionException(UnsupportedAction.Key(key), device.kind)
     }
 }
 
-/** Formate une position en `hh:mm:ss`, format utilisé par UPnP et plusieurs API. */
 fun formatHms(positionMs: Long): String {
     val totalSeconds = (positionMs.coerceAtLeast(0) / 1000)
     val h = totalSeconds / 3600
@@ -113,10 +97,7 @@ fun formatHms(positionMs: Long): String {
     return String.format(Locale.ROOT, "%02d:%02d:%02d", h, m, s)
 }
 
-/**
- * Analyse `h:mm:ss[.fff]` en millisecondes ; renvoie 0 si le format est invalide
- * (composante négative, non numérique ou non finie comprise).
- */
+/** 0 si le format est invalide (composante négative, non numérique ou non finie comprise). */
 fun parseHms(value: String?): Long {
     if (value.isNullOrBlank()) return 0
     val parts = value.trim().split(":")
@@ -128,11 +109,8 @@ fun parseHms(value: String?): Long {
     return h * 3_600_000 + m * 60_000 + (s * 1000).toLong()
 }
 
-/**
- * Implémenté par les contrôleurs capables de décrire le serveur joint (produit, version) :
- * le test de connexion l'affiche, par exemple « Kodi 21.2 (JSON-RPC 13.5.0) ».
- */
+/** Affiché par le test de connexion, par exemple « Kodi 21.2 (JSON-RPC 13.5.0) ». */
 interface DescribesServer {
-    /** Description courte du serveur, ou `null` si elle n'est pas disponible. À appeler après `connect()`. */
+    /** À appeler après `connect()`. */
     suspend fun serverDescription(): String?
 }

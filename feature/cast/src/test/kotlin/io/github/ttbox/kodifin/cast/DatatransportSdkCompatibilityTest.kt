@@ -7,15 +7,12 @@ import org.junit.Test
 import java.lang.reflect.Modifier
 
 /**
- * Garde-fou des mises à jour (Dependabot fusionne automatiquement) : toute référence du
- * classpath vers datatransport — SDK Cast compris — doit exister dans les stubs avec la même
- * signature JVM. Sinon l'application planterait à l'exécution (NoSuchMethodError…), et seulement
- * sur les appareils où Google active l'analytics Cast : invisible sans ce test.
+ * Dependabot fusionne automatiquement : une référence absente des stubs ferait planter
+ * l'application seulement là où Google active l'analytics Cast, invisible sans ce test.
  */
 class DatatransportSdkCompatibilityTest {
     private val loader = javaClass.classLoader!!
 
-    /** Classes hors stubs qui mentionnent datatransport. */
     private val users: List<ClassInfo> by lazy {
         val found = mutableListOf<ClassInfo>()
         Bytecode.classpathRoots(CastContext::class.java, TransportRuntime::class.java).forEach { root ->

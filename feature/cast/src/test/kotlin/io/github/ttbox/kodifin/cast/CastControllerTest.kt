@@ -67,7 +67,6 @@ private class FakeSession(
     override var isMute = false
 }
 
-/** Faux SDK : routes, session courante et SessionManager. */
 private class FakePlatform : CastPlatform {
     val routes = mutableListOf(
         CastRoute("route-salon", "192.168.1.20", "cast-salon"),
@@ -79,10 +78,9 @@ private class FakePlatform : CastPlatform {
     val listeners = mutableListOf<CastSessionEvents>()
     var readyFailure: Exception? = null
 
-    /** SDK bloqué à l'initialisation tant qu'il n'est pas complété. */
     var readyGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
-    /** Réaction à la sélection d'une route ; par défaut la session s'ouvre aussitôt. */
+    /** Par défaut la session s'ouvre aussitôt. */
     var onSelect: (CastRoute) -> Unit = { route ->
         val session = FakeSession(route.deviceId)
         current = session
@@ -439,7 +437,6 @@ class CastControllerTest {
     }
 }
 
-/** Application des réglages Chromecast (sous-titres, débit, déconnexion automatique). */
 class CastSettingsControllerTest {
     private val platform = FakePlatform()
     private var settings = CastSettings()

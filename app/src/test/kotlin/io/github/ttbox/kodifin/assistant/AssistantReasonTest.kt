@@ -22,7 +22,6 @@ import java.net.ConnectException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLHandshakeException
 
-/** Raisons d'échec renvoyées à l'assistant : génériques, sans adresse ni empreinte ni texte serveur. */
 class AssistantReasonTest {
     private val ip = "192.168.1.20"
     private val pinA = List(32) { "AB" }.joinToString(":")

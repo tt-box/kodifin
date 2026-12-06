@@ -43,6 +43,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.container
+import io.github.ttbox.kodifin.controller.adbKeyStorage
 import io.github.ttbox.kodifin.firetv.AdbPairingClient
 import io.github.ttbox.kodifin.firetv.DadbShell
 import io.github.ttbox.kodifin.model.Device
@@ -64,11 +65,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
-/** Accès réseau et stockage de l'écran, remplaçables en test. */
 interface AdbPairingDependencies {
-    /** Services mDNS découverts (liste courante). */
     val services: Flow<List<AdbService>>
 
     /** Appairage SPAKE2 ; renvoie le GUID du téléviseur. Bloquant (appelé sur IO). */
@@ -80,7 +78,6 @@ interface AdbPairingDependencies {
     suspend fun save(device: Device)
 }
 
-/** Étape en cours de l'appairage. */
 sealed interface AdbPairingStep {
     data object Idle : AdbPairingStep
     data object Pairing : AdbPairingStep
@@ -138,7 +135,6 @@ class AdbPairingViewModel(
         )
     }
 
-    /** Appaire (si nécessaire), vérifie la connexion TLS puis enregistre l'appareil. */
     fun submit() {
         if (job?.isActive == true) return
         val s = _state.value
@@ -187,18 +183,17 @@ class AdbPairingViewModel(
     }
 }
 
-/** Implémentation réelle : clé ADB de l'application (filesDir/adb), dépôt des appareils. */
 private fun androidDependencies(context: Context): AdbPairingDependencies {
     val app = context.applicationContext
-    val keyDir = File(app.filesDir, "adb")
+    val keys = adbKeyStorage(app)
     val discovery = AdbServiceDiscovery(app)
     return object : AdbPairingDependencies {
         override val services = discovery.services()
         override fun pair(host: String, port: Int, code: String): String =
-            AdbPairingClient(keyDir).pair(host, port, code).deviceGuid
+            AdbPairingClient(keys).pair(host, port, code).deviceGuid
 
         override suspend fun checkConnection(host: String, port: Int) {
-            val shell = DadbShell(host, port, keyDir, DadbShell.DEFAULT_TIMEOUT_MS, tls = true)
+            val shell = DadbShell(host, port, keys, DadbShell.DEFAULT_TIMEOUT_MS, tls = true)
             try {
                 shell.shell("echo ok")
             } finally {

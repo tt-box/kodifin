@@ -11,12 +11,9 @@ import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Décodage des images de la caméra (ZXing core, pur Java, hors ligne) : QR code uniquement.
- * Indépendant d'Android, donc testable en JVM ; l'adaptateur CameraX (QrCameraScanner.kt) ne
- * fait que lui passer le plan de luminance (Y) de chaque image analysée.
- *
- * Un seul résultat est livré : une fois un QR code lu, les images suivantes (déjà en file
- * dans l'analyseur) sont ignorées, pour ne pas importer deux fois la même liste.
+ * QR code uniquement (ZXing core, hors ligne), sans Android pour rester testable en JVM.
+ * Un seul résultat est livré : les images déjà en file ensuite sont ignorées, pour ne pas
+ * importer deux fois la même liste.
  */
 class QrFrameDecoder {
     private val reader = MultiFormatReader().apply {
@@ -29,7 +26,6 @@ class QrFrameDecoder {
     }
     private val delivered = AtomicBoolean(false)
 
-    /** Vrai une fois un QR code livré : l'analyse peut s'arrêter. */
     val isDone: Boolean get() = delivered.get()
 
     /**

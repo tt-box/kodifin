@@ -52,6 +52,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.ttbox.kodifin.connection.AndroidNetworkChanges
 import io.github.ttbox.kodifin.connection.AndroidNetworkInfo
 import io.github.ttbox.kodifin.container
 import io.github.ttbox.kodifin.model.Capability
@@ -72,11 +73,8 @@ fun RemoteScreen(
     sharedUrl: String?,
     onBack: () -> Unit,
     onEdit: () -> Unit = {},
-    /** Ouvre directement la télécommande d'un autre appareil enregistré. */
     onSwitch: (String) -> Unit = {},
-    /** Réglage global « Garder l'écran allumé » sur la télécommande (fourni par l'appelant). */
     keepScreenOn: Boolean = false,
-    /** Réglages de la commande vocale (bouton micro, repli en ligne autorisé). */
     voice: VoiceSettings = VoiceSettings(),
 ) {
     val context = LocalContext.current
@@ -84,8 +82,9 @@ fun RemoteScreen(
         key = deviceId,
         factory = viewModelFactory {
             initializer {
-                val network = AndroidNetworkInfo(context.applicationContext)
-                RemoteViewModel(context.container.remoteDependencies(network), deviceId, sharedUrl, createSavedStateHandle())
+                val app = context.applicationContext
+                val deps = context.container.remoteDependencies(AndroidNetworkInfo(app), AndroidNetworkChanges(app))
+                RemoteViewModel(deps, deviceId, sharedUrl, createSavedStateHandle())
             }
         },
     )

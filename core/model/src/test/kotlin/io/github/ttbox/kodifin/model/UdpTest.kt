@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 
-/** Faux socket rejouant des datagrammes ; le temps avance sur [time] à chaque réception. */
+/** Le temps avance sur [time] à chaque réception. */
 private class FakeUdpSocket(
     private val time: TestTimeSource,
     script: List<UdpDatagram?> = emptyList(),

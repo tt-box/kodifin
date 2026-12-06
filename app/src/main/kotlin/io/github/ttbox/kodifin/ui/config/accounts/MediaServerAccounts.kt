@@ -18,14 +18,12 @@ import kotlin.coroutines.cancellation.CancellationException
  * Aucun jeton, secret ni mot de passe n'est journalisé ou affiché.
  */
 
-/** Variante d'API correspondant au type d'appareil. */
 internal fun flavorOf(kind: DeviceKind): MediaServerFlavor =
     if (kind == DeviceKind.EMBY) MediaServerFlavor.EMBY else MediaServerFlavor.JELLYFIN
 
 internal fun mediaServerClient(kind: DeviceKind, baseUrl: String, http: OkHttpClient, deviceId: String) =
     MediaServerClient(http, baseUrl, flavorOf(kind), deviceId)
 
-/** État de la liste des utilisateurs publics. */
 internal sealed interface PublicUsersState {
     data object Idle : PublicUsersState
     data object Loading : PublicUsersState
@@ -49,10 +47,8 @@ internal suspend fun loadPublicUsers(client: MediaServerClient): PublicUsersStat
     PublicUsersState.Failed(errorText(e))
 }
 
-/** Raison typée de l'échec traduite ; libellé générique à défaut. */
 internal fun errorText(e: Exception): UiText = e.toUiText(UiText.Res(R.string.config_server_unreachable))
 
-/** État du panneau Quick Connect. */
 internal sealed interface QuickConnectState {
     data object Idle : QuickConnectState
     data object Starting : QuickConnectState

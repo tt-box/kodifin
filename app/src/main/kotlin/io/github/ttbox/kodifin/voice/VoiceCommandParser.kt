@@ -4,13 +4,8 @@ import io.github.ttbox.kodifin.model.RemoteKey
 import java.text.Normalizer
 import java.util.Locale
 
-/**
- * Analyse des commandes vocales en français, sans réseau ni apprentissage : la phrase est
- * normalisée (minuscules, sans accents ni ponctuation), débarrassée des formules de politesse,
- * puis confrontée à une table de phrases et à quelques motifs (volume, saut, recherche, lecture).
- */
+/** Sans réseau ni apprentissage : phrase normalisée, formules de politesse retirées, puis table de phrases et quelques motifs. */
 object VoiceCommandParser {
-
     fun parse(raw: String): VoiceCommand {
         val words = Words.of(raw).withoutPoliteness()
         if (words.isEmpty()) return VoiceCommand.Unknown(raw.trim())
@@ -22,11 +17,9 @@ object VoiceCommandParser {
             ?: VoiceCommand.Unknown(raw.trim())
     }
 
-    // --- Table de phrases (touches, transport, pistes) ------------------------------------------
-
     private fun phrase(words: Words): VoiceCommand? {
         PHRASES[words.text]?.let { return it }
-        // « bas trois fois », « suivant 2 fois » : répétition d'une touche.
+        // « bas trois fois », « suivant 2 fois ».
         if (words.size >= 3 && words.norm.last() == "fois") {
             for (split in 1..words.size - 2) {
                 val base = PHRASES[words.norm.subList(0, split).joinToString(" ")] as? VoiceCommand.Key ?: continue
@@ -37,7 +30,7 @@ object VoiceCommandParser {
         return null
     }
 
-    // --- « volume à 30 », « mets le son à vingt-cinq pour cent » ---------------------------------
+    // « volume à 30 », « mets le son à vingt-cinq pour cent »
 
     private fun absoluteVolume(words: Words): VoiceCommand? {
         var rest = words.norm
@@ -51,7 +44,7 @@ object VoiceCommandParser {
         return VoiceCommand.SetVolume(value.coerceIn(0, 100))
     }
 
-    // --- « avance de 30 secondes », « recule d'une minute » --------------------------------------
+    // « avance de 30 secondes », « recule d'une minute »
 
     private fun seek(words: Words): VoiceCommand? {
         val n = words.norm
@@ -68,7 +61,7 @@ object VoiceCommandParser {
         return VoiceCommand.Seek(dir * amount.coerceIn(1, MAX_SEEK_UNITS) * unitMs)
     }
 
-    // --- « cherche Inception » -------------------------------------------------------------------
+    // « cherche Inception »
 
     private fun search(words: Words): VoiceCommand? {
         if (words.norm.first() !in SEARCH_VERBS || words.size < 2) return null
@@ -76,7 +69,7 @@ object VoiceCommandParser {
         return query.takeIf { it.isNotBlank() }?.let { VoiceCommand.Search(it) }
     }
 
-    // --- « lance Inception », « mets la série Dark » ---------------------------------------------
+    // « lance Inception », « mets la série Dark »
 
     private fun play(words: Words): VoiceCommand? {
         if (words.norm.first() !in PLAY_VERBS || words.size < 2) return null
@@ -84,12 +77,7 @@ object VoiceCommandParser {
         return query.takeIf { it.isNotBlank() }?.let { VoiceCommand.Play(it) }
     }
 
-    // --- Nombres ---------------------------------------------------------------------------------
-
-    /**
-     * Nombre écrit en chiffres (« 30 », « 30% ») ou en lettres (« vingt-cinq », « soixante et
-     * onze », « quatre-vingt-dix »), jusqu'à cent. Renvoie null si un mot n'est pas un nombre.
-     */
+    /** Chiffres (« 30% ») ou lettres (« soixante et onze », « quatre-vingt-dix »), jusqu'à cent ; null sinon. */
     fun parseNumber(tokens: List<String>): Int? {
         val words = tokens.filterNot { it == "et" }
         if (words.isEmpty()) return null
@@ -129,7 +117,6 @@ object VoiceCommandParser {
     private fun keys(key: RemoteKey, vararg phrases: String) = phrases.map { it to VoiceCommand.Key(key) }
     private fun cmd(command: VoiceCommand, vararg phrases: String) = phrases.map { it to command }
 
-    /** Phrases normalisées (sans accents) vers leur commande. */
     private val PHRASES: Map<String, VoiceCommand> = (
         keys(RemoteKey.VOLUME_UP, "monte le son", "monte le volume", "augmente le son", "augmente le volume", "plus fort", "volume plus", "son plus fort", "plus de son") +
             keys(RemoteKey.VOLUME_DOWN, "baisse le son", "baisse le volume", "diminue le son", "diminue le volume", "moins fort", "volume moins", "son moins fort", "baisse", "moins de son") +
@@ -157,22 +144,18 @@ object VoiceCommandParser {
         ).toMap()
 }
 
-/**
- * Mots d'une phrase : forme d'origine (pour les titres envoyés au serveur) et forme normalisée
- * (pour l'analyse), alignées mot à mot.
- */
+/** Forme d'origine (titres envoyés au serveur) et forme normalisée (analyse), alignées mot à mot. */
 internal class Words private constructor(val original: List<String>, val norm: List<String>) {
     val size get() = norm.size
     val text: String get() = norm.joinToString(" ")
     fun isEmpty() = norm.isEmpty()
 
-    /** Mots d'origine à partir du mot [index]. */
     fun originalFrom(index: Int): List<String> = original.drop(index)
 
     private fun dropFirst(n: Int) = Words(original.drop(n), norm.drop(n))
     private fun dropLast(n: Int) = Words(original.dropLast(n), norm.dropLast(n))
 
-    /** Retire « s'il te plaît », « peux-tu », « je veux »… (seulement s'il reste une commande). */
+    /** Seulement s'il reste une commande. */
     fun withoutPoliteness(): Words {
         var w = this
         var changed = true
@@ -185,7 +168,7 @@ internal class Words private constructor(val original: List<String>, val norm: L
     }
 
     companion object {
-        /** Découpe sur tout ce qui n'est ni lettre ni chiffre (apostrophes, tirets, ponctuation). */
+        /** Coupe sur tout ce qui n'est ni lettre ni chiffre. */
         fun of(raw: String): Words {
             val pairs = raw.split(SEPARATORS)
                 .map { it to normalizeVoice(it) }
@@ -204,9 +187,8 @@ internal class Words private constructor(val original: List<String>, val norm: L
 }
 
 /**
- * Retire en tête « moi », un article puis une catégorie (« la série », « le film ») et recolle
- * le texte d'origine. Un seul article est retiré : « le film Le Seigneur des anneaux » garde
- * l'article du titre. Le dernier mot n'est jamais retiré.
+ * Un seul article est retiré : « le film Le Seigneur des anneaux » garde l'article du titre. Le dernier
+ * mot n'est jamais retiré.
  */
 internal fun List<String>.withoutLeadingFillers(): String {
     var rest = this
@@ -222,7 +204,7 @@ private val LEADING_GROUPS = listOf(
     setOf("film", "serie", "episode", "album", "chanson", "musique", "morceau", "video"),
 )
 
-/** Minuscules, sans accents ni ponctuation, espaces simples (« Œuvre » donne « oeuvre »). */
+/** « Œuvre » donne « oeuvre ». */
 fun normalizeVoice(text: String): String =
     Normalizer.normalize(text.lowercase(Locale.ROOT).replace("œ", "oe").replace("æ", "ae"), Normalizer.Form.NFD)
         .replace(DIACRITICS, "")

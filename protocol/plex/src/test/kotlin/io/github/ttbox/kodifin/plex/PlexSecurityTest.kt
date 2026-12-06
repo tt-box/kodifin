@@ -26,7 +26,7 @@ import kotlin.time.TestTimeSource
 class PlexTokenTest {
     private val identity = PlexIdentity("kodifin-test")
 
-    /** Intercepteur d'application : capture la requête finale sans toucher au réseau ni au DNS. */
+    /** Capture la requête finale sans toucher au réseau ni au DNS. */
     private class Capture : Interceptor {
         val requests = CopyOnWriteArrayList<Request>()
 
@@ -42,7 +42,6 @@ class PlexTokenTest {
         }
     }
 
-    /** Résolution simulée des noms courts (aucun accès DNS réel). */
     private val fakeDns = Dns { name ->
         when (name) {
             "htpc", "htpc.home.loc", "salon.local", "box.lan", "nas.home.arpa" -> listOf(InetAddress.getByName("192.168.1.20"))
