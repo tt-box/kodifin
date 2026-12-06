@@ -171,9 +171,17 @@ class FireTvTextEscapingTest {
 class DadbShellTimeoutTest {
     @Test
     fun `device timeout drives connection and read timeouts`() {
-        assertEquals(3_000 to DadbShell.KEY_APPROVAL_TIMEOUT_MS, DadbShell.timeouts(3_000, tls = false))
-        assertEquals(60_000 to 60_000, DadbShell.timeouts(60_000, tls = false))
-        assertEquals(3_000 to DadbShell.MIN_READ_TIMEOUT_MS, DadbShell.timeouts(3_000, tls = true))
-        assertEquals(20_000 to 20_000, DadbShell.timeouts(20_000, tls = true))
+        // ADB classique : 30 s pour la poignée de main (acceptation de la clé), délai court ensuite.
+        assertEquals(
+            AdbTimeouts(3_000, DadbShell.KEY_APPROVAL_TIMEOUT_MS, DadbShell.MIN_READ_TIMEOUT_MS),
+            DadbShell.timeouts(3_000, tls = false),
+        )
+        assertEquals(AdbTimeouts(60_000, 60_000, 60_000), DadbShell.timeouts(60_000, tls = false))
+        // TLS : clé déjà autorisée par l'appairage, aucun délai d'acceptation.
+        assertEquals(
+            AdbTimeouts(3_000, DadbShell.MIN_READ_TIMEOUT_MS, DadbShell.MIN_READ_TIMEOUT_MS),
+            DadbShell.timeouts(3_000, tls = true),
+        )
+        assertEquals(AdbTimeouts(20_000, 20_000, 20_000), DadbShell.timeouts(20_000, tls = true))
     }
 }

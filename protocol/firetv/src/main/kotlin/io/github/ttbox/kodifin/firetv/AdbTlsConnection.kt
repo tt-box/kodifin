@@ -1,5 +1,6 @@
 package io.github.ttbox.kodifin.firetv
 
+import dadb.AdbKeyPair
 import dadb.AdbStream
 import dadb.Dadb
 import okio.sink
@@ -8,6 +9,8 @@ import java.io.DataInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -30,13 +33,21 @@ internal object AdbTlsConnection {
     const val STLS_VERSION = 0x01000000
     private const val MAX_PAYLOAD = 1024 * 1024
 
-    fun open(host: String, port: Int, identity: AdbIdentity, connectTimeoutMs: Int, socketTimeoutMs: Int): Dadb {
-        val socket = AdbTls.connect(host, port, connectTimeoutMs, socketTimeoutMs)
+    /** [onSocket] reçoit le socket avant sa connexion : le fermer d'un autre fil interrompt l'ouverture. */
+    fun open(
+        host: String,
+        port: Int,
+        identity: AdbIdentity,
+        connectTimeoutMs: Int,
+        socketTimeoutMs: Int,
+        onSocket: (Socket) -> Unit = {},
+    ): Dadb {
+        val socket = AdbTls.connect(host, port, connectTimeoutMs, socketTimeoutMs, onSocket)
         try {
             startTls(socket.getInputStream(), socket.getOutputStream())
             val ssl = AdbTls.handshake(socket, host, port, identity, socketTimeoutMs)
             try {
-                return TlsDadb(DadbBridge.open(ssl.source(), ssl.sink(), ssl))
+                return BridgedDadb(DadbBridge.open(ssl.source(), ssl.sink(), ssl), "TlsDadb")
             } catch (e: Exception) {
                 runCatching { ssl.close() }
                 throw e
@@ -104,12 +115,49 @@ internal object AdbTlsConnection {
             }
         }
     }
+}
 
-    /** Façade dadb sur une connexion déjà établie (les commandes de haut niveau sont celles de l'interface). */
-    private class TlsDadb(private val connection: DadbBridge.Connection) : Dadb {
-        override fun open(destination: String): AdbStream = connection.open(destination)
-        override fun supportsFeature(feature: String): Boolean = connection.supportsFeature(feature)
-        override fun close() = connection.close()
-        override fun toString() = "TlsDadb"
+/**
+ * Connexion ADB classique (port 5555, sans TLS) ouverte par nos soins plutôt que par
+ * `Dadb.create`, qui applique un seul délai de lecture à toute la vie de la connexion :
+ * - pendant la poignée de main (CNXN/AUTH), le délai [handshakeTimeoutMs] laisse le temps
+ *   d'accepter la clé sur le téléviseur à la première connexion ;
+ * - une fois connecté, le délai [readTimeoutMs], court, borne chaque commande : une connexion
+ *   morte (téléviseur en veille) est détectée vite au lieu de bloquer le verrou 30 s par commande.
+ *
+ * [onSocket] reçoit le socket avant sa connexion, pour qu'une ouverture abandonnée puisse le fermer.
+ */
+internal object AdbClassicConnection {
+    fun open(
+        host: String,
+        port: Int,
+        keyPair: AdbKeyPair,
+        connectTimeoutMs: Int,
+        handshakeTimeoutMs: Int,
+        readTimeoutMs: Int,
+        onSocket: (Socket) -> Unit = {},
+    ): Dadb {
+        val socket = Socket()
+        try {
+            // Enregistré avant la connexion : le fermer d'un autre fil débloque connexion et poignée de main.
+            onSocket(socket)
+            socket.soTimeout = handshakeTimeoutMs
+            socket.connect(InetSocketAddress(host, port), connectTimeoutMs)
+            val connection = DadbBridge.connect(socket, keyPair)
+            // Le délai de lecture du socket s'applique à chaque lecture suivante.
+            socket.soTimeout = readTimeoutMs
+            return BridgedDadb(connection, "ClassicDadb")
+        } catch (e: Exception) {
+            runCatching { socket.close() }
+            throw e
+        }
     }
+}
+
+/** Façade dadb sur une connexion déjà établie (les commandes de haut niveau sont celles de l'interface). */
+private class BridgedDadb(private val connection: DadbBridge.Connection, private val label: String) : Dadb {
+    override fun open(destination: String): AdbStream = connection.open(destination)
+    override fun supportsFeature(feature: String): Boolean = connection.supportsFeature(feature)
+    override fun close() = connection.close()
+    override fun toString() = label
 }

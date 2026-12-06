@@ -162,10 +162,14 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
-    // QR code (export/import d'appareils) : ZXing, Apache 2.0, sans télémétrie ni Play Services.
-    // zxing-android-embedded tire core 3.4.1 : la déclaration explicite impose la version récente.
+    // QR code (export/import d'appareils) : ZXing core (Apache 2.0, pur Java) génère et décode,
+    // CameraX (AndroidX) fournit l'aperçu et les images analysées. Ni ML Kit ni Play Services,
+    // aucune télémétrie, aucune image conservée ni transmise.
     implementation(libs.zxing.core)
-    implementation(libs.zxing.android.embedded)
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
     // AppFunctions : API du système (Android 16+) par laquelle un assistant autorisé (Gemini)
     // appelle des fonctions de l'application, sur l'appareil. Aucun envoi de données par la
     // bibliothèque ; désactivées tant que l'utilisateur ne l'a pas autorisé dans les réglages.
@@ -176,6 +180,8 @@ dependencies {
         // (désérialisation : allocation mémoire non bornée, corrigée en 33.7.2) : version corrigée imposée.
         implementation(libs.guava) { because("correctif de sécurité (guava ≤ 33.7.1)") }
     }
+    // Widgets d'écran d'accueil (Glance, Apache 2.0) : rendu en RemoteViews, aucun envoi de données.
+    implementation(libs.androidx.glance.appwidget)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)

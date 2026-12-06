@@ -30,4 +30,12 @@
     <string name="media_kind_channel">Chaînes TV</string>
     <string name="media_kind_folder">Dossiers</string>
     <string name="media_kind_other">Autres</string>
+
+    <string name="section_movies">Films</string>
+    <string name="section_tv_shows">Séries</string>
+    <string name="section_music_artists">Musique — artistes</string>
+    <string name="section_music_albums">Musique — albums</string>
+    <string name="section_tv_channels">Chaînes TV</string>
+    <string name="section_favourites">Favoris</string>
+    <string name="section_video_addons">Add-ons vidéo</string>
 </resources>

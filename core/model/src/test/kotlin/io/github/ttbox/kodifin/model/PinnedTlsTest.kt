@@ -68,8 +68,19 @@ class PinnedTlsTest {
     }
 
     @Test
-    fun `without a pin every certificate is still accepted (legacy devices)`() {
-        assertEquals("ok", get(null))
+    fun `without a pin the connection is refused (trust must be renewed)`() {
+        listOf(null, "", "  ").forEach { pin ->
+            val error = assertFailsWith<IOException> { get(pin) }
+            allCauses(error).filterIsInstance<CertificatePinMissingException>().firstOrNull()
+                ?: throw AssertionError("Échec non attribué à l'absence d'empreinte", error)
+        }
+    }
+
+    @Test
+    fun `unpinned trust manager refuses every certificate`() {
+        assertFailsWith<CertificatePinMissingException> { UnpinnedTrustManager.checkServerTrusted(arrayOf(certificate), "ECDHE_ECDSA") }
+        assertFailsWith<CertificatePinMissingException> { UnpinnedTrustManager.checkServerTrusted(null, "ECDHE_ECDSA") }
+        assertSame(UnpinnedTrustManager, kodifinHttpClient().forDevice(insecureTls = true).x509TrustManager)
     }
 
     @Test

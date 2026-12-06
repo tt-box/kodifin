@@ -1,9 +1,9 @@
 package io.github.ttbox.kodifin.data
 
 import io.github.ttbox.kodifin.R
+import io.github.ttbox.kodifin.connection.DeviceOptions
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
-import io.github.ttbox.kodifin.model.InsecureTls
 import io.github.ttbox.kodifin.text.UiText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -49,7 +49,13 @@ data class MergePlan(val toSave: List<Device>, val report: ImportReport)
  *
  * Seules les options de connexion d'une liste blanche sont exportées (et acceptées à l'import) :
  * mots de passe (chiffrés ou non), jetons, identifiants de session ou de client n'en sortent
- * jamais et ne peuvent pas être injectés par un fichier. Logique pure, testée en JVM.
+ * jamais et ne peuvent pas être injectés par un fichier. Le nom d'utilisateur ne sort pas non
+ * plus (donnée personnelle lisible dans un QR code).
+ *
+ * Les décisions de confiance TLS (`tls_insecure`, `tls_pin`) restent LOCALES : ni exportées ni
+ * acceptées à l'import. Un fichier ou un QR code ne peut donc pas faire passer un appareil en
+ * « certificat non vérifié » épinglé sur le certificat d'un tiers ; l'utilisateur refait lui-même
+ * confiance au certificat depuis les réglages de l'appareil. Logique pure, testée en JVM.
  */
 object DeviceExport {
     const val FORMAT = "kodifin-devices"
@@ -66,11 +72,8 @@ object DeviceExport {
     private const val MAX_HOST = 253
     private const val MAX_OPTION_VALUE = 1024
 
-    /** `tls_pin` : empreinte SHA-256 du certificat auquel on a fait confiance (publique, pas un secret). */
-    private const val TLS_PIN = "tls_pin"
-
     private val EXACT_OPTIONS = setOf(
-        "scheme", "tls_insecure", TLS_PIN, "timeout_s", "base_path", "upnp_alt_didl", "location", "username",
+        "scheme", "timeout_s", "base_path", "upnp_alt_didl", "location",
     )
     private val OPTION_PREFIXES = listOf("kodi_ws", "kodi_eventserver", "wol_", "wifi_")
 
@@ -188,11 +191,9 @@ object DeviceExport {
             if (text.length > MAX_OPTION_VALUE || !text.isPrintable()) return null
             if (!OPTION_KEY.matches(key) || !isExportableOption(key)) continue
             if (key == "location" && !(text.startsWith("http://") || text.startsWith("https://"))) return null
-            if (key == TLS_PIN) {
-                // Empreinte illisible : écartée (l'appareil retombe sur « faire de nouveau confiance »).
-                InsecureTls.normalizeFingerprint(text)?.let { out[key] = it }
-                continue
-            }
+            // Adresse de réveil hors du réseau local (IP publique…) : écartée, le paquet magique
+            // retombe sur la diffusion générale du réseau local.
+            if (key == DeviceOptions.WOL_BROADCAST && !DeviceOptions.isLocalBroadcast(text.trim())) continue
             out[key] = text
         }
         return out
@@ -247,9 +248,11 @@ object DeviceExport {
     /**
      * Fusion par identifiant. Un appareil existant est ignoré ([ImportPolicy.SKIP_EXISTING])
      * ou remplacé ; s'il est identique, il est compté comme ignoré. Lors d'un remplacement, les
-     * secrets locaux (mot de passe chiffré, jetons) ne sont conservés que si la cible de connexion
-     * (type, hôte, port, schéma) est inchangée : un fichier ne peut pas rediriger un mot de passe
-     * enregistré vers une autre machine ni le faire passer en clair.
+     * réglages locaux non exportables (mot de passe chiffré, jetons, nom d'utilisateur, mode TLS
+     * non vérifié et empreinte de confiance) ne sont conservés que si la cible de connexion (type,
+     * hôte, port, schéma) est inchangée : un fichier ne peut pas rediriger un mot de passe
+     * enregistré vers une autre machine, ni le faire passer en clair, ni changer le certificat
+     * auquel il est envoyé (le mode TLS n'est jamais lu dans le fichier).
      */
     fun merge(existing: List<Device>, imported: DecodedExport, policy: ImportPolicy): MergePlan {
         val byId = existing.associateBy { it.id }
@@ -263,7 +266,7 @@ object DeviceExport {
                 current == null -> { toSave += device; added++ }
                 policy == ImportPolicy.SKIP_EXISTING -> skipped++
                 else -> {
-                    val merged = device.copy(extras = device.extras + preservedSecrets(current, device))
+                    val merged = device.copy(extras = device.extras + preservedLocal(current, device))
                     if (merged == current) skipped++ else { toSave += merged; updated++ }
                 }
             }
@@ -271,13 +274,17 @@ object DeviceExport {
         return MergePlan(toSave, ImportReport(added, updated, skipped, imported.invalid))
     }
 
-    private fun preservedSecrets(current: Device, incoming: Device): Map<String, String> {
-        val sameTarget = current.kind == incoming.kind && current.host == incoming.host && current.port == incoming.port &&
-            current.extras["scheme"] == incoming.extras["scheme"]
-        if (!sameTarget) return emptyMap()
-        // Empreinte de confiance locale conservée si le fichier n'en apporte pas.
-        val pin = current.extras[TLS_PIN]?.takeIf { TLS_PIN !in incoming.extras }?.let { mapOf(TLS_PIN to it) }.orEmpty()
-        return current.extras.filterKeys { !isExportableOption(it) } + pin
+    /**
+     * Réglages locaux (non exportables) de [current] à reporter sur [incoming] : tous si la cible
+     * (type, hôte, port, schéma) est inchangée, aucun sinon. Le mode TLS (`tls_insecure`,
+     * `tls_pin`) en fait partie : l'appareil fusionné garde exactement le mode TLS local, si bien
+     * que les secrets ne sont jamais rattachés à un autre mode ([DeviceSecrets.sameTarget]).
+     */
+    private fun preservedLocal(current: Device, incoming: Device): Map<String, String> {
+        val sameEndpoint = current.kind == incoming.kind && current.host.equals(incoming.host, ignoreCase = true) &&
+            current.port == incoming.port && current.extras["scheme"] == incoming.extras["scheme"]
+        if (!sameEndpoint) return emptyMap()
+        return current.extras.filterKeys { !isExportableOption(it) }
     }
 }
 

@@ -53,4 +53,19 @@ class RemoteControllerTest {
         assertUnsupported(UnsupportedAction.Key(RemoteKey.HOME)) { controller.send(RemoteKey.HOME) }
         assertEquals(listOf(RemoteKey.UP), controller.sent)
     }
+
+    @Test
+    fun `formatHms writes ASCII digits whatever the default locale`() {
+        val previous = java.util.Locale.getDefault()
+        try {
+            // Arabe (Égypte) et persan : String.format sans Locale y produit des chiffres arabo-indiens.
+            for (tag in listOf("ar-EG", "fa-IR")) {
+                java.util.Locale.setDefault(java.util.Locale.forLanguageTag(tag))
+                assertEquals("01:02:03", formatHms(3_723_000))
+                assertEquals("00:00:00", formatHms(-5))
+            }
+        } finally {
+            java.util.Locale.setDefault(previous)
+        }
+    }
 }

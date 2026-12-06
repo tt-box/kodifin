@@ -168,9 +168,10 @@ data class PinnedDns(private val host: String, private val addresses: List<InetA
  * empreinte épinglée différente, port non TLS) → [RemoteError.TlsFailed] ; délai dépassé
  * (connexion, lecture, ou délai d'appel OkHttp qui lève `InterruptedIOException("timeout")`)
  * → [RemoteError.Timeout] ; sinon [RemoteError.Unreachable]. La cause reste attachée pour le
- * diagnostic.
+ * diagnostic. Public : les protocoles qui exécutent eux-mêmes leurs appels (lecture d'image
+ * bornée, flux) classent leurs échecs de la même façon que [fetchString].
  */
-internal fun connectionFailure(e: IOException, host: String): RemoteError = when {
+fun connectionFailure(e: IOException, host: String): RemoteError = when {
     e is SSLException -> RemoteError.TlsFailed(host)
     e is SocketTimeoutException -> RemoteError.Timeout
     e is InterruptedIOException && e.message == "timeout" -> RemoteError.Timeout

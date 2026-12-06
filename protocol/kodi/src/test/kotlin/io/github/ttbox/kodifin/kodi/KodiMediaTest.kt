@@ -193,10 +193,13 @@ class KodiMediaTest {
         assertEquals(
             listOf(
                 MediaEntry(
-                    "episodeid:40", "Pilote", "S01E03 · 42 min", kind = MediaKind.EPISODE,
-                    imageKey = "image://e40/", season = 1, episode = 3, watched = true,
+                    "episodeid:40", "Pilote", null, kind = MediaKind.EPISODE,
+                    imageKey = "image://e40/", season = 1, episode = 3, watched = true, durationMs = 2_520_000,
                 ),
-                MediaEntry("episodeid:41", "Long", "S01E04 · 1 h 05", kind = MediaKind.EPISODE, season = 1, episode = 4, watched = false),
+                MediaEntry(
+                    "episodeid:41", "Long", null, kind = MediaKind.EPISODE, season = 1, episode = 4, watched = false,
+                    durationMs = 3_900_000,
+                ),
                 MediaEntry("episodeid:42", "Spécial", kind = MediaKind.EPISODE, season = 0, episode = 0),
             ),
             controller.browse("season:3:1"),
@@ -246,8 +249,8 @@ class KodiMediaTest {
                 MediaEntry("movieid:1", "Alien", "1979", kind = MediaKind.MOVIE, year = 1979),
                 MediaEntry("tvshowid:3", "Alien Nation", browsable = true, kind = MediaKind.SERIES, imageKey = "image://f3/"),
                 MediaEntry(
-                    "episodeid:40", "L'alien", "Série · S01E03 · 42 min", kind = MediaKind.EPISODE,
-                    season = 1, episode = 3,
+                    "episodeid:40", "L'alien", "Série", kind = MediaKind.EPISODE,
+                    season = 1, episode = 3, durationMs = 2_520_000,
                 ),
                 MediaEntry("artistid:5", "Alien Ant Farm", browsable = true, kind = MediaKind.ARTIST, imageKey = "image://a5/"),
                 MediaEntry("albumid:7", "Aliens", "X", browsable = true, kind = MediaKind.ALBUM, year = 2001),

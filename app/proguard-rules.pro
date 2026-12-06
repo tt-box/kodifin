@@ -18,3 +18,7 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
+
+# Widgets Glance : les ActionCallback sont instanciés par réflexion (nom de classe, constructeur
+# sans argument) quand l'utilisateur appuie sur une commande du widget.
+-keep class * implements androidx.glance.appwidget.action.ActionCallback { <init>(); }

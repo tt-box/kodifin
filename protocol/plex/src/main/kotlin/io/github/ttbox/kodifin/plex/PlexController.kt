@@ -24,6 +24,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /**
@@ -42,6 +44,8 @@ class PlexController(
      * le résolveur du client [http], celui-là même qui servira à la connexion.
      */
     private val dns: Dns = http.dns,
+    /** Horloge de validité du volume mémorisé ([VOLUME_CACHE]) ; remplaçable dans les tests. */
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : RemoteController {
 
     override val capabilities = setOf(Capability.NAVIGATION, Capability.PLAYBACK, Capability.VOLUME, Capability.SEEK)
@@ -50,8 +54,9 @@ class PlexController(
     private val base: HttpUrl? = baseUrl(device).toHttpUrlOrNull()
     private val commandId = AtomicInteger(0)
 
-    /** Volume connu (0–100) ; -1 tant qu'il n'a pas été lu sur le lecteur ni fixé. */
-    private val volume = AtomicInteger(-1)
+    /** Dernier volume connu (0–100) et l'instant où il a été lu ou fixé ; `null` au départ. */
+    @Volatile
+    private var knownVolume: Pair<Int, TimeMark>? = null
 
     /** Identifiant du lecteur ciblé ; résolu par [connect] s'il n'est pas dans les extras. */
     @Volatile
@@ -119,20 +124,28 @@ class PlexController(
         }
     }
 
-    /** Volume courant : lu sur la frise du lecteur la première fois, 50 à défaut. */
+    /**
+     * Volume courant. Le volume mémorisé ne vaut que [VOLUME_CACHE] (appuis rapprochés sur
+     * VOLUME_UP/DOWN) : au-delà, il a pu changer sur le lecteur (télécommande physique, autre
+     * application) et il est relu sur la frise, sans quoi le pas suivant partirait d'une valeur
+     * périmée (saut de volume). Frise illisible : dernier volume connu, sinon 50. L'annulation
+     * n'est pas avalée (seule une [RemoteException] déclenche le repli).
+     */
     private suspend fun currentVolume(): Int {
-        volume.get().takeIf { it >= 0 }?.let { return it }
-        val read = runCatching {
+        val known = knownVolume
+        if (known != null && known.second.elapsedNow() < VOLUME_CACHE) return known.first
+        val read = try {
             val xml = get(url("/player/timeline/poll", mapOf("wait" to "0")), accept = "application/xml")
             parseTimelineVolume(xml)
-        }.getOrNull() ?: DEFAULT_VOLUME
-        volume.compareAndSet(-1, read)
-        return volume.get()
+        } catch (_: RemoteException) {
+            null
+        }
+        return read ?: known?.first ?: DEFAULT_VOLUME
     }
 
     override suspend fun setVolume(percent: Int) {
         val target = percent.coerceIn(0, 100)
-        volume.set(target)
+        knownVolume = target to timeSource.markNow()
         command("/player/playback/setParameters", mapOf("volume" to target.toString(), "type" to MEDIA_TYPE))
     }
 
@@ -151,6 +164,9 @@ class PlexController(
         private const val MEDIA_TYPE = "video"
         private const val VOLUME_STEP = 10
         private const val DEFAULT_VOLUME = 50
+
+        /** Durée de validité du volume mémorisé avant relecture sur le lecteur. */
+        internal val VOLUME_CACHE = 3.seconds
 
         val COMMANDS: Map<RemoteKey, String> = mapOf(
             RemoteKey.UP to "/player/navigation/moveUp",

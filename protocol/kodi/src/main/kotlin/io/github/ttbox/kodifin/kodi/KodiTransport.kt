@@ -198,8 +198,9 @@ class KodiImageFetcher(
  * - Maintien de connexion : ping WebSocket toutes les [PING_INTERVAL_MS] si le client n'en a pas.
  * - Connexion perdue : les appels en cours échouent aussitôt, puis la connexion est rétablie
  *   automatiquement avec un délai croissant ([reconnectDelaysMs]) ; une notification
- *   [RECONNECTED] est alors émise pour que l'état soit relu. [close] arrête définitivement
- *   (plus aucune reconnexion).
+ *   [RECONNECTED] est alors émise pour que l'état soit relu. Un appel fait pendant ce délai
+ *   n'échoue pas avec l'erreur mémorisée : il rouvre aussitôt la connexion (Kodi a pu revenir
+ *   entre-temps). [close] arrête définitivement (plus aucune reconnexion).
  * - Ouverture paresseuse : rien n'est ouvert à la construction, seulement au premier appel
  *   (ou [open]) ; un contrôleur créé puis abandonné sans appel ne laisse aucune connexion.
  * - Réponse d'erreur sans identifiant (`"id": null`) : imputée à l'appel en attente le plus ancien.
@@ -228,7 +229,6 @@ class KodiWebSocketTransport(
     private var closedError: RemoteException? = null
 
     private val ids = AtomicInteger(1)
-    private val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonObject>>()
     private val _notifications = MutableSharedFlow<KodiNotification>(
         extraBufferCapacity = 64,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
@@ -246,6 +246,13 @@ class KodiWebSocketTransport(
     private inner class Connection(val reconnect: Boolean) {
         val opened = CompletableDeferred<Unit>()
 
+        /**
+         * Appels en attente d'une réponse SUR CETTE connexion : une connexion perdue ne fait
+         * échouer que les siens (sa fermeture tardive, onClosing puis onClosed, ne touche pas les
+         * appels déjà passés sur la connexion qui l'a remplacée).
+         */
+        val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonObject>>()
+
         @Volatile
         var error: RemoteException? = null
 
@@ -258,7 +265,7 @@ class KodiWebSocketTransport(
                     if (reconnect) _notifications.tryEmit(KodiNotification(RECONNECTED, JsonNull))
                 }
 
-                override fun onMessage(webSocket: WebSocket, text: String) = handle(text)
+                override fun onMessage(webSocket: WebSocket, text: String) = handle(text, pending)
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
                     lost(RemoteException(RemoteError.Interrupted(host), t))
@@ -286,7 +293,7 @@ class KodiWebSocketTransport(
                 }
             }
             opened.completeExceptionally(e)
-            failPending(e)
+            failPending(pending, e)
             if (first) scheduleReconnect(this)
         }
     }
@@ -307,6 +314,26 @@ class KodiWebSocketTransport(
         }
     }
 
+    /**
+     * Connexion utilisable par un appel : si la connexion courante est perdue (reconnexion
+     * programmée en attente de son délai), une nouvelle est ouverte tout de suite plutôt que de
+     * faire échouer l'appel avec l'erreur mémorisée. Des appels simultanés partagent la même
+     * nouvelle connexion ; la reconnexion programmée de l'ancienne devient alors sans effet.
+     */
+    private fun liveConnection(): Connection {
+        val conn = currentConnection()
+        if (conn.error == null) return conn
+        return synchronized(this) {
+            closedError?.let { throw it }
+            val current = connection
+            if (current != null && current !== conn && current.error == null) {
+                current
+            } else {
+                Connection(reconnect = true).also { connection = it }
+            }
+        }
+    }
+
     /** Ouvre le WebSocket sans attendre (sinon fait au premier appel) ; sans effet après [close]. */
     fun open() {
         runCatching { currentConnection() }
@@ -324,7 +351,10 @@ class KodiWebSocketTransport(
         }
     }
 
-    internal fun handle(text: String) {
+    /** Message reçu, rapporté aux appels en attente de la connexion courante (tests). */
+    internal fun handle(text: String) = handle(text, connection?.pending ?: ConcurrentHashMap())
+
+    private fun handle(text: String, pending: MutableMap<Int, CompletableDeferred<JsonObject>>) {
         val obj = runCatching { KodiJson.json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
         val id = (obj["id"] as? JsonPrimitive)?.intOrNull
         if (id != null) {
@@ -342,7 +372,7 @@ class KodiWebSocketTransport(
         _notifications.tryEmit(KodiNotification(method, obj["params"] ?: JsonNull))
     }
 
-    private fun failPending(error: RemoteException) {
+    private fun failPending(pending: MutableMap<Int, CompletableDeferred<JsonObject>>, error: RemoteException) {
         // Retrait un par un : une entrée ajoutée pendant le parcours n'est pas perdue sans réponse.
         pending.keys.forEach { id -> pending.remove(id)?.completeExceptionally(error) }
     }
@@ -350,9 +380,9 @@ class KodiWebSocketTransport(
     override suspend fun call(method: String, params: JsonObject?): JsonElement {
         val id = ids.getAndIncrement()
         val deferred = CompletableDeferred<JsonObject>()
-        pending[id] = deferred
+        val conn = liveConnection()
+        conn.pending[id] = deferred
         try {
-            val conn = currentConnection()
             // Revérifié après l'enregistrement : couvre une fermeture ou une perte concurrente.
             closedError?.let { throw it }
             conn.error?.let { throw it }
@@ -367,7 +397,7 @@ class KodiWebSocketTransport(
             } ?: throw RemoteException(RemoteError.Timeout)
             return KodiJson.result(response)
         } finally {
-            pending.remove(id)
+            conn.pending.remove(id)
         }
     }
 
@@ -375,8 +405,8 @@ class KodiWebSocketTransport(
         val error = RemoteException(RemoteError.Interrupted(host))
         synchronized(this) { if (closedError == null) closedError = error }
         scope.cancel()
-        failPending(error)
         val conn = connection ?: return
+        failPending(conn.pending, error)
         conn.opened.completeExceptionally(error)
         // Fermeture propre ; OkHttp coupe de lui-même si Kodi ne répond pas à la trame de fermeture.
         conn.socket.close(1000, null)

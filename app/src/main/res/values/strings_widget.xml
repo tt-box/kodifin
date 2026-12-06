@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Widget « Lecture en cours » (écran d'accueil). -->
+    <string name="widget_now_playing_description">Titre en cours et commandes de lecture d\'un appareil</string>
+    <string name="widget_config_title">Appareil du widget</string>
+    <string name="widget_config_empty">Aucun appareil enregistré : ajoutez-en un dans Kodifin.</string>
+    <string name="widget_not_configured">Widget non configuré</string>
+    <string name="widget_device_missing">Appareil supprimé</string>
+    <string name="widget_loading">Connexion…</string>
+    <string name="widget_offline">Injoignable</string>
+    <string name="widget_network_blocked">Réseau non autorisé</string>
+    <string name="widget_error">Commande refusée</string>
+    <string name="widget_nothing_playing">Rien en lecture</string>
+    <string name="widget_play">Lecture</string>
+    <string name="widget_pause">Pause</string>
+    <string name="widget_next">Suivant</string>
+    <string name="widget_previous">Précédent</string>
+    <string name="widget_volume_up">Monter le volume</string>
+    <string name="widget_volume_down">Baisser le volume</string>
+    <string name="widget_refresh">Actualiser</string>
+
+    <!-- Widget « Raccourci appareil » et « Pavé directionnel ». -->
+    <string name="widget_shortcut_description">Raccourci vers la télécommande d\'un appareil, avec réveil</string>
+    <string name="widget_dpad_description">Pavé directionnel d\'un appareil</string>
+    <string name="widget_wake">Réveiller</string>
+    <string name="widget_wake_sent">Réveil envoyé</string>
+    <string name="widget_up">Haut</string>
+    <string name="widget_down">Bas</string>
+    <string name="widget_left">Gauche</string>
+    <string name="widget_right">Droite</string>
+    <string name="widget_ok">Valider</string>
+    <string name="widget_back">Retour</string>
+    <string name="widget_home">Accueil</string>
+    <string name="widget_open_remote">Ouvrir la télécommande</string>
+</resources>

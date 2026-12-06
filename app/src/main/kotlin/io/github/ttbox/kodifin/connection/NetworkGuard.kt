@@ -39,19 +39,35 @@ sealed interface NetworkCheck {
 object NetworkGuard {
     val WIFI_REQUIRED: UiText = UiText.Res(R.string.sys_network_wifi_required)
 
-    fun check(policy: NetworkPolicy, info: NetworkInfo?): NetworkCheck {
-        if (!policy.requiresWifi || info == null) return NetworkCheck.Allowed()
+    /** Mode strict : restriction de réseau impossible à vérifier (SSID ou état réseau illisible). */
+    val NETWORK_UNVERIFIED: UiText = UiText.Res(R.string.sys_network_unverified_blocked)
+
+    /** Mode strict : SSID illisible faute d'autorisation de localisation (ou localisation coupée). */
+    val NETWORK_UNVERIFIED_NEEDS_LOCATION: UiText = UiText.Res(R.string.sys_network_unverified_needs_location_blocked)
+
+    /**
+     * Verdict pour [policy] sur le réseau [info].
+     *
+     * [strict] = `false` (interface) : une restriction impossible à vérifier (SSID illisible) laisse
+     * passer avec un avertissement ([NetworkCheck.Allowed.warning]) que l'écran affiche.
+     * [strict] = `true` : à utiliser par les chemins SANS interface (assistant, widgets), où un
+     * avertissement ne serait vu par personne : toute vérification impossible (état réseau
+     * inconnu, SSID illisible) BLOQUE la connexion avec un message dédié.
+     */
+    fun check(policy: NetworkPolicy, info: NetworkInfo?, strict: Boolean = false): NetworkCheck {
+        if (!policy.requiresWifi) return NetworkCheck.Allowed()
+        if (info == null) return if (strict) NetworkCheck.Blocked(NETWORK_UNVERIFIED) else NetworkCheck.Allowed()
         if (!info.isWifiConnected()) return NetworkCheck.Blocked(WIFI_REQUIRED)
         if (policy.allowedSsids.isEmpty()) return NetworkCheck.Allowed()
-        // SSID illisible (autorisation ou localisation) : on ne bloque pas, on prévient.
+        // SSID illisible (autorisation ou localisation) : en mode interactif on ne bloque pas, on
+        // prévient ; en mode strict, la restriction ne pouvant être vérifiée, on bloque.
         val ssid = info.currentSsid()
-            ?: return NetworkCheck.Allowed(
-                if (info.canReadSsid()) {
-                    UiText.Res(R.string.sys_network_ssid_unknown)
-                } else {
-                    UiText.Res(R.string.sys_network_ssid_needs_location)
-                },
-            )
+            ?: return when {
+                strict && info.canReadSsid() -> NetworkCheck.Blocked(NETWORK_UNVERIFIED)
+                strict -> NetworkCheck.Blocked(NETWORK_UNVERIFIED_NEEDS_LOCATION)
+                info.canReadSsid() -> NetworkCheck.Allowed(UiText.Res(R.string.sys_network_ssid_unknown))
+                else -> NetworkCheck.Allowed(UiText.Res(R.string.sys_network_ssid_needs_location))
+            }
         return if (ssid in policy.allowedSsids) {
             NetworkCheck.Allowed()
         } else {

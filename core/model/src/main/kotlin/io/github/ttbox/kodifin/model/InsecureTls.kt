@@ -14,13 +14,18 @@ import javax.net.ssl.X509TrustManager
 
 /**
  * Mode « HTTPS – certificat non vérifié », demandé explicitement par l'utilisateur pour UN
- * appareil (certificat auto-signé d'un serveur domestique). Le chiffrement reste actif mais
- * l'identité du serveur n'est plus vérifiée : une interception (homme du milieu) devient
- * possible sur le réseau. Ce mode n'est jamais appliqué au client HTTP global, seulement au
- * client dérivé de l'appareil concerné ([forDevice]).
+ * appareil (certificat auto-signé d'un serveur domestique). La chaîne d'autorités et le nom
+ * d'hôte ne sont pas vérifiés, mais le certificat doit être celui auquel l'utilisateur a fait
+ * confiance (empreinte épinglée, [PinnedTrustManager]) : sans empreinte, la connexion est
+ * refusée ([CertificatePinMissingException]). Ce mode n'est jamais appliqué au client HTTP
+ * global, seulement au client dérivé de l'appareil concerné ([forDevice]).
  */
 object InsecureTls {
-    /** Accepte toute chaîne de certificats (choix explicite de l'utilisateur, voir l'objet). */
+    /**
+     * Accepte toute chaîne de certificats. Réservé à la lecture de l'empreinte présentée
+     * ([peerFingerprint], poignée de main sans requête HTTP ni identifiant) : jamais appliqué à un
+     * client qui transporte des requêtes ([applyTo] exige une empreinte).
+     */
     @Suppress("TrustAllX509TrustManager", "CustomX509TrustManager")
     val trustAll: X509TrustManager = object : X509TrustManager {
         override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
@@ -39,14 +44,19 @@ object InsecureTls {
 
     /**
      * Applique le mode non vérifié à [builder]. Avec [pin] (empreinte enregistrée par
-     * « Faire confiance à ce certificat »), seul ce certificat est accepté ([PinnedTrustManager]) ;
-     * sans empreinte (appareil configuré avant l'épinglage), tout certificat l'est.
+     * « Faire confiance à ce certificat »), seul ce certificat est accepté ([PinnedTrustManager]).
+     * Sans empreinte (appareil configuré avant l'épinglage, import, empreinte jamais validée),
+     * toute connexion est refusée ([UnpinnedTrustManager]) : accepter n'importe quel certificat
+     * indéfiniment laisserait passer une interception sans que l'utilisateur le sache. Il doit
+     * refaire confiance au certificat depuis les réglages de l'appareil.
      * Le nom d'hôte n'est jamais vérifié : un certificat auto-signé porte rarement l'IP locale.
      */
     fun applyTo(builder: OkHttpClient.Builder, pin: String? = null): OkHttpClient.Builder {
         // Une empreinte illisible (donnée abîmée) ne retombe pas sur « tout accepter » : elle ne
         // correspond à aucun certificat et la connexion échoue.
-        val trustManager = pin?.let { PinnedTrustManager(normalizeFingerprint(it) ?: it) } ?: trustAll
+        val trustManager: X509TrustManager = pin?.takeIf { it.isNotBlank() }
+            ?.let { PinnedTrustManager(normalizeFingerprint(it) ?: it) }
+            ?: UnpinnedTrustManager
         return builder.sslSocketFactory(sslContext(trustManager).socketFactory, trustManager).hostnameVerifier(anyHostname)
     }
 
@@ -93,6 +103,28 @@ object InsecureTls {
  */
 class CertificatePinMismatchException(val expected: String, val actual: String) :
     CertificateException("Le certificat de l'appareil a changé (empreinte $actual, attendue $expected)")
+
+/**
+ * Mode non vérifié sans empreinte de confiance : la connexion est refusée tant que l'utilisateur
+ * n'a pas fait confiance au certificat (test de connexion, « Faire confiance à ce certificat »).
+ * Sous-classe de [CertificateException], remontée comme cause de l'échec de la poignée de main.
+ */
+class CertificatePinMissingException :
+    CertificateException("Aucun certificat de confiance enregistré pour cet appareil (mode non vérifié)")
+
+/** Refuse tout certificat : mode non vérifié sans empreinte (voir [InsecureTls.applyTo]). */
+@Suppress("CustomX509TrustManager")
+object UnpinnedTrustManager : X509TrustManager {
+    override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+        throw CertificateException("Authentification client non prise en charge")
+    }
+
+    override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+        throw CertificatePinMissingException()
+    }
+
+    override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+}
 
 /**
  * N'accepte que le certificat feuille dont l'empreinte SHA-256 vaut [pin] (format

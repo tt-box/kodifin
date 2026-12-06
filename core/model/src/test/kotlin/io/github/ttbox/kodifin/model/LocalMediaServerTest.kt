@@ -136,6 +136,18 @@ class LocalMediaServerTest {
         }
     }
 
+    /**
+     * Arrête [this] puis attend la fin de tous les fils du serveur (« kodifin-partage ») : une
+     * exception non rattrapée est signalée par le fil qui meurt, avant sa fin. Après ce point,
+     * la liste des exceptions non rattrapées est donc complète, sans attente arbitraire.
+     */
+    private fun LocalMediaServer.stopAndAwaitThreads() {
+        stop()
+        val workers = Thread.getAllStackTraces().keys.filter { it.name == "kodifin-partage" }
+        workers.forEach { it.join(5_000) }
+        assertTrue("fils du serveur encore actifs : $workers", workers.none { it.isAlive })
+    }
+
     private fun portOf(url: String) = url.substringAfter("127.0.0.1:").substringBefore('/').toInt()
 
     /** Attend que le serveur ferme la connexion (lecture -1) ; échoue après [maxMs]. */
@@ -153,7 +165,7 @@ class LocalMediaServerTest {
             Socket(InetAddress.getLoopbackAddress(), portOf(url)).use { it.awaitClosedByServer(5_000) }
             // Le serveur sert toujours après l'incident.
             get(url).use { assertArrayEquals(data, it.body.bytes()) }
-            Thread.sleep(100)
+            impatient.stopAndAwaitThreads()
             assertTrue(uncaught.toString(), uncaught.isEmpty())
         } finally {
             impatient.stop()
@@ -173,7 +185,7 @@ class LocalMediaServerTest {
                 s.awaitClosedByServer(5_000)
                 assertTrue((System.nanoTime() - started) / 1_000_000 < 5_000)
             }
-            Thread.sleep(100)
+            strict.stopAndAwaitThreads()
             assertTrue(uncaught.toString(), uncaught.isEmpty())
         } finally {
             strict.stop()
@@ -189,7 +201,7 @@ class LocalMediaServerTest {
         get(revoked).use { assertEquals(404, it.code) }
         // HEAD n'ouvre pas le fichier.
         get(missing, method = "HEAD").use { assertEquals(200, it.code) }
-        Thread.sleep(100)
+        server.stopAndAwaitThreads()
         assertTrue(uncaught.toString(), uncaught.isEmpty())
     }
 
@@ -206,7 +218,7 @@ class LocalMediaServerTest {
         )
         val failed = runCatching { get(url).use { it.body.bytes() } }
         assertTrue(failed.isFailure)
-        Thread.sleep(100)
+        server.stopAndAwaitThreads()
         assertTrue(uncaught.toString(), uncaught.isEmpty())
     }
 

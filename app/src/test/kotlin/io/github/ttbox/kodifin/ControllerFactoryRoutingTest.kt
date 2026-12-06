@@ -11,12 +11,12 @@ import io.github.ttbox.kodifin.kodi.KodiController
 import io.github.ttbox.kodifin.mediaserver.MediaServerController
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
-import io.github.ttbox.kodifin.model.InsecureTls
 import io.github.ttbox.kodifin.model.PinnedTrustManager
 import io.github.ttbox.kodifin.model.RemoteController
 import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.RemoteKey
+import io.github.ttbox.kodifin.model.UnpinnedTrustManager
 import io.github.ttbox.kodifin.plex.PlexController
 import io.github.ttbox.kodifin.roku.RokuController
 import io.github.ttbox.kodifin.upnp.UpnpRendererController
@@ -146,9 +146,9 @@ class ControllerFactoryRoutingTest {
         val tm = factory.httpFor(pinned).x509TrustManager
         assertTrue(tm is PinnedTrustManager)
         assertEquals(pin, (tm as PinnedTrustManager).pin)
-        // Sans empreinte (appareil ancien) : comportement inchangé, tout certificat accepté.
+        // Sans empreinte (appareil ancien) : toute connexion est refusée tant que le certificat n'est pas épinglé.
         val legacy = device(DeviceKind.KODI, mapOf("scheme" to "https", "tls_insecure" to "true"))
-        assertSame(InsecureTls.trustAll, factory.httpFor(legacy).x509TrustManager)
+        assertSame(UnpinnedTrustManager, factory.httpFor(legacy).x509TrustManager)
         // Empreinte ignorée hors mode non vérifié.
         val verified = device(DeviceKind.KODI, mapOf("scheme" to "https", "tls_pin" to pin))
         assertTrue(factory.httpFor(verified).x509TrustManager !is PinnedTrustManager)

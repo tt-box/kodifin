@@ -39,13 +39,14 @@ class DeviceRepositoryTransferTest {
         source.save(kodi, password = "motdepasse")
         source.save(plex)
         val text = source.exportDevices(prettyPrint = true)
-        listOf("motdepasse", "password", "SECRET-TOKEN", "token", "enc:").forEach { assertFalse(it, it in text) }
+        listOf("motdepasse", "password", "SECRET-TOKEN", "token", "enc:", "username").forEach { assertFalse(it, it in text) }
 
         val target = repo("b")
         assertEquals(ImportReport(added = 2), target.importDevices(text, ImportPolicy.SKIP_EXISTING))
         val imported = target.saved.first()
         assertEquals(listOf("k", "p"), imported.map { it.id })
-        assertEquals(mapOf("username" to "kodi", "kodi_ws" to "true"), imported[0].extras)
+        // Le nom d'utilisateur n'est pas exporté (donnée personnelle).
+        assertEquals(mapOf("kodi_ws" to "true"), imported[0].extras)
         assertEquals(emptyMap<String, String>(), imported[1].extras)
 
         // Deuxième import : tout existe déjà.

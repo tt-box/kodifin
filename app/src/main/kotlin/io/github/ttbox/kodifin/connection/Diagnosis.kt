@@ -3,6 +3,7 @@ package io.github.ttbox.kodifin.connection
 import androidx.annotation.StringRes
 import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.model.CertificatePinMismatchException
+import io.github.ttbox.kodifin.model.CertificatePinMissingException
 import io.github.ttbox.kodifin.model.HttpStatusException
 import io.github.ttbox.kodifin.model.RedirectRefusedException
 import io.github.ttbox.kodifin.model.RemoteError
@@ -55,6 +56,13 @@ fun diagnose(error: Throwable): Diagnosis {
             UiText.Res(R.string.diag_certificate_changed_advice, pin.expected),
             Problem.CERTIFICATE_CHANGED,
         )
+    }
+
+    // Mode non vérifié sans empreinte de confiance : connexion refusée tant que l'utilisateur n'a
+    // pas refait confiance au certificat. Classé CERTIFICATE : le test de connexion joint alors
+    // l'empreinte présentée, pour « Faire confiance à ce certificat ».
+    chain.has<CertificatePinMissingException>()?.let {
+        return Diagnosis(R.string.diag_certificate_untrusted_title, R.string.diag_certificate_untrusted_advice, Problem.CERTIFICATE)
     }
 
     chain.has<HttpStatusException>()?.let { http ->

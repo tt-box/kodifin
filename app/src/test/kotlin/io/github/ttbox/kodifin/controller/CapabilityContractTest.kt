@@ -4,10 +4,17 @@ import io.github.ttbox.kodifin.data.DeviceRepository
 import io.github.ttbox.kodifin.data.FakeSecretStore
 import io.github.ttbox.kodifin.data.testStore
 import io.github.ttbox.kodifin.model.Capability
+import io.github.ttbox.kodifin.model.ControlFeature
+import io.github.ttbox.kodifin.model.DeclaresAvailability
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
+import io.github.ttbox.kodifin.model.MediaEntry
 import io.github.ttbox.kodifin.model.RemoteController
 import io.github.ttbox.kodifin.model.RemoteKey
+import io.github.ttbox.kodifin.model.SupportsLibraryMaintenance
+import io.github.ttbox.kodifin.model.SupportsQueue
+import io.github.ttbox.kodifin.model.UnsupportedAction
+import io.github.ttbox.kodifin.model.UnsupportedActionException
 import io.github.ttbox.kodifin.testing.assertHonorsCapabilities
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,12 +28,15 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /**
  * Contrat des capacités appliqué à chaque contrôleur produit par [ControllerFactory] : ce
  * qu'il annonce ne lève jamais « non pris en charge ». Les appareils pointent vers
  * 127.0.0.1:1, qui refuse aussitôt ; seules les erreurs « non pris en charge » comptent.
- * Fire TV est couvert dans son module ; Chromecast exige le SDK Cast.
+ * Le contrat couvre aussi les interfaces facultatives `Supports*` implémentées. Fire TV et
+ * Chromecast (faux SDK via `CastPlatform`) sont couverts dans leur module.
  */
 class CapabilityContractTest {
     @get:Rule
@@ -85,5 +95,58 @@ class CapabilityContractTest {
             override val supportedKeys = emptySet<RemoteKey>()
             override suspend fun send(key: RemoteKey) = Unit
         })
+    }
+
+    /** Contrôleur minimal qui implémente la maintenance de bibliothèque et la file d'attente. */
+    private open inner class Optional(
+        private val cleanUnsupported: Boolean = false,
+        private val playUnsupported: Boolean = false,
+    ) : RemoteController, SupportsLibraryMaintenance, SupportsQueue {
+        override val device = device(DeviceKind.KODI)
+        override val capabilities = emptySet<Capability>()
+        override val supportedKeys = emptySet<RemoteKey>()
+        override suspend fun send(key: RemoteKey) = Unit
+        override suspend fun scanLibrary() = Unit
+        override suspend fun cleanLibrary() {
+            if (cleanUnsupported) throw UnsupportedActionException(UnsupportedAction.CleanLibrary, device.kind)
+        }
+        override suspend fun queue() = emptyList<MediaEntry>()
+        override suspend fun queuePosition(): Int? = null
+        override suspend fun playQueueItem(index: Int) {
+            // Refus lié au contenu (élément illisible) : toléré par le contrat.
+            if (playUnsupported) throw UnsupportedActionException(UnsupportedAction.Play, device.kind)
+        }
+        override suspend fun removeQueueItem(index: Int) = Unit
+        override suspend fun clearQueue() = Unit
+    }
+
+    /** Une interface facultative implémentée mais qui refuse « non pris en charge » est détectée. */
+    @Test
+    fun `contract checks optional interfaces`() = runBlocking {
+        val error = assertFailsWith<AssertionError> { assertHonorsCapabilities(Optional(cleanUnsupported = true)) }
+        assertTrue("SupportsLibraryMaintenance.cleanLibrary" in error.message.orEmpty())
+    }
+
+    /** Une fonction déclarée indisponible ([DeclaresAvailability]) est masquée, donc pas vérifiée. */
+    @Test
+    fun `feature declared unavailable is not checked`() = runBlocking {
+        assertHonorsCapabilities(object : Optional(cleanUnsupported = true), DeclaresAvailability {
+            override fun isAvailable(feature: ControlFeature) = feature != ControlFeature.CLEAN_LIBRARY
+        })
+    }
+
+    /** Les refus liés au contenu (élément visé, média en cours) ne sont pas des manquements. */
+    @Test
+    fun `content dependent refusal is tolerated`() = runBlocking {
+        assertHonorsCapabilities(Optional(playUnsupported = true))
+    }
+
+    /** Un manquement connu est toléré ; une exception devenue inutile fait échouer le contrat. */
+    @Test
+    fun `known gaps are tolerated and must stay necessary`() = runBlocking {
+        val gap = setOf("SupportsLibraryMaintenance.cleanLibrary")
+        assertHonorsCapabilities(Optional(cleanUnsupported = true), knownGaps = gap)
+        val error = assertFailsWith<AssertionError> { assertHonorsCapabilities(Optional(), knownGaps = gap) }
+        assertTrue("devenue inutile" in error.message.orEmpty())
     }
 }

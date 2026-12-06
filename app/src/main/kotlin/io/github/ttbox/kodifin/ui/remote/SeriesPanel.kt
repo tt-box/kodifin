@@ -153,7 +153,7 @@ fun SeriesPanel(series: SeriesState, playback: PlaybackState?, actions: SeriesAc
                         onClick = { actions.selectSeason(season.id) },
                         text = {
                             Text(
-                                season.title,
+                                season.titleText().asString(),
                                 maxLines = 1,
                                 fontWeight = if (season.id == context.currentSeasonId) FontWeight.Bold else null,
                             )
@@ -266,7 +266,8 @@ private fun EpisodeRow(episode: MediaEntry, current: Boolean, actions: SeriesAct
                 val status = when {
                     current -> stringResource(R.string.remote_episode_playing)
                     episode.watched == true -> stringResource(R.string.remote_episode_watched)
-                    else -> episode.subtitle
+                    // Code d'épisode déjà affiché au-dessus : série éventuelle et durée.
+                    else -> episode.seriesCaption().joinedText()
                 }
                 status?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)

@@ -25,6 +25,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 
 /** Séries, recherche, images et enrichissement des entrées de bibliothèque. */
 class MediaServerMediaTest {
@@ -59,6 +60,9 @@ class MediaServerMediaTest {
     fun `playback state exposes series season and episode`() = runTest {
         val c = controller()
         json(session(episodePlaying))
+        // Fiches de l'épisode et de la série, lues pour le fanart (absent ici).
+        json("""{"Id":"e5"}""")
+        json("""{"Id":"dark"}""")
         val state = c.playbackState().first()
         assertEquals("Le Retour", state.title)
         assertEquals("Dark", state.seriesTitle)
@@ -66,6 +70,7 @@ class MediaServerMediaTest {
         assertEquals(5, state.episode)
 
         json(session("""{"Id":"m1","Name":"Alien","Type":"Movie","SeriesName":"","IndexNumber":3}"""))
+        json("""{"Id":"m1"}""")
         val movie = c.playbackState().first()
         assertEquals("Alien", movie.title)
         assertNull(movie.seriesTitle)
@@ -112,8 +117,11 @@ class MediaServerMediaTest {
         val episodes = c.browse("sa2", offset = 0, limit = 50)
         assertEquals(
             listOf(
-                MediaEntry("e5", "Le Retour", "S02E05", kind = MediaKind.EPISODE, imageKey = "se1/Primary/st", season = 2, episode = 5, watched = true),
-                MediaEntry("e6", "Six", "S02E06 · 24 min", kind = MediaKind.EPISODE, imageKey = "e6/Primary/p6", season = 2, episode = 6, watched = false),
+                MediaEntry("e5", "Le Retour", null, kind = MediaKind.EPISODE, imageKey = "se1/Primary/st", season = 2, episode = 5, watched = true),
+                MediaEntry(
+                    "e6", "Six", null, kind = MediaKind.EPISODE, imageKey = "e6/Primary/p6", season = 2, episode = 6, watched = false,
+                    durationMs = 1_440_000,
+                ),
             ),
             episodes,
         )
@@ -302,5 +310,18 @@ class MediaServerMediaTest {
             val e = expectFailure<RemoteException> { c.image("i1/Primary", 100) }
             assertEquals(RemoteError.RedirectRefused, e.reason)
         }
+    }
+
+    @Test
+    fun `image timeout is reported as a timeout rather than an unreachable server`() = runTest {
+        val impatient = OkHttpClient.Builder().readTimeout(100, TimeUnit.MILLISECONDS).build()
+        val c = MediaServerController.create(
+            Device("srv", "Serveur", DeviceKind.JELLYFIN, server.hostName, server.port, mapOf("token" to "tok", "userId" to "u1")),
+            impatient,
+            "dev-1",
+        )
+        server.enqueue(MockResponse.Builder().headersDelay(2, TimeUnit.SECONDS).body("x").build())
+        val e = expectFailure<RemoteException> { c.image("i1/Primary", 100) }
+        assertEquals(RemoteError.Timeout, e.reason)
     }
 }

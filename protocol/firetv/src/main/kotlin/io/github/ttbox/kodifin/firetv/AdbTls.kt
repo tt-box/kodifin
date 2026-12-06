@@ -28,9 +28,11 @@ internal object AdbTls {
     const val PROTOCOL = "TLSv1.3"
 
     /** Ouvre une connexion TCP bornée par les délais. */
-    fun connect(host: String, port: Int, connectTimeoutMs: Int, socketTimeoutMs: Int): Socket =
+    fun connect(host: String, port: Int, connectTimeoutMs: Int, socketTimeoutMs: Int, onSocket: (Socket) -> Unit = {}): Socket =
         Socket().apply {
             try {
+                // Avant la connexion : le fermer d'un autre fil interrompt l'ouverture.
+                onSocket(this)
                 connect(InetSocketAddress(host, port), connectTimeoutMs)
                 soTimeout = socketTimeoutMs
                 tcpNoDelay = true

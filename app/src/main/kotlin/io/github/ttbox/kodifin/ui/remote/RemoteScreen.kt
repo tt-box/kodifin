@@ -218,7 +218,8 @@ fun RemoteScreen(
             CompositionLocalProvider(LocalImageLoader provides vm.images.takeIf { state.features.images }) {
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val layout = RemoteLayouts.forSize(maxWidth.value, maxHeight.value)
-                RemoteBackdrop(state.playback, state.connected)
+                // Seules les clés d'image sont passées : le fond n'est pas recomposé à chaque position de lecture.
+                RemoteBackdrop(state.playback?.backdropKey, state.playback?.artworkKey, state.connected)
                 when (layout) {
                     RemoteLayout.PHONE -> PhoneLayout(content)
                     RemoteLayout.TABLET_PORTRAIT -> TabletPortraitLayout(content)

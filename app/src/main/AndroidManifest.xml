@@ -17,7 +17,8 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <!--
-      Caméra : scan d'un QR code d'import d'appareils (scanner ZXing embarqué, hors ligne).
+      Caméra : scan d'un QR code d'import d'appareils (CameraX et
+      décodage ZXing sur l'appareil, hors ligne, aucune image conservée).
       Demandée à l'exécution, uniquement au moment du scan. Facultative : l'application reste
       installable sur les appareils sans caméra (TV, boîtiers), où le scan est masqué.
     -->
@@ -120,6 +121,66 @@
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- Widgets (Lecture en cours, Raccourci, Pavé directionnel) : récepteurs Glance et choix de l'appareil à l'ajout. -->
+        <receiver
+            android:name=".widget.NowPlayingWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_now_playing_description">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/now_playing_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.DeviceShortcutWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_shortcut_description">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/device_shortcut_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.DpadWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_dpad_description">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/dpad_widget_info" />
+        </receiver>
+        <!-- Rendu programmé (état périmé) et première lecture de l'état d'un widget : interne. -->
+        <receiver
+            android:name=".widget.WidgetRefreshReceiver"
+            android:exported="false" />
+        <!--
+          Relais des widgets vers la télécommande : non exporté (seuls les PendingIntent de
+          l'application le lancent), il transmet l'appareil à MainActivity par un jeton interne ;
+          MainActivity, exportée, n'accepte aucun identifiant d'appareil venu d'un intent externe.
+        -->
+        <activity
+            android:name=".widget.WidgetLaunchActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+        <activity
+            android:name=".widget.WidgetConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
     </application>

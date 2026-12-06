@@ -233,7 +233,7 @@ class RemoteViewModel(
     private var detailsJob: Job? = null
     private var infoJob: Job? = null
 
-    private val session = RemoteSession(_state, _messages, viewModelScope, io) { controller }
+    private val session = RemoteSession(_state, _messages, viewModelScope, io, ::disconnectNow) { controller }
 
     /** Volets de l'écran, chacun avec sa propre logique de chargement. */
     val queue = QueueFeature(session)
@@ -277,6 +277,12 @@ class RemoteViewModel(
      */
     fun wake() {
         val device = _state.value.device ?: return
+        // Restriction réseau : le signal de réveil n'est pas envoyé hors des réseaux autorisés.
+        val check = NetworkGuard.check(DeviceOptions.networkPolicy(device), deps.network)
+        if (check is NetworkCheck.Blocked) {
+            _messages.trySend(check.message)
+            return
+        }
         viewModelScope.launch {
             if (!sendWake(device)) return@launch
             _messages.trySend(UiText.Res(R.string.remote_wake_sent, device.name))
@@ -372,6 +378,7 @@ class RemoteViewModel(
             library.cancel()
             series.cancel()
             search.cancel()
+            transfer.close()
             images.clear()
             titleSeen = false
             _state.update {
@@ -818,7 +825,7 @@ class RemoteViewModel(
     fun enqueue(entry: MediaEntry, next: Boolean = false) = runOn<SupportsLibrary>(
         after = {
             _messages.trySend(
-                UiText.Res(if (next) R.string.remote_enqueued_next else R.string.remote_enqueued, entry.title),
+                UiText.Res(if (next) R.string.remote_enqueued_next else R.string.remote_enqueued, entry.titleText()),
             )
             if (RemotePanel.QUEUE in visiblePanels) queue.refresh()
         },
@@ -841,8 +848,14 @@ class RemoteViewModel(
         },
     ) { it.selectTarget(id) }
 
+    /**
+     * Libère [c] : fermeture différée par la session tant qu'une opération en cours l'utilise
+     * encore (transfert qui doit arrêter la lecture sur cet appareil), sinon immédiate.
+     */
+    private fun release(c: RemoteController) = session.release(c)
+
     /** Fermeture dans une portée applicative : celle du ViewModel est déjà annulée ici. */
-    private fun release(c: RemoteController) {
+    private fun disconnectNow(c: RemoteController) {
         deps.backgroundScope.launch {
             withTimeoutOrNull(disconnectTimeoutMs) { runCatching { c.disconnect() } }
         }

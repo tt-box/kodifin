@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.IdentityHashMap
 
 /**
  * Contexte partagé entre [RemoteViewModel] et ses volets (file, bibliothèque, série,
@@ -25,8 +26,16 @@ internal class RemoteSession(
     private val messages: SendChannel<UiText>,
     val scope: CoroutineScope,
     val io: CoroutineDispatcher,
+    /** Fermeture effective d'une connexion (non bloquante), appelée par [release]. */
+    private val disconnect: (RemoteController) -> Unit = {},
     private val current: () -> RemoteController?,
 ) {
+    /** Usages en cours (transfert…) de chaque contrôleur, par identité. */
+    private val retained = IdentityHashMap<RemoteController, Int>()
+
+    /** Contrôleurs relâchés pendant un usage : fermés à la fin du dernier. */
+    private val pendingRelease = IdentityHashMap<RemoteController, Unit>()
+    private val lock = Any()
     val value: RemoteUiState get() = state.value
 
     /** Contrôleur courant, connecté ou non (`null` avant la première connexion). */
@@ -58,7 +67,9 @@ internal class RemoteSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                message(errorMessage(e))
+                // Contrôleur remplacé entre-temps (reconnexion) : l'échec de la commande lancée sur
+                // l'ancienne connexion, fermée, ne concerne plus l'appareil piloté.
+                if (current() === c) message(errorMessage(e))
             }
         }
     }
@@ -77,6 +88,46 @@ internal class RemoteSession(
     } catch (e: Exception) {
         message(errorMessage(e))
         null
+    }
+
+    /**
+     * Retient [c] pour une opération qui doit aller à son terme sur cet appareil (ex. arrêter la
+     * lecture de la source après un transfert) même si la télécommande en pilote un autre
+     * entre-temps : sa fermeture par [release] est différée jusqu'au [releaseRetained] associé.
+     */
+    fun retain(c: RemoteController) {
+        synchronized(lock) { retained[c] = (retained[c] ?: 0) + 1 }
+    }
+
+    /** Fin d'un usage pris par [retain] : la connexion est fermée si elle a été relâchée entre-temps. */
+    fun releaseRetained(c: RemoteController) {
+        val close = synchronized(lock) {
+            val count = retained[c] ?: return
+            if (count > 1) {
+                retained[c] = count - 1
+                false
+            } else {
+                retained.remove(c)
+                pendingRelease.remove(c) != null
+            }
+        }
+        if (close) disconnect(c)
+    }
+
+    /**
+     * Ferme la connexion de [c] (le ViewModel ne la pilote plus) : tout de suite, ou à la fin du
+     * dernier usage retenu par [retain].
+     */
+    fun release(c: RemoteController) {
+        val deferred = synchronized(lock) {
+            if (retained.containsKey(c)) {
+                pendingRelease[c] = Unit
+                true
+            } else {
+                false
+            }
+        }
+        if (!deferred) disconnect(c)
     }
 
     /** Message d'un échec : raison typée du protocole traduite, sinon un libellé générique. */

@@ -7,6 +7,7 @@ import io.github.ttbox.kodifin.model.RedirectRefusedException
 import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.await
+import io.github.ttbox.kodifin.model.connectionFailure
 import io.github.ttbox.kodifin.model.fetchString
 import java.io.IOException
 import kotlinx.serialization.DeserializationStrategy
@@ -399,7 +400,8 @@ class MediaServerClient(
         } catch (e: RedirectRefusedException) {
             throw RemoteException(RemoteError.RedirectRefused, e)
         } catch (e: IOException) {
-            throw RemoteException(RemoteError.Unreachable(target.host), e)
+            // Même classement que fetchString : TLS refusé, délai dépassé ou injoignable.
+            throw RemoteException(connectionFailure(e, target.host), e)
         }
         response.use {
             val final = it.request.url

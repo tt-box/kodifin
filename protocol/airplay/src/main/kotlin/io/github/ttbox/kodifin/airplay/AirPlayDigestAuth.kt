@@ -21,7 +21,9 @@ internal class AirPlayDigestAuth(private val password: String) : Interceptor {
 
     @Volatile
     private var challenge: Challenge? = null
+    /** Compteur `nc` (RFC 2617 §3.2.2) du nonce [countedNonce] ; repart de 1 à chaque nouveau nonce. */
     private var nonceCount = 0L
+    private var countedNonce: String? = null
     private val random = SecureRandom()
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -48,7 +50,7 @@ internal class AirPlayDigestAuth(private val password: String) : Interceptor {
                 .append("\", nonce=\"").append(c.nonce)
                 .append("\", uri=\"").append(uri)
             if (qopAuth) {
-                val nc = "%08x".format(synchronized(this@AirPlayDigestAuth) { ++nonceCount })
+                val nc = "%08x".format(nextNonceCount(c.nonce))
                 val cnonce = ByteArray(8).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it.toInt() and 0xff) }
                 append("\", response=\"").append(md5("$ha1:${c.nonce}:$nc:$cnonce:auth:$ha2"))
                 append("\", qop=auth, nc=").append(nc).append(", cnonce=\"").append(cnonce)
@@ -59,6 +61,18 @@ internal class AirPlayDigestAuth(private val password: String) : Interceptor {
             c.opaque?.let { append(", opaque=\"").append(it).append('"') }
         }
         return request.newBuilder().header("Authorization", header).build()
+    }
+
+    /**
+     * Valeur suivante de `nc` pour [nonce] : le compteur est propre à chaque nonce et repart à
+     * zéro quand le récepteur en fournit un nouveau (sinon il le jugerait rejoué ou incohérent).
+     */
+    private fun nextNonceCount(nonce: String): Long = synchronized(this) {
+        if (nonce != countedNonce) {
+            countedNonce = nonce
+            nonceCount = 0
+        }
+        ++nonceCount
     }
 
     override fun toString() = "AirPlayDigestAuth(password=***)"

@@ -1,5 +1,6 @@
 package io.github.ttbox.kodifin.mediaserver
 
+import kotlin.coroutines.cancellation.CancellationException
 import io.github.ttbox.kodifin.model.SupportsItemInfo
 import io.github.ttbox.kodifin.model.MediaItemInfo
 import io.github.ttbox.kodifin.model.DeclaresAvailability
@@ -155,7 +156,8 @@ class MediaServerController(
      * client cible lit lui-même depuis le serveur, sans adresse ni jeton à lui transmettre.
      */
     override suspend fun resume(media: TransferableMedia, targetId: String) {
-        val itemId = requireNotNull(media.itemId?.takeIf { it.isNotBlank() }) { "élément du serveur inconnu" }
+        // Média sans élément du serveur (flux externe) : erreur typée, traduisible par l'application.
+        val itemId = media.itemId?.takeIf { it.isNotBlank() } ?: throw RemoteException(RemoteError.ItemNotFound)
         withAuth { client.sessions(userId) }.firstOrNull { it.id == targetId && it.isControllable() }
             ?: throw RemoteException(RemoteError.NoControllableClient)
         withAuth { client.play(targetId, "PlayNow", listOf(itemId), startPositionTicks = media.positionMs * TICKS_PER_MS) }
@@ -173,12 +175,16 @@ class MediaServerController(
     /** Chemin de base trouvé automatiquement à la connexion (ex. `/jellyfin`), à enregistrer. */
     @Volatile private var detectedBasePath: String? = null
 
-    /** Navigation et saisie seulement si le client les accepte (lecteur sans interface : ni l'une ni l'autre). */
+    /**
+     * Navigation, saisie et volume absolu seulement si le client les accepte (lecteur sans
+     * interface : ni navigation ni saisie ; client sans `SetVolume` : pas de curseur de volume).
+     */
     override val capabilities: Set<Capability>
         get() {
             val commands = knownCommands()
             return buildSet {
-                add(Capability.PLAYBACK); add(Capability.VOLUME); add(Capability.SEEK); add(Capability.NOW_PLAYING)
+                add(Capability.PLAYBACK); add(Capability.SEEK); add(Capability.NOW_PLAYING)
+                if (accepts(commands, "SetVolume")) add(Capability.VOLUME)
                 if (accepts(commands, "MoveUp") || accepts(commands, "Select")) add(Capability.NAVIGATION)
                 if (accepts(commands, "SendString")) add(Capability.TEXT_INPUT)
             }
@@ -256,7 +262,14 @@ class MediaServerController(
             mutex.withLock { if (client.accessToken == null) authenticateLocked() }
         }
         // Jeton enregistré révoqué : 401 traduit (renouvellement ou session expirée).
-        withAuth { session() }
+        val id = withAuth { session() }
+        // Session imposée : session() la renvoie sans interroger le serveur. Ses commandes
+        // acceptées (touches, saisie, volume) sont lues dès maintenant plutôt qu'au premier
+        // sondage, pour ne pas tout annoncer en attendant. Absente : la première commande la
+        // resélectionnera (404).
+        if (lastSession?.id != id) {
+            withAuth { client.sessions(userId) }.firstOrNull { it.id == id }?.let(::remember)
+        }
     }
 
     private fun looksLikeWrongPath(e: Exception): Boolean =
@@ -383,6 +396,10 @@ class MediaServerController(
      * Exécute [action] sur la session courante. Au plus une nouvelle authentification (401) et
      * une nouvelle sélection de session (404) : un second 401 ou un second 404 est remonté tel quel,
      * sans boucle.
+     *
+     * Un 404 n'est pris pour une session disparue que parce que [action] n'appelle que des routes
+     * `/Sessions/{id}/…` (ou [withCurrent]). Tout autre appel fait dans [action] (bibliothèque,
+     * fiche d'élément) doit intercepter lui-même son 404, qui concerne l'élément et non la session.
      */
     private suspend fun <T> withSession(action: suspend (String) -> T): T {
         var renewed = false
@@ -472,6 +489,7 @@ class MediaServerController(
     }
 
     override suspend fun setVolume(percent: Int) {
+        requireCommand("SetVolume", UnsupportedAction.Volume)
         withSession { client.generalCommand(it, "SetVolume", mapOf("Volume" to percent.coerceIn(0, 100).toString())) }
     }
 
@@ -502,7 +520,7 @@ class MediaServerController(
                         ?.let { it.artists?.firstOrNull() ?: it.albumArtist }?.takeIf { it.isNotBlank() },
                     album = s?.nowPlaying?.takeIf { it.isAudio }?.album?.takeIf { it.isNotBlank() },
                     artworkKey = s?.nowPlaying?.artworkKey,
-                    backdropKey = s?.nowPlaying?.backdropKey,
+                    backdropKey = s?.nowPlaying?.let { resolveBackdrop(it) },
                     isPlaying = s?.nowPlaying != null && s.playState?.isPaused == false,
                     positionMs = (s?.playState?.positionTicks ?: 0) / TICKS_PER_MS,
                     durationMs = (s?.nowPlaying?.runTimeTicks ?: 0) / TICKS_PER_MS,
@@ -512,6 +530,41 @@ class MediaServerController(
             )
             delay(pollIntervalMs)
         }
+    }
+
+    /** Fanart résolu pour l'élément en cours (identifiant → clé), interrogé une fois par élément. */
+    private var backdropCache: Pair<String, String?>? = null
+
+    /**
+     * Fanart de l'élément en cours. La session ne publie pas toujours les étiquettes de fanart
+     * (lecture lancée par un autre client, transfert…) : la fiche de l'élément, puis celle de la
+     * série, sont alors consultées, une seule fois par élément. `null` : aucun fanart connu.
+     */
+    private suspend fun resolveBackdrop(playing: NowPlayingDto): String? {
+        val id = playing.id?.takeIf { it.isNotBlank() } ?: return playing.backdropKey
+        if (!playing.backdropImageTags.isNullOrEmpty()) return playing.backdropKey
+        backdropCache?.takeIf { it.first == id }?.let { return it.second }
+        val key = try {
+            lookupBackdrop(id, playing.seriesId?.takeIf { playing.isEpisode && it.isNotBlank() })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Fiche illisible : estimation d'après la session, sans mémoriser (nouvel essai au tour suivant).
+            return playing.backdropKey
+        }
+        backdropCache = id to key
+        return key
+    }
+
+    private suspend fun lookupBackdrop(itemId: String, seriesId: String?): String? {
+        val uid = requireUserId()
+        val item = withAuth { client.item(uid, itemId) }
+        item.backdropImageTags?.firstOrNull()?.let { return "$itemId/Backdrop/$it" }
+        val parent = item.parentBackdropItemId?.takeIf { it.isNotBlank() }
+        val parentTag = item.parentBackdropImageTags?.firstOrNull()
+        if (parent != null && parentTag != null) return "$parent/Backdrop/$parentTag"
+        val series = seriesId ?: item.seriesId?.takeIf { it.isNotBlank() } ?: return null
+        return withAuth { client.item(uid, series) }.backdropImageTags?.firstOrNull()?.let { "$series/Backdrop/$it" }
     }
 
     /** Mémorise l'état de [session] s'il s'agit toujours de la session cible. */
@@ -915,7 +968,14 @@ class MediaServerController(
             emptyMap()
         } else {
             val ids = queue.map { it.id }.distinct().joinToString(",")
-            learn(client.items(uid, mapOf("Ids" to ids) + ITEM_FIELDS).items).associateBy { it.id }
+            try {
+                learn(client.items(uid, mapOf("Ids" to ids) + ITEM_FIELDS).items).associateBy { it.id }
+            } catch (e: HttpStatusException) {
+                // 404 de la route de bibliothèque : il concerne les éléments, pas la session (qui
+                // ne doit pas être oubliée) ; la file est alors présentée sans titres.
+                if (e.code != 404) throw e
+                emptyMap()
+            }
         }
         queue.map { q -> titles[q.id]?.toEntry() ?: MediaEntry(q.id, q.id) }
     }
@@ -1032,28 +1092,18 @@ class MediaServerController(
         internal fun MediaStreamDto.toTrack() = MediaTrack(
             id = index,
             label = displayTitle?.takeIf { it.isNotBlank() } ?: title?.takeIf { it.isNotBlank() }
-                ?: language?.takeIf { it.isNotBlank() } ?: "Piste $index",
+                ?: language?.takeIf { it.isNotBlank() }.orEmpty(), // vide : l'interface numérote la piste
             language = language?.takeIf { it.isNotBlank() },
         )
 
         /**
-         * Entrée de bibliothèque enrichie (nature, année, saison/épisode, vu, image). Sous-titre
-         * d'un épisode : « Série · S01E03 · 24 min » ([withSeriesName]) ou « S01E03 · 24 min ».
+         * Entrée de bibliothèque enrichie (nature, année, saison/épisode, durée, vu, image). Sous-titre
+         * d'un épisode : la série ([withSeriesName]) ; code et durée sont formatés par l'interface.
          */
         internal fun ItemDto.toEntry(withSeriesName: Boolean = true): MediaEntry {
             val isEpisode = type == "Episode"
             val subtitle = if (isEpisode) {
-                val code = when {
-                    parentIndexNumber != null && indexNumber != null -> "S%02dE%02d".format(parentIndexNumber, indexNumber)
-                    indexNumber != null -> "E%02d".format(indexNumber)
-                    else -> null
-                }
-                val minutes = runTimeTicks?.takeIf { it > 0 }?.let { ((it + TICKS_PER_MINUTE / 2) / TICKS_PER_MINUTE).coerceAtLeast(1) }
-                listOfNotNull(
-                    seriesName?.takeIf { withSeriesName && it.isNotBlank() },
-                    code,
-                    minutes?.let { "$it min" },
-                ).joinToString(" · ")
+                seriesName?.takeIf { withSeriesName }
             } else {
                 productionYear?.toString()
             }?.takeIf { it.isNotBlank() }
@@ -1069,6 +1119,7 @@ class MediaServerController(
                 episode = if (isEpisode) indexNumber else null,
                 watched = userData?.played,
                 overview = overview?.trim()?.takeIf { it.isNotEmpty() },
+                durationMs = if (isEpisode) runTimeTicks?.takeIf { it > 0 }?.div(TICKS_PER_MS) else null,
             )
         }
 
@@ -1168,7 +1219,6 @@ class MediaServerController(
         private const val IMAGE_QUALITY = 85
         private const val MIN_IMAGE_WIDTH = 16
         private const val MAX_IMAGE_WIDTH = 3_840
-        private const val TICKS_PER_MINUTE = 60_000L * TICKS_PER_MS
         private val IMAGE_TYPES = setOf("Primary", "Thumb", "Backdrop", "Banner", "Logo", "Art", "Disc")
         private val IMAGE_ID = Regex("^[A-Za-z0-9-]{1,128}$")
 

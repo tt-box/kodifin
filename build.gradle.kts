@@ -100,9 +100,37 @@ kover {
                     // Profil Bluetooth HID Device d'Android (pile Bluetooth réelle).
                     "io.github.ttbox.kodifin.bluetooth.AndroidHidKeyboard*",
                     "io.github.ttbox.kodifin.voice.AndroidSpeechRecognizer*",
+                    // Scanner de QR code : aperçu et analyseur CameraX (caméra réelle). Le décodage
+                    // (QrFrameDecoder) reste mesuré.
+                    "io.github.ttbox.kodifin.ui.transfer.QrCameraScannerKt*",
+                    "io.github.ttbox.kodifin.ui.transfer.QrCameraAnalyzer*",
                     // AppFunctions : service (traduction vers l'API du système), son code généré
                     // par KSP et l'adaptateur AppFunctionManager. La logique (AssistantCommands,
                     // AssistantGate) reste mesurée.
+                    // Widgets : rendu Glance (widgets et leurs récepteurs), actions Glance, activités
+                    // de choix et de relais (câblage Android), liste exacte. La logique
+                    // (WidgetCommands, WidgetUiModel et WidgetAction, labelRes, DataStoreWidgetStore,
+                    // WidgetLaunchTokens) reste mesurée.
+                    "io.github.ttbox.kodifin.widget.NowPlayingWidget*",
+                    "io.github.ttbox.kodifin.widget.DeviceShortcutWidget*",
+                    "io.github.ttbox.kodifin.widget.DpadWidget*",
+                    "io.github.ttbox.kodifin.widget.KodifinWidgetReceiver*",
+                    "io.github.ttbox.kodifin.widget.WidgetAndroidKt*",
+                    "io.github.ttbox.kodifin.widget.WidgetUiKt*",
+                    "io.github.ttbox.kodifin.widget.GlanceWidgetUpdater*",
+                    "io.github.ttbox.kodifin.widget.WidgetRefreshReceiver*",
+                    "io.github.ttbox.kodifin.widget.PlayPauseAction*",
+                    "io.github.ttbox.kodifin.widget.NextAction*",
+                    "io.github.ttbox.kodifin.widget.PreviousAction*",
+                    "io.github.ttbox.kodifin.widget.VolumeUpAction*",
+                    "io.github.ttbox.kodifin.widget.VolumeDownAction*",
+                    "io.github.ttbox.kodifin.widget.RefreshAction*",
+                    "io.github.ttbox.kodifin.widget.KeyAction*",
+                    "io.github.ttbox.kodifin.widget.WakeAction*",
+                    "io.github.ttbox.kodifin.widget.WidgetActionCallback*",
+                    "io.github.ttbox.kodifin.widget.PlaybackActionCallback*",
+                    "io.github.ttbox.kodifin.widget.WidgetConfigActivity*",
+                    "io.github.ttbox.kodifin.widget.WidgetLaunchActivity*",
                     "io.github.ttbox.kodifin.assistant.BaseKodifinAppFunctionService*",
                     "io.github.ttbox.kodifin.assistant.KodifinAppFunctionService*",
                     "io.github.ttbox.kodifin.assistant.\$*",

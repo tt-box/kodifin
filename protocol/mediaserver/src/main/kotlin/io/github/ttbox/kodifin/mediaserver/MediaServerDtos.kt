@@ -158,6 +158,9 @@ data class ItemDto(
     /** Étiquettes d'image par type (`Primary`, `Thumb`, `Logo`…) : la présence vaut disponibilité. */
     @SerialName("ImageTags") val imageTags: Map<String, String>? = null,
     @SerialName("BackdropImageTags") val backdropImageTags: List<String>? = null,
+    /** Élément (série, album) dont le fanart s'applique, à défaut de fanart propre. */
+    @SerialName("ParentBackdropItemId") val parentBackdropItemId: String? = null,
+    @SerialName("ParentBackdropImageTags") val parentBackdropImageTags: List<String>? = null,
     /** Épisode ou saison : affiche de la série, à défaut d'image propre. */
     @SerialName("SeriesPrimaryImageTag") val seriesPrimaryImageTag: String? = null,
     @SerialName("UserData") val userData: UserDataDto? = null,

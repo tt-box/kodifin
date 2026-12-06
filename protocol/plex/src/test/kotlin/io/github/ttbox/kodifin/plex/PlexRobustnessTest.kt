@@ -16,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
+import kotlin.time.TestTimeSource
 
 /** Cas limites Plex : paramètres requis, volume, jeton, identifiant du lecteur, réponses invalides. */
 class PlexRobustnessTest {
@@ -31,8 +32,19 @@ class PlexRobustnessTest {
     @After
     fun tearDown() = server.close()
 
+    private val time = TestTimeSource()
+
     private fun player(extras: Map<String, String> = mapOf("clientIdentifier" to "abc"), id: String = "PLEX:abc") =
-        PlexController(Device(id, "HTPC", DeviceKind.PLEX, server.hostName, server.port, extras), OkHttpClient(), identity)
+        PlexController(
+            Device(id, "HTPC", DeviceKind.PLEX, server.hostName, server.port, extras),
+            OkHttpClient(),
+            identity,
+            timeSource = time,
+        )
+
+    private fun timeline(volume: Int) = MockResponse.Builder().body(
+        """<MediaContainer commandID="1"><Timeline type="video" state="playing" volume="$volume" time="0"/></MediaContainer>""",
+    ).build()
 
     @Test
     fun `playback commands carry the media type, navigation commands do not`() = runTest {
@@ -58,6 +70,39 @@ class PlexRobustnessTest {
         controller.send(RemoteKey.VOLUME_UP)
         assertEquals("/player/timeline/poll", server.next().url.encodedPath)
         assertEquals("30", server.next().url.queryParameter("volume"))
+        assertEquals("40", server.next().url.queryParameter("volume"))
+    }
+
+    @Test
+    fun `remembered volume expires and is read again on the player`() = runTest {
+        server.enqueue(timeline(20))
+        server.enqueue(MockResponse.Builder().build())
+        // Volume changé entre-temps à la télécommande physique du lecteur.
+        server.enqueue(timeline(70))
+        server.enqueue(MockResponse.Builder().build())
+        val controller = player()
+        controller.send(RemoteKey.VOLUME_UP)
+        time += PlexController.VOLUME_CACHE
+        controller.send(RemoteKey.VOLUME_DOWN)
+        assertEquals("/player/timeline/poll", server.next().url.encodedPath)
+        assertEquals("30", server.next().url.queryParameter("volume"))
+        assertEquals("/player/timeline/poll", server.next().url.encodedPath)
+        assertEquals("60", server.next().url.queryParameter("volume"))
+    }
+
+    @Test
+    fun `unreadable timeline after expiry keeps the last known volume`() = runTest {
+        server.enqueue(timeline(20))
+        server.enqueue(MockResponse.Builder().build())
+        server.enqueue(MockResponse.Builder().code(500).build())
+        server.enqueue(MockResponse.Builder().build())
+        val controller = player()
+        controller.send(RemoteKey.VOLUME_UP)
+        time += PlexController.VOLUME_CACHE
+        controller.send(RemoteKey.VOLUME_UP)
+        server.next()
+        assertEquals("30", server.next().url.queryParameter("volume"))
+        server.next()
         assertEquals("40", server.next().url.queryParameter("volume"))
     }
 

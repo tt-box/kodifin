@@ -219,7 +219,7 @@ class PlexLinkViewModel(
         if (current.busy) return
         val code = pin?.trim()?.takeIf { user.isProtected }
         if (user.isProtected && (code == null || !PIN.matches(code))) {
-            _state.value = current.copy(error = UiText.Res(R.string.plex_pin_required_for, user.displayName))
+            _state.value = current.copy(error = UiText.Res(R.string.plex_pin_required_for, user.nameText()))
             return
         }
         _state.value = current.copy(busy = true, error = null)
@@ -342,8 +342,9 @@ private fun PlexUserChooser(
         )
         state.users.forEach { user ->
             val isSelected = selected == user.uuid
+            val name = user.nameText().asString()
             ListItem(
-                headlineContent = { Text(user.displayName) },
+                headlineContent = { Text(name) },
                 supportingContent = {
                     Text(
                         listOfNotNull(
@@ -353,7 +354,7 @@ private fun PlexUserChooser(
                         ).joinToString(" · ").ifEmpty { stringResource(R.string.plex_user_profile) },
                     )
                 },
-                leadingContent = { TextAvatar(user.displayName) },
+                leadingContent = { TextAvatar(name) },
                 trailingContent = if (user.isProtected) {
                     { Icon(Icons.Filled.Lock, contentDescription = null) }
                 } else {
@@ -374,7 +375,7 @@ private fun PlexUserChooser(
                 OutlinedTextField(
                     value = pin,
                     onValueChange = { value -> pin = value.filter(Char::isDigit).take(4) },
-                    label = { Text(stringResource(R.string.plex_pin_of, user.displayName)) },
+                    label = { Text(stringResource(R.string.plex_pin_of, user.nameText().asString())) },
                     singleLine = true,
                     enabled = !state.busy,
                     visualTransformation = PasswordVisualTransformation(),
@@ -405,3 +406,6 @@ private fun TextAvatar(name: String) {
         )
     }
 }
+
+/** Nom du profil Plex Home : celui donné par Plex, sinon « Utilisateur N » traduit d'après son identifiant. */
+internal fun PlexHomeUser.nameText(): UiText = displayName?.let(UiText::Raw) ?: UiText.Res(R.string.plex_user_number, id)

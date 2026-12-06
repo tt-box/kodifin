@@ -147,7 +147,8 @@ class MediaServerControlsTest {
         val c = controller(DeviceKind.EMBY)
         json("[" + session(nowPlaying = """{"Id":"i1"}""") + "]")
         json("""{"Id":"i1","MediaSources":[{"MediaStreams":[{"Type":"Audio","Index":1}]}]}""")
-        assertEquals(listOf(MediaTrack(1, "Piste 1")), c.mediaDetails().audioTracks)
+        // Ni nom ni langue : libellé vide, l'interface numérote la piste dans sa langue.
+        assertEquals(listOf(MediaTrack(1, "")), c.mediaDetails().audioTracks)
         server.next()
         val item = server.next()
         assertEquals("/Users/u1/Items/i1", item.path())
@@ -342,7 +343,7 @@ class MediaServerControlsTest {
                 MediaEntry("m1", "Alien", "1979", kind = MediaKind.MOVIE, year = 1979),
                 MediaEntry("se1", "Dark", browsable = true, kind = MediaKind.SERIES),
                 MediaEntry("sa1", "Saison 1", browsable = true, kind = MediaKind.SEASON),
-                MediaEntry("e1", "Secrets", "Dark · S01E02", kind = MediaKind.EPISODE, season = 1, episode = 2),
+                MediaEntry("e1", "Secrets", "Dark", kind = MediaKind.EPISODE, season = 1, episode = 2),
             ),
             entries,
         )

@@ -2,6 +2,7 @@ package io.github.ttbox.kodifin.model
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import java.util.Locale
 
 /** Touches logiques de la télécommande, traduites par chaque protocole. */
 enum class RemoteKey {
@@ -108,7 +109,8 @@ fun formatHms(positionMs: Long): String {
     val h = totalSeconds / 3600
     val m = (totalSeconds % 3600) / 60
     val s = totalSeconds % 60
-    return "%02d:%02d:%02d".format(h, m, s)
+    // Locale.ROOT : chiffres ASCII quelle que soit la langue du téléphone (arabe, persan…).
+    return String.format(Locale.ROOT, "%02d:%02d:%02d", h, m, s)
 }
 
 /**

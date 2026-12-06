@@ -10,6 +10,7 @@ import io.github.ttbox.kodifin.model.MediaTrack
 import io.github.ttbox.kodifin.model.PowerAction
 import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.model.RepeatMode
+import io.github.ttbox.kodifin.model.StandardSection
 import io.github.ttbox.kodifin.model.UiCommand
 import io.github.ttbox.kodifin.model.UnsupportedAction
 import io.github.ttbox.kodifin.testing.assertUnsupported
@@ -245,7 +246,7 @@ class KodiControlsTest {
             MediaDetails(
                 audioTracks = listOf(MediaTrack(0, "Français AC3 5.1", "fre"), MediaTrack(1, "eng", "eng")),
                 currentAudio = 1,
-                subtitles = listOf(MediaTrack(0, "Sous-titres 1", null), MediaTrack(1, "Forcés", "fre")),
+                subtitles = listOf(MediaTrack(0, "", null), MediaTrack(1, "Forcés", "fre")),
                 currentSubtitle = 1,
                 repeat = RepeatMode.ALL,
                 shuffle = true,
@@ -432,6 +433,15 @@ class KodiControlsTest {
             listOf("movies", "tvshows", "artists", "albums", "tv", "favourites", "addons"),
             all.map(MediaSection::id),
         )
+        // Rubriques nommées par l'application : rôle seul, aucun texte rédigé par le protocole.
+        assertEquals(List(7) { "" }, all.map(MediaSection::title))
+        assertEquals(
+            listOf(
+                StandardSection.MOVIES, StandardSection.TV_SHOWS, StandardSection.MUSIC_ARTISTS, StandardSection.MUSIC_ALBUMS,
+                StandardSection.TV_CHANNELS, StandardSection.FAVOURITES, StandardSection.VIDEO_ADDONS,
+            ),
+            all.map(MediaSection::standard),
+        )
         assertEquals(
             json("""{"channeltype":"tv","limits":{"start":0,"end":1}}"""),
             stub.calls.single { it.first == KodiMethod.PVR_GET_CHANNEL_GROUPS }.second,
@@ -474,12 +484,12 @@ class KodiControlsTest {
         assertEquals(
             listOf(
                 MediaEntry("season:3:1", "Saison 1", "Série", browsable = true, kind = MediaKind.SEASON, season = 1),
-                MediaEntry("season:3:0", "Saison 0", null, browsable = true, kind = MediaKind.SEASON, season = 0),
+                MediaEntry("season:3:0", "", null, browsable = true, kind = MediaKind.SEASON, season = 0),
             ),
             controller.browse("tvshowid:3"),
         )
         assertEquals(
-            listOf(MediaEntry("episodeid:40", "Pilote", "S01E01", kind = MediaKind.EPISODE, season = 1, episode = 1)),
+            listOf(MediaEntry("episodeid:40", "Pilote", null, kind = MediaKind.EPISODE, season = 1, episode = 1)),
             controller.browse("season:3:1", 0, 50),
         )
         val calls = stub.commands()
@@ -510,7 +520,7 @@ class KodiControlsTest {
             controller.browse("artistid:5"),
         )
         assertEquals(
-            listOf(MediaEntry("songid:90", "One More Time", "Piste 1", kind = MediaKind.SONG)),
+            listOf(MediaEntry("songid:90", "One More Time", kind = MediaKind.SONG, trackNumber = 1)),
             controller.browse("albumid:7"),
         )
         val calls = stub.commands()

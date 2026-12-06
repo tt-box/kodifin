@@ -34,7 +34,9 @@ class DeviceHttpClientTest {
     fun `insecure mode only applies to the derived client`() {
         val insecure = base.forDevice(insecureTls = true)
         assertSame(InsecureTls.anyHostname, insecure.hostnameVerifier)
-        assertSame(InsecureTls.trustAll, insecure.x509TrustManager)
+        // Sans empreinte de confiance, tout certificat est refusé (jamais « tout accepter »).
+        assertSame(UnpinnedTrustManager, insecure.x509TrustManager)
+        assertNotSame(InsecureTls.trustAll, insecure.x509TrustManager)
         // Le client global garde la vérification standard.
         assertNotSame(InsecureTls.anyHostname, base.hostnameVerifier)
         assertNotSame(InsecureTls.trustAll, base.x509TrustManager)

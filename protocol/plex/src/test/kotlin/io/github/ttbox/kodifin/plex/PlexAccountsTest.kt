@@ -62,7 +62,7 @@ class PlexAccountsTest {
             ),
             users,
         )
-        assertEquals(listOf("Papa", "Utilisateur 12"), users.map { it.displayName })
+        assertEquals(listOf("Papa", null), users.map { it.displayName })
         val request = server.next()
         assertEquals("GET", request.method)
         assertEquals("/api/v2/home/users", request.url.encodedPath)

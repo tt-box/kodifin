@@ -344,7 +344,7 @@ class RemoteViewModelAdvancedTest {
         val show = vm.state.value.library.current!!.entries.single()
         vm.library.openEntry(show)
         advanceUntilIdle()
-        assertEquals(listOf("Séries", "Série 1"), vm.state.value.library.path.map { it.title })
+        assertEquals(listOf(UiText.Raw("Séries"), UiText.Raw("Série 1")), vm.state.value.library.path.map { it.title })
         val episode = vm.state.value.library.current!!.entries.single()
         vm.library.openEntry(episode)
         vm.enqueue(episode, next = true)

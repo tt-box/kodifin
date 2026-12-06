@@ -114,6 +114,24 @@ class RemoteViewModelNetworkTest {
     }
 
     @Test
+    fun `wake is not sent outside the allowed networks`() = runTest(dispatcher) {
+        val deps = Deps(this, restricted, Net(wifi = true, ssid = "Voisin"))
+        val store = ViewModelStore()
+        val vm = newVm(deps, store)
+        vm.messages.test {
+            val blocked = UiText.Res(R.string.sys_network_ssid_not_allowed, "Voisin")
+            assertEquals(blocked, awaitItem())
+            vm.wake()
+            advanceUntilIdle()
+            assertEquals(blocked, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertEquals(0, deps.wakes)
+        assertEquals(0, deps.created)
+        store.clear()
+    }
+
+    @Test
     fun `devices without restriction ignore the network`() = runTest(dispatcher) {
         val deps = Deps(this, Device("k", "Salon", DeviceKind.KODI, "10.0.0.2"), Net(wifi = false, ssid = null))
         val store = ViewModelStore()
