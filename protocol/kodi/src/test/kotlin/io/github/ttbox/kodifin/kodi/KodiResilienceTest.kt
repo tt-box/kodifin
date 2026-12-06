@@ -12,9 +12,11 @@ import io.github.ttbox.kodifin.model.UdpSocket
 import io.github.ttbox.kodifin.model.UdpSocketFactory
 import io.github.ttbox.kodifin.testing.release
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -359,12 +361,20 @@ class KodiWebSocketLifecycleTest {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `an error with a null id and no pending call is ignored`() {
+    fun `an error with a null id and no pending call is ignored`() = runTest {
         val http = OkHttpClient()
         val transport = KodiWebSocketTransport(http, "ws://kodi.invalid/jsonrpc")
         try {
+            val received = mutableListOf<String>()
+            val collector = launch(start = CoroutineStart.UNDISPATCHED) { transport.notifications.collect { received += it.method } }
             transport.handle("""{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error."}}""")
+            // Ni notification parasite ni état cassé : le message suivant est toujours traité.
+            transport.handle("""{"jsonrpc":"2.0","method":"Player.OnPlay","params":{}}""")
+            runCurrent()
+            assertEquals(listOf("Player.OnPlay"), received)
+            collector.cancel()
         } finally {
             transport.close()
             http.release()

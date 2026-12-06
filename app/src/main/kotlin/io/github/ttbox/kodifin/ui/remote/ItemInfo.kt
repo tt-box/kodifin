@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -35,6 +34,7 @@ import io.github.ttbox.kodifin.model.MediaEntry
 import io.github.ttbox.kodifin.model.MediaItemInfo
 import androidx.compose.ui.res.stringResource
 import io.github.ttbox.kodifin.R
+import io.github.ttbox.kodifin.ui.components.InfoTag
 import io.github.ttbox.kodifin.text.UiText
 import io.github.ttbox.kodifin.ui.text.asString
 import java.time.LocalDate
@@ -122,7 +122,7 @@ fun ItemInfoContent(
         )
         if (info.genres.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                info.genres.forEach { AssistChip(onClick = {}, label = { Text(it) }, enabled = false) }
+                info.genres.forEach { InfoTag(it) }
             }
         }
         InfoLine(stringResource(R.string.remote_info_directors), info.directors.joinToString(", ").ifEmpty { null })

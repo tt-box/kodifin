@@ -38,7 +38,6 @@ import io.github.ttbox.kodifin.model.SupportsNotify
 import io.github.ttbox.kodifin.model.SupportsPlayMode
 import io.github.ttbox.kodifin.model.SupportsQueue
 import io.github.ttbox.kodifin.model.SupportsSeekStep
-import io.github.ttbox.kodifin.model.SupportsSpeed
 import io.github.ttbox.kodifin.model.SupportsTargets
 import io.github.ttbox.kodifin.model.Setup
 import io.github.ttbox.kodifin.model.SupportsTracks
@@ -70,7 +69,7 @@ class MediaServerController(
     private val pollIntervalMs: Long = 2_000,
     private val ownDeviceId: String? = null,
 ) : RemoteController, PersistsCredentials, DescribesServer,
-    SupportsTargets, SupportsTracks, SupportsSeekStep, SupportsSpeed, SupportsPlayMode, SupportsChapters,
+    SupportsTargets, SupportsTracks, SupportsSeekStep, SupportsPlayMode, SupportsChapters,
     SupportsUiCommands, SupportsNotify, SupportsLibraryMaintenance, SupportsLibrary, SupportsQueue,
     SupportsSeries, SupportsSearch, SupportsImages, SupportsTransferOut, SupportsTransferIn, SupportsItemInfo,
     DeclaresAvailability {
@@ -85,7 +84,9 @@ class MediaServerController(
             ControlFeature.CLEAN_LIBRARY, ControlFeature.QUEUE_EDIT -> false
             ControlFeature.PLAY_MODE -> accepts(commands, "SetRepeatMode") || accepts(commands, "SetShuffleQueue")
             ControlFeature.TRACKS -> accepts(commands, "SetAudioStreamIndex") || accepts(commands, "SetSubtitleStreamIndex")
-            ControlFeature.SCAN_LIBRARY, ControlFeature.SPEED, ControlFeature.CHAPTERS -> true
+            ControlFeature.SCAN_LIBRARY, ControlFeature.CHAPTERS -> true
+            // FastForward/Rewind de jellyfin-web sont des sauts (touches REWIND/FAST_FORWARD), pas des vitesses.
+            ControlFeature.SPEED -> false
         }
     }
 
@@ -731,14 +732,6 @@ class MediaServerController(
                 .let { if (runtime > 0) it.coerceAtMost(runtime) else it }
             client.playstate(s.id, "Seek", seekPositionTicks = target)
         }
-    }
-
-    override suspend fun faster() {
-        withSession { client.playstate(it, "FastForward") }
-    }
-
-    override suspend fun slower() {
-        withSession { client.playstate(it, "Rewind") }
     }
 
     override suspend fun setRepeat(mode: RepeatMode) {

@@ -83,10 +83,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-    env:
-      # Mêmes valeurs que dans ci.yml (à mettre à jour ensemble).
-      OSV_VERSION: v2.7.0
-      OSV_SHA256: 160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -105,33 +101,18 @@ jobs:
       - name: Inventaire CycloneDX (SBOM)
         run: ./gradlew cyclonedxBom
 
-      # Binaire téléchargé puis vérifié : un exécutable altéré ne doit jamais être lancé.
-      - name: Installer OSV-Scanner
-        run: |
-          set -euo pipefail
-          curl -sSfL --retry 3 -o osv-scanner \
-            "https://github.com/google/osv-scanner/releases/download/${OSV_VERSION}/osv-scanner_linux_amd64"
-          echo "${OSV_SHA256}  osv-scanner" | sha256sum --check --strict
-          chmod +x osv-scanner
-
-      # Code 1 : vulnérabilités trouvées ; au-delà, ou sans rapport, le scanner a planté.
       - name: Scan des vulnérabilités connues
+        id: scan
+        run: bash scripts/osv-scan.sh build/reports/cyclonedx/bom.json osv-results.json
+
+      - name: Bloquer la release si des vulnérabilités sont connues
+        env:
+          COUNT: ${{ steps.scan.outputs.count }}
         run: |
-          set -uo pipefail
-          ./osv-scanner scan source --lockfile build/reports/cyclonedx/bom.json \
-            --format json --output osv-results.json
-          rc=$?
-          if [ "$rc" -gt 1 ] || [ ! -s osv-results.json ]; then
-            echo "::error::OSV-Scanner a échoué (code $rc) sans produire de rapport"
+          if [ "$COUNT" -gt 0 ]; then
+            echo "::error::$COUNT vulnérabilité(s) connue(s) : release bloquée"
             exit 1
           fi
-          n="$(jq '[.results[]?.packages[]?.groups[]?] | length' osv-results.json)"
-          if [ "$n" -gt 0 ]; then
-            jq -r '.results[]?.packages[]? | "\(.package.name) \(.package.version) : \([.groups[]?.ids[0]] | join(", "))"' osv-results.json
-            echo "::error::$n vulnérabilité(s) connue(s) : release bloquée"
-            exit 1
-          fi
-          echo "Aucune vulnérabilité connue."
 
   release:
     name: Construire, signer et publier
@@ -241,11 +222,14 @@ jobs:
         env:
           KODIFIN_VERSION_NAME: ${{ steps.version.outputs.name }}
           KODIFIN_VERSION_CODE: ${{ steps.version.outputs.code }}
-        run: ./gradlew test testDebugUnitTest lint assembleDebug :app:assembleRelease :app:bundleRelease --stacktrace
+        run: ./gradlew test testDebugUnitTest lint assembleDebug :app:assembleRelease :app:bundleRelease koverVerify --stacktrace
 
       # L'APK debug (non obfusqué) sert au contrôle anti-pistage des classes embarquées.
       - name: Aucune dépendance de pistage
         run: bash scripts/check-no-trackers.sh
+
+      - name: Aucun code mort
+        run: bash scripts/check-dead-code.sh
 
       # Plus aucun appel Gradle après ce point : on arrête le démon Gradle et le démon de
       # compilation Kotlin, pour qu'aucun processus issu du build (plugins, scripts de

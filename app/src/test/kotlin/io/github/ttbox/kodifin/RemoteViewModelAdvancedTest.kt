@@ -18,6 +18,8 @@ import io.github.ttbox.kodifin.model.PlaybackState
 import io.github.ttbox.kodifin.model.PlaybackTarget
 import io.github.ttbox.kodifin.model.PowerAction
 import io.github.ttbox.kodifin.model.RemoteController
+import io.github.ttbox.kodifin.model.RemoteError
+import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.model.RepeatMode
 import io.github.ttbox.kodifin.model.SupportsChapters
@@ -98,6 +100,7 @@ class RemoteViewModelAdvancedTest {
         var queueItems = mutableListOf(MediaEntry("1", "Un"), MediaEntry("2", "Deux"), MediaEntry("3", "Trois"))
         var queueCalls = 0
         val browseCalls = mutableListOf<Triple<String, Int, Int>>()
+        var browseFailures = 0
         var sectionsCalls = 0
         var cleanFailure: Exception? = UnsupportedActionException(UnsupportedAction.CleanLibrary, DeviceKind.JELLYFIN)
 
@@ -132,6 +135,10 @@ class RemoteViewModelAdvancedTest {
         }
         override suspend fun browse(parentId: String, offset: Int, limit: Int): List<MediaEntry> {
             browseCalls += Triple(parentId, offset, limit)
+            if (browseFailures > 0) {
+                browseFailures--
+                throw RemoteException(RemoteError.Timeout)
+            }
             return when (parentId) {
                 // 150 films : deux pages de 100 puis 50.
                 "films" -> (offset until minOf(offset + limit, 150)).map { MediaEntry("movie:$it", "Film $it") }
@@ -353,6 +360,38 @@ class RemoteViewModelAdvancedTest {
         assertTrue(vm.library.back())
         assertTrue(vm.library.back())
         assertFalse(vm.library.back())
+        store.clear()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `library page failure shows an error and retry reloads the page`() = runTest(dispatcher) {
+        val (vm, deps, store) = connected()
+        val fake = deps.fake()
+        vm.setVisiblePanels(setOf(RemotePanel.LIBRARY))
+        advanceUntilIdle()
+        fake.browseFailures = 1
+        vm.library.openSection(vm.state.value.library.sections[0])
+        advanceUntilIdle()
+        val failed = vm.state.value.library.current!!
+        assertEquals(UiText.Res(R.string.remote_folder_failed), failed.error)
+        assertFalse(failed.endReached)
+        assertTrue(failed.entries.isEmpty())
+        // Pas de nouvel essai automatique tant que l'utilisateur ne relance pas.
+        vm.library.loadMore()
+        advanceUntilIdle()
+        assertEquals(1, fake.browseCalls.size)
+
+        vm.library.retry()
+        advanceUntilIdle()
+        val loaded = vm.state.value.library.current!!
+        assertNull(loaded.error)
+        assertEquals(100, loaded.entries.size)
+        assertEquals(listOf(Triple("films", 0, 100), Triple("films", 0, 100)), fake.browseCalls)
+        // Sans erreur, retry ne fait rien.
+        vm.library.retry()
+        advanceUntilIdle()
+        assertEquals(2, fake.browseCalls.size)
         store.clear()
         advanceUntilIdle()
     }

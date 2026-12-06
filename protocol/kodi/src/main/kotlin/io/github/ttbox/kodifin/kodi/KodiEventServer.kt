@@ -100,16 +100,22 @@ class KodiEventServer(
             socket.getAndSet(null)?.let { runCatching { it.close() } }
             throw interrupted()
         }
-        transmit(opened, KodiEventPacket.helo(uid, deviceName))
-        probe(opened)
-        pinger = scope.launch {
-            while (isActive) {
-                delay(pingIntervalMs)
-                lock.withLock {
-                    // Un PING perdu n'est pas fatal : le prochain envoi rouvrira au besoin.
-                    socket.get()?.let { s -> runCatching { transmit(s, KodiEventPacket.ping(uid)) } }
+        try {
+            transmit(opened, KodiEventPacket.helo(uid, deviceName))
+            pinger = scope.launch {
+                while (isActive) {
+                    delay(pingIntervalMs)
+                    lock.withLock {
+                        // Un PING perdu n'est pas fatal : le prochain envoi rouvrira au besoin.
+                        socket.get()?.let { s -> runCatching { transmit(s, KodiEventPacket.ping(uid)) } }
+                    }
                 }
             }
+            probe(opened)
+        } catch (e: Throwable) {
+            // Annulation comprise : un socket conservé sans HELO ni PING perdrait les touches sans erreur.
+            if (socket.get() === opened) reset()
+            throw e
         }
         return opened
     }

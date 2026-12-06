@@ -191,11 +191,6 @@ jobs:
       contents: read
     outputs:
       count: ${{ steps.scan.outputs.count }}
-    env:
-      OSV_VERSION: v2.7.0
-      # Empreinte du binaire osv-scanner_linux_amd64 publié pour OSV_VERSION
-      # (osv-scanner_SHA256SUMS de la release) : à mettre à jour avec la version.
-      OSV_SHA256: 160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -213,37 +208,11 @@ jobs:
       - name: Inventaire CycloneDX (SBOM)
         run: ./gradlew cyclonedxBom
 
-      # Binaire téléchargé puis vérifié : un exécutable altéré ne doit jamais être lancé.
-      - name: Installer OSV-Scanner
-        run: |
-          set -euo pipefail
-          curl -sSfL --retry 3 -o osv-scanner \
-            "https://github.com/google/osv-scanner/releases/download/${OSV_VERSION}/osv-scanner_linux_amd64"
-          echo "${OSV_SHA256}  osv-scanner" | sha256sum --check --strict
-          chmod +x osv-scanner
-
-      # OSV-Scanner sort en 1 s'il trouve une vulnérabilité, autre chose s'il plante. On
-      # compte d'abord (pour le badge), le job n'échoue qu'à la dernière étape. Nombre de
-      # vulnérabilités distinctes : OSV regroupe sous un même « group » les identifiants
-      # alias d'une même faille (CVE, GHSA…), on compte donc les groupes.
+      # Version et empreinte d'OSV-Scanner dans le script (communes avec release.yml). On compte
+      # d'abord (pour le badge), le job n'échoue qu'à la dernière étape.
       - name: Scan des vulnérabilités connues
         id: scan
-        run: |
-          set -uo pipefail
-          ./osv-scanner scan source --lockfile build/reports/cyclonedx/bom.json \
-            --format json --output osv-results.json
-          rc=$?
-          if [ "$rc" -gt 1 ] || [ ! -s osv-results.json ]; then
-            # Ni rapport ni succès : le scanner a planté. Afficher « 0 » serait mentir.
-            echo "::error::OSV-Scanner a échoué (code $rc) sans produire de rapport"
-            exit 1
-          fi
-          n="$(jq '[.results[]?.packages[]?.groups[]?] | length' osv-results.json)"
-          echo "count=$n" >> "$GITHUB_OUTPUT"
-          echo "Vulnérabilités distinctes : $n"
-          if [ "$n" -gt 0 ]; then
-            jq -r '.results[]?.packages[]? | "\(.package.name) \(.package.version) : \([.groups[]?.ids[0]] | join(", "))"' osv-results.json
-          fi
+        run: bash scripts/osv-scan.sh build/reports/cyclonedx/bom.json osv-results.json
 
       - name: SBOM
         if: always()

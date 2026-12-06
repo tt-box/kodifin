@@ -11,6 +11,7 @@ import io.github.ttbox.kodifin.model.RepeatMode
 import io.github.ttbox.kodifin.model.UnsupportedActionException
 import io.github.ttbox.kodifin.model.SsdpResponse
 import io.github.ttbox.kodifin.model.sameHostRedirectsOnly
+import io.github.ttbox.kodifin.testing.awaitRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
@@ -408,6 +409,24 @@ class UpnpRendererTest {
     }
 
     @Test
+    fun `play pause stops a renderer whose scpd lacks the optional Pause action`() = runTest {
+        transportState = "PLAYING"
+        avtScpd = avtScpdWith("Play", "Stop", "GetTransportInfo")
+        val c = controller().also { it.connect() }
+        c.send(RemoteKey.PLAY_PAUSE)
+        assertEquals(listOf("GetTransportInfo", "Stop"), actions())
+    }
+
+    @Test
+    fun `play pause pauses when the scpd declares Pause`() = runTest {
+        transportState = "PLAYING"
+        avtScpd = avtScpdWith("Play", "Pause", "Stop")
+        val c = controller().also { it.connect() }
+        expectFailure<HttpStatusException> { c.send(RemoteKey.PLAY_PAUSE) }
+        assertEquals(listOf("GetTransportInfo", "Pause"), actions())
+    }
+
+    @Test
     fun `volume up and down add a step to current volume`() = runTest {
         val c = controller()
         c.send(RemoteKey.VOLUME_UP)
@@ -746,7 +765,7 @@ class SoapClientTest {
         assertEquals(0, server.requestCount)
         server.enqueue(MockResponse.Builder().build())
         client.invoke(server.url("/c").toString(), "urn:schemas-sony-com:service:IRCC:1", "X_SendIRCC")
-        assertEquals("\"urn:schemas-sony-com:service:IRCC:1#X_SendIRCC\"", server.next().headers["SOAPACTION"])
+        assertEquals("\"urn:schemas-sony-com:service:IRCC:1#X_SendIRCC\"", server.awaitRequest().headers["SOAPACTION"])
     }
 
     @Test

@@ -26,22 +26,23 @@ class AdbServiceDiscovery(context: Context) {
     private val resolving = Mutex()
 
     fun services(): Flow<List<AdbService>> = callbackFlow {
-        val found = LinkedHashMap<String, AdbService>()
+        val registry = AdbServiceRegistry()
         val listeners = listOf(AdbServiceTypes.PAIRING, AdbServiceTypes.CONNECT).map { type ->
             object : NsdManager.DiscoveryListener {
                 override fun onServiceFound(info: NsdServiceInfo) {
                     launch {
+                        val key = "$type/${info.serviceName}"
+                        val token = registry.found(key)
                         val resolved = resolve(info) ?: return@launch
                         @Suppress("DEPRECATION")
                         val host = resolved.host?.hostAddress ?: return@launch
-                        found["$type/${info.serviceName}"] = AdbService(type, info.serviceName, host, resolved.port)
-                        trySend(found.values.toList())
+                        registry.resolved(key, token, AdbService(type, info.serviceName, host, resolved.port))?.let { trySend(it) }
                     }
                 }
 
                 override fun onServiceLost(info: NsdServiceInfo) {
                     launch {
-                        if (found.remove("$type/${info.serviceName}") != null) trySend(found.values.toList())
+                        registry.lost("$type/${info.serviceName}")?.let { trySend(it) }
                     }
                 }
 
@@ -91,5 +92,36 @@ class AdbServiceDiscovery(context: Context) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Services présents, à manipuler depuis un seul fil. Une résolution dure jusqu'à plusieurs secondes :
+ * son résultat n'est retenu que si le service n'a été ni perdu ni réannoncé entre-temps, sinon un
+ * service disparu serait réinséré.
+ */
+internal class AdbServiceRegistry {
+    private val announced = HashMap<String, Int>()
+    private val services = LinkedHashMap<String, AdbService>()
+    private var lastToken = 0
+
+    /** Jeton à rendre à [resolved]. */
+    fun found(key: String): Int {
+        val token = ++lastToken
+        announced[key] = token
+        return token
+    }
+
+    /** Nouvelle liste, ou `null` si le résultat est périmé. */
+    fun resolved(key: String, token: Int, service: AdbService): List<AdbService>? {
+        if (announced[key] != token) return null
+        services[key] = service
+        return services.values.toList()
+    }
+
+    /** Nouvelle liste, ou `null` si rien n'a changé. */
+    fun lost(key: String): List<AdbService>? {
+        announced.remove(key)
+        return if (services.remove(key) != null) services.values.toList() else null
     }
 }

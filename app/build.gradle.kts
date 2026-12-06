@@ -116,16 +116,6 @@ kotlin {
     compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
 }
 
-// Sans traceur : le SDK Cast embarque le transport de télémétrie Google (datatransport /
-// encodeurs Firebase). On l'exclut ; les stubs no-op de :feature:cast satisfont les
-// références du SDK, sans aucun envoi.
-configurations.configureEach {
-    exclude(group = "com.google.android.datatransport")
-    exclude(group = "com.google.firebase", module = "firebase-encoders")
-    exclude(group = "com.google.firebase", module = "firebase-encoders-json")
-    exclude(group = "com.google.firebase", module = "firebase-encoders-proto")
-}
-
 // Version issue du tag git (KODIFIN_VERSION_*), appliquée à la seule variante release : les
 // tâches debug (tests, lint) gardent les mêmes entrées qu'en CI et restent reprises du cache
 // quand la release les lance dans le même appel Gradle.
@@ -138,6 +128,15 @@ androidComponents {
             name?.let { output.versionName.set(it) }
         }
     }
+}
+
+// Schéma AppFunctions généré par KSP pour la variante testée (testDebugUnitTest → debug) : AssistantGateTest le compare à FUNCTION_IDS.
+tasks.withType<Test>().configureEach {
+    val variant = name.removePrefix("test").removeSuffix("UnitTest").replaceFirstChar { it.lowercase() }
+    systemProperty(
+        "kodifin.appFunctionSchema",
+        layout.buildDirectory.file("generated/ksp/$variant/resources/assets/kodifin_app_function_service.xml").get().asFile.absolutePath,
+    )
 }
 
 dependencies {

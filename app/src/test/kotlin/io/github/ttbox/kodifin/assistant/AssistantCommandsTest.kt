@@ -272,6 +272,19 @@ class AssistantCommandsTest {
     }
 
     @Test
+    fun `transfert refuse pour un media dont l'adresse porte un secret`() {
+        val deps = Deps(listOf(serveur, chambre)) {
+            if (it.id == "j") Library(it, emptyList()).apply { media = TransferableMedia("http://srv/film.mkv?api_key=jeton", "Film") } else Ctrl(it)
+        }
+        val message = assertFails(Kind.NOT_SUPPORTED) { commands(deps).transferPlayback("chambre", null) }
+        assertTrue(message.contains("application"))
+        assertTrue("jeton" !in message && "srv" !in message)
+        // Rien n'est envoyé à la destination, et la source continue sa lecture.
+        assertTrue(deps.created["c"]?.calls.orEmpty().none { it.startsWith("playUrl") })
+        assertTrue("key:STOP" !in deps.created.getValue("j").calls)
+    }
+
+    @Test
     fun `transfert refuse`() {
         val three = Deps(listOf(serveur, chambre, salon)) { if (it.id == "j") Library(it, emptyList()) else Ctrl(it) }
         assertTrue(assertFails(Kind.INVALID_ARGUMENT) { commands(three).transferPlayback("chambre", null) }.contains("Serveur"))

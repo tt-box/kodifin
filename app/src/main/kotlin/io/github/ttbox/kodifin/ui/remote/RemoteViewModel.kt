@@ -435,6 +435,9 @@ class RemoteViewModel(
                     it.copy(supportedKeys = c.supportedKeys, capabilities = c.capabilities, features = RemoteFeatures.of(c))
                 }
                 connectWithRetry(c, attempts)
+                // Le téléphone a pu changer de réseau pendant les tentatives sans qu'aucun
+                // changement ne soit signalé : rien n'est envoyé à l'appareil hors réseau autorisé.
+                if (controller !== c || !networkStillAllowed()) return@launch
                 _state.update { it.copy(connecting = false, connected = true, connectAttempt = 0, connectAttempts = 0) }
                 // Connu après la connexion seulement (client Jellyfin choisi, commandes acceptées).
                 refreshAbilities(c)
@@ -595,13 +598,18 @@ class RemoteViewModel(
     }
 
     private fun networkLost(message: UiText) {
-        val c = controller ?: return
+        val c = controller
+        // Connexion en cours, contrôleur pas encore créé : elle est abandonnée aussi, sinon la
+        // suite (réveil, connexion, enregistrement du jeton) partirait sur le réseau interdit.
+        val connecting = connectJob?.isActive == true
+        if (c == null && !connecting) return
+        connectJob?.cancel()
         controller = null
         playbackJob?.cancel()
         playbackJob = null
         // Retour sur un réseau autorisé : la reconnexion se fait au retour au premier plan ou par « Reconnecter ».
         reconnectOnForeground = true
-        release(c)
+        c?.let(::release)
         _state.update { it.copy(connecting = false, connected = false, playback = null, networkBlocked = message) }
         _messages.trySend(message)
     }

@@ -128,6 +128,8 @@ data class LibraryLevel(
     val title: UiText,
     val entries: List<MediaEntry> = emptyList(),
     val endReached: Boolean = false,
+    /** Dernière page en échec : chargement automatique suspendu jusqu'à « Réessayer ». */
+    val error: UiText? = null,
 )
 
 /** Bibliothèque : rubriques racines puis pile des dossiers ouverts. */

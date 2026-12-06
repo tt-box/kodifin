@@ -9,7 +9,9 @@ import io.github.ttbox.kodifin.model.UnsupportedAction
 import io.github.ttbox.kodifin.model.UnsupportedActionException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -261,6 +263,19 @@ class DadbShellTest {
         assertTrue(links.single().closed)
         assertEquals(RemoteError.Interrupted("tv"), failure { shell.shell("echo") }.reason)
         assertEquals(1, links.size)
+    }
+
+    @Test
+    fun `close still closes the connection when the caller is already cancelled`() = runBlocking {
+        val links = mutableListOf<FakeLink>()
+        val shell = DadbShell("tv") { FakeLink { ShellResult("", 0) }.also { links += it } }
+        shell.shell("echo")
+        launch {
+            cancel()
+            shell.close()
+        }.join()
+        assertTrue(links.single().closed)
+        assertEquals(RemoteError.Interrupted("tv"), failure { shell.shell("echo") }.reason)
     }
 
     @Test

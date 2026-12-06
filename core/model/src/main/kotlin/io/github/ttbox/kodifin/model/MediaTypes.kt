@@ -48,7 +48,6 @@ object MediaTypes {
     }
 
     fun isAudio(mime: String?): Boolean = mime?.startsWith("audio/") == true
-    fun isVideo(mime: String?): Boolean = mime?.startsWith("video/") == true
     fun isImage(mime: String?): Boolean = mime?.startsWith("image/") == true
 
     /** Schéma non HTTP, chemin relatif… */

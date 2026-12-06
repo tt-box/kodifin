@@ -303,7 +303,12 @@ internal fun MoreSheet(
                 SheetItem(Icons.Filled.Devices, stringResource(R.string.remote_more_transfer), onTransfer)
             }
             if (onVoice != null) {
-                SheetItem(Icons.Filled.Mic, stringResource(R.string.voice_mic), onVoice)
+                val listening = state.voice.listening
+                SheetItem(
+                    if (listening) Icons.Filled.MicOff else Icons.Filled.Mic,
+                    stringResource(if (listening) R.string.voice_mic_stop else R.string.voice_mic),
+                    onVoice,
+                )
             }
             if (state.features.notify) {
                 SheetItem(Icons.AutoMirrored.Filled.Message, stringResource(R.string.remote_notify_title)) { onDialog(RemoteDialog.Notify) }

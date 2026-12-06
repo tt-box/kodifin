@@ -53,6 +53,22 @@ class DevicesUiStateTest {
     }
 
     @Test
+    fun `endless discovery stops scanning after the first pass`() = runTest {
+        val discovered = MutableStateFlow(emptyList<Device>())
+        devicesUiState(flowOf(emptyList()), discovered, scanWindowMs = 1_000).test {
+            var done = awaitItem()
+            assertTrue(done.scanning)
+            while (done.scanning) done = awaitItem()
+            assertTrue(done.discovered.isEmpty())
+            assertEquals(1_000L, testScheduler.currentTime)
+            // Les passages suivants mettent la liste à jour sans relancer l'indicateur.
+            discovered.value = listOf(tv)
+            assertEquals(DevicesUiState(discovered = listOf(tv), scanning = false), awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun `saving a discovered device removes it from the discovered list`() = runTest {
         val savedFlow = MutableStateFlow(emptyList<Device>())
         val discovered = MutableStateFlow(listOf(saved, tv))

@@ -15,6 +15,7 @@
     <string name="devices_shared_link_hint">Choisissez l\'appareil de destination.</string>
     <string name="devices_section_saved">Mes appareils</string>
     <string name="devices_empty">Aucun appareil enregistré.</string>
+    <string name="devices_network_empty">Aucun appareil trouvé sur le réseau.</string>
     <string name="devices_section_network">Sur le réseau</string>
     <string name="devices_edit_device">Modifier %1$s</string>
     <string name="devices_qr_device">QR code de %1$s</string>

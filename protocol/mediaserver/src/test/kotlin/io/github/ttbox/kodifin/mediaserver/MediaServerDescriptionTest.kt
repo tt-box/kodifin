@@ -3,6 +3,7 @@ package io.github.ttbox.kodifin.mediaserver
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.model.RemoteException
+import io.github.ttbox.kodifin.testing.awaitRequest
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -44,7 +45,7 @@ class MediaServerDescriptionTest {
         val device = Device("J", "thor", DeviceKind.JELLYFIN, server.hostName, server.port, mapOf("base_path" to "/jellyfin"))
         val c = MediaServerController.create(device, http, "dev")
         assertEquals("Jellyfin Server 10.10.3 – thor", c.serverDescription())
-        assertEquals("/jellyfin/System/Info/Public", server.next().url.encodedPath)
+        assertEquals("/jellyfin/System/Info/Public", server.awaitRequest().url.encodedPath)
     }
 
     @Test

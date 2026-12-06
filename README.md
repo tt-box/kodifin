@@ -45,7 +45,7 @@ Le code a été écrit à partir des spécifications publiques de chaque protoco
 
 - Aucun SDK d'analyse, de publicité ni de rapport de plantage.
 - Le transport de télémétrie Google (`com.google.android.datatransport`), embarqué
-  par le SDK Cast, est **exclu** du build (`app/build.gradle.kts`). Des stubs no-op
+  par le SDK Cast, est **exclu** du build de tous les modules Android (`build.gradle.kts` racine). Des stubs no-op
   (`feature/cast`) satisfont les références du SDK Cast sans aucun envoi ; des tests vérifient
   à chaque mise à jour que le SDK Cast n'utilise rien d'absent des stubs et que ceux-ci ne
   peuvent rien émettre.
@@ -186,7 +186,8 @@ valider dans la Play Console.
   proposée que quelques jours après sa publication (`cooldown`), ce qui laisse le temps de
   retirer une version compromise avant la fusion automatique.
 - Les actions GitHub sont épinglées par SHA de commit ; le binaire OSV-Scanner est
-  vérifié par empreinte SHA-256 avant exécution.
+  vérifié par empreinte SHA-256 avant exécution (version et empreinte dans `scripts/osv-scan.sh`,
+  partagé par la CI et la release, à mettre à jour à la main).
 - **Fusion automatique** (`.github/workflows/dependabot-automerge.yml`) : une PR
   Dependabot est fusionnée (squash) dès que tous les jobs de la CI sont verts sur son
   dernier commit, si tous ses commits sont de Dependabot. La fusion utilisant le

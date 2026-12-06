@@ -3,6 +3,7 @@ package io.github.ttbox.kodifin.mediaserver
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.model.RemoteKey
+import io.github.ttbox.kodifin.testing.awaitRequest
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -47,16 +48,16 @@ class MediaServerTest {
         controller.connect()
         controller.send(RemoteKey.PLAY_PAUSE)
 
-        val auth = server.next()
+        val auth = server.awaitRequest()
         assertEquals("/Users/AuthenticateByName", auth.url.encodedPath)
         assertTrue(auth.body!!.utf8().contains("\"Username\":\"jo\""))
         assertTrue(auth.headers["Authorization"]!!.startsWith("MediaBrowser Client=\"Kodifin\""))
 
-        val sessions = server.next()
+        val sessions = server.awaitRequest()
         assertEquals("u1", sessions.url.queryParameter("ControllableByUserId"))
         assertTrue(sessions.headers["Authorization"]!!.contains("Token=\"tok\""))
 
-        assertEquals("/Sessions/tv/Playing/PlayPause", server.next().url.encodedPath)
+        assertEquals("/Sessions/tv/Playing/PlayPause", server.awaitRequest().url.encodedPath)
 
         val persisted = controller.persistableExtras()
         assertEquals("tok", persisted["token"])
@@ -73,7 +74,7 @@ class MediaServerTest {
             "dev-1",
         )
         controller.send(RemoteKey.UP)
-        val request = server.next()
+        val request = server.awaitRequest()
         assertEquals("/Sessions/s9/Command", request.url.encodedPath)
         assertTrue(request.headers["X-Emby-Authorization"]!!.contains("Token=\"abc\""))
         assertTrue(request.body!!.utf8().contains("\"Name\":\"MoveUp\""))
@@ -88,7 +89,7 @@ class MediaServerTest {
             "dev",
         )
         controller.seekTo(1_500)
-        assertEquals("15000000", server.next().url.queryParameter("seekPositionTicks"))
+        assertEquals("15000000", server.awaitRequest().url.queryParameter("seekPositionTicks"))
     }
 
     @Test

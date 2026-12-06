@@ -26,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ttbox.kodifin.R
+import io.github.ttbox.kodifin.ui.components.SwitchRow
 import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.model.PlaybackState
 import io.github.ttbox.kodifin.model.formatHms
@@ -74,6 +74,7 @@ fun TransferDialog(
     val selected = all.firstOrNull { it.key == chosen } ?: all.firstOrNull()
     var transcode by rememberSaveable { mutableStateOf(false) }
     var stopHere by rememberSaveable { mutableStateOf(true) }
+    var confirming by rememberSaveable { mutableStateOf(false) }
     val sessions = transfer.targets.filter { it.session != null }
     val saved = transfer.targets.filter { it.session == null }
     AlertDialog(
@@ -109,16 +110,17 @@ fun TransferDialog(
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 if (media?.transcodedUrl != null && selected?.session == null) {
                     SwitchRow(
-                        label = stringResource(R.string.remote_transfer_transcode),
-                        detail = stringResource(R.string.remote_transfer_transcode_detail),
+                        title = stringResource(R.string.remote_transfer_transcode),
+                        subtitle = stringResource(R.string.remote_transfer_transcode_detail),
+                        titleStyle = MaterialTheme.typography.bodyMedium,
                         checked = transcode,
                         enabled = !transfer.busy,
                         onChange = { transcode = it },
                     )
                 }
                 SwitchRow(
-                    label = stringResource(R.string.remote_transfer_stop_here, sourceName),
-                    detail = null,
+                    title = stringResource(R.string.remote_transfer_stop_here, sourceName),
+                    titleStyle = MaterialTheme.typography.bodyMedium,
                     checked = stopHere,
                     enabled = !transfer.busy,
                     onChange = { stopHere = it },
@@ -127,12 +129,31 @@ fun TransferDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { selected?.let { onTransfer(it.key, transcode, stopHere) } },
+                onClick = {
+                    selected?.let {
+                        if (transfer.needsCredentialsConfirmation(it.key)) confirming = true
+                        else onTransfer(it.key, transcode, stopHere)
+                    }
+                },
                 enabled = selected != null && media != null && !transfer.busy,
             ) { Text(stringResource(R.string.remote_transfer_confirm)) }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !transfer.busy) { Text(stringResource(R.string.remote_cancel)) } },
     )
+    if (confirming && selected != null) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text(selected.name) },
+            text = { Text(stringResource(R.string.remote_transfer_credentials_warning)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    onTransfer(selected.key, transcode, stopHere)
+                }) { Text(stringResource(R.string.remote_transfer_confirm)) }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.remote_cancel)) } },
+        )
+    }
 }
 
 @Composable
@@ -228,13 +249,3 @@ private fun NetworkSearch(transfer: TransferState, enabled: Boolean, onScan: () 
     }
 }
 
-@Composable
-private fun SwitchRow(label: String, detail: String?, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
-    }
-}

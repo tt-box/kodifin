@@ -63,6 +63,7 @@ internal fun mergeSources(
     }
 }
 
+/** Ne se termine jamais : la fin de la recherche affichée est décidée par l'écran. */
 internal fun periodic(periodMs: Long = DEFAULT_PERIOD_MS, block: suspend () -> List<Device>): Flow<List<Device>> = flow {
     while (true) {
         emit(attempt { block() } ?: emptyList())

@@ -134,7 +134,15 @@ class ControllerFactory(
         fun withPassword(device: Device, password: String): Device =
             device.copy(extras = device.extras - DeviceSecrets.ENCRYPTED_PASSWORD + (DeviceSecrets.PASSWORD to password))
 
-        /** Le jeton de l'appareil prime ; à défaut, celui du compte lié ([stored]). */
+        /**
+         * Le jeton de l'appareil prime ; à défaut, celui du compte lié ([stored]).
+         *
+         * Limite : le jeton du compte est joint à tout serveur Plex du réseau local sans jeton
+         * propre, faute de savoir s'il appartient au compte. Le vérifier demanderait la liste des
+         * ressources plex.tv (`/api/v2/resources`, identifiants `clientIdentifier`) et l'identifiant
+         * du serveur (`machineIdentifier`), que l'application ne récupère pas. Un appareil se faisant
+         * passer pour un serveur Plex sur le LAN pourrait donc obtenir ce jeton.
+         */
         fun withPlexToken(device: Device, stored: String?): Device {
             if (device.extras[PlexController.EXTRA_TOKEN] != null || stored == null) return device
             return device.copy(extras = device.extras + (PlexController.EXTRA_TOKEN to stored))

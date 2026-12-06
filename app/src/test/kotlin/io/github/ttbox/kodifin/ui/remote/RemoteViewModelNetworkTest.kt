@@ -60,6 +60,12 @@ class RemoteViewModelNetworkTest {
         var disconnects = 0
         var subscriptions = 0
         val playback = MutableStateFlow(PlaybackState(title = "A"))
+
+        /** Connexion suspendue tant qu'elle n'est pas complétée (appareil lent à répondre). */
+        var connectGate: CompletableDeferred<Unit>? = null
+        override suspend fun connect() {
+            connectGate?.await()
+        }
         override suspend fun send(key: RemoteKey) {
             sent += key
         }
@@ -94,13 +100,19 @@ class RemoteViewModelNetworkTest {
 
         /** Connexion Cast suspendue tant qu'elle n'est pas complétée (récepteur lent à se lancer). */
         var castGate: CompletableDeferred<Unit>? = null
+
+        /** Création du contrôleur suspendue tant qu'elle n'est pas complétée (déchiffrement lent). */
+        var createGate: CompletableDeferred<Unit>? = null
+        var connectGate: CompletableDeferred<Unit>? = null
         override suspend fun loadDevice(id: String): Device? = device.takeIf { it.id == id }
-        override suspend fun createController(device: Device): RemoteController =
-            when (device.kind) {
+        override suspend fun createController(device: Device): RemoteController {
+            createGate?.await()
+            return when (device.kind) {
                 DeviceKind.CHROMECAST -> CastCtrl(device, castGate)
                 DeviceKind.JELLYFIN -> ImageCtrl(device)
-                else -> Ctrl(device)
+                else -> Ctrl(device).also { it.connectGate = connectGate }
             }.also { controllers += it }
+        }
         override suspend fun saveDevice(device: Device) = Unit
         override val backgroundScope: CoroutineScope get() = scope
     }
@@ -115,8 +127,18 @@ class RemoteViewModelNetworkTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun TestScope.start(device: Device, network: NetworkInfo?, castGate: CompletableDeferred<Unit>? = null): Env {
-        val deps = Deps(this, device, network).also { it.castGate = castGate }
+    private fun TestScope.start(
+        device: Device,
+        network: NetworkInfo?,
+        castGate: CompletableDeferred<Unit>? = null,
+        createGate: CompletableDeferred<Unit>? = null,
+        connectGate: CompletableDeferred<Unit>? = null,
+    ): Env {
+        val deps = Deps(this, device, network).also {
+            it.castGate = castGate
+            it.createGate = createGate
+            it.connectGate = connectGate
+        }
         val store = ViewModelStore()
         val vm = ViewModelProvider.create(
             store,
@@ -228,6 +250,50 @@ class RemoteViewModelNetworkTest {
         assertTrue(env.vm.state.value.connected)
         assertNull(env.vm.state.value.networkBlocked)
         assertEquals(2, env.deps.controllers.size)
+        close(env)
+    }
+
+    @Test
+    fun `leaving the allowed wifi while the controller is being created abandons the connection`() = runTest(dispatcher) {
+        val wifi = Wifi()
+        val gate = CompletableDeferred<Unit>()
+        val env = start(homeOnly, wifi, createGate = gate)
+        assertTrue(env.vm.state.value.connecting)
+
+        wifi.ssid = "Voisin"
+        env.deps.changes.tryEmit(Unit)
+        advanceUntilIdle()
+        assertFalse(env.vm.state.value.connecting)
+        assertEquals(notAllowed, env.vm.state.value.networkBlocked)
+
+        // Création non interruptible : le contrôleur obtenu ensuite est libéré sans rien envoyer.
+        gate.complete(Unit)
+        advanceUntilIdle()
+        val c = env.deps.controllers.single()
+        assertFalse(env.vm.state.value.connected)
+        assertEquals(1, c.disconnects)
+        assertEquals(0, c.subscriptions)
+        close(env)
+        assertEquals(1, c.disconnects)
+    }
+
+    @Test
+    fun `a network change unnoticed during the connection is caught before using the device`() = runTest(dispatcher) {
+        val wifi = Wifi()
+        val gate = CompletableDeferred<Unit>()
+        val env = start(homeOnly, wifi, connectGate = gate)
+        val c = env.deps.controllers.single()
+        assertTrue(env.vm.state.value.connecting)
+
+        // Aucun événement réseau : seule la vérification après la connexion le détecte.
+        wifi.ssid = "Voisin"
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(env.vm.state.value.connected)
+        assertFalse(env.vm.state.value.connecting)
+        assertEquals(notAllowed, env.vm.state.value.networkBlocked)
+        assertEquals(0, c.subscriptions)
+        assertEquals(1, c.disconnects)
         close(env)
     }
 

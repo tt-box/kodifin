@@ -4,7 +4,6 @@ import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ImportExport
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -32,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -44,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -60,11 +61,14 @@ import io.github.ttbox.kodifin.container
 import io.github.ttbox.kodifin.controller.ControllerFactory
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
+import io.github.ttbox.kodifin.discovery.DEFAULT_PERIOD_MS
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
@@ -84,28 +88,38 @@ private data class Discovery(val found: List<Device>?, val scanning: Boolean)
 
 /**
  * Combine appareils enregistrés et découverte réseau.
- * - La découverte n'émet qu'après la première recherche SSDP / NSD (plusieurs secondes) :
- *   sans valeur initiale, `combine` masquerait les appareils enregistrés pendant ce temps.
+ * - La découverte n'émet qu'à la première réponse d'une source : sans valeur initiale,
+ *   `combine` masquerait les appareils enregistrés pendant ce temps.
+ * - La découverte se répète tant que l'écran est affiché et ne se termine donc pas : la
+ *   recherche est présentée comme finie après [scanWindowMs], le temps d'un premier passage
+ *   de chaque source ; les passages suivants mettent la liste à jour en silence.
  * - Une erreur de découverte ne doit pas faire planter l'écran (exception non interceptée
- *   dans `stateIn`) : la recherche s'arrête (`scanning = false`) et les appareils déjà
- *   trouvés restent affichés.
+ *   dans `stateIn`) : la recherche s'arrête et les appareils déjà trouvés restent affichés.
  * - Un appareil découvert puis enregistré n'apparaît plus que dans « Mes appareils ».
  */
-fun devicesUiState(saved: Flow<List<Device>>, discovered: Flow<List<Device>>): Flow<DevicesUiState> = combine(
+fun devicesUiState(
+    saved: Flow<List<Device>>,
+    discovered: Flow<List<Device>>,
+    scanWindowMs: Long = DEFAULT_PERIOD_MS,
+): Flow<DevicesUiState> = combine(
     saved,
     discovered
         .map { Discovery(it, scanning = true) }
         .onStart { emit(Discovery(emptyList(), scanning = true)) }
-        // Fin normale de la recherche : la barre de progression disparaît, la liste reste.
         .onCompletion { cause -> if (cause == null) emit(Discovery(null, scanning = false)) }
         .catch { emit(Discovery(null, scanning = false)) }
         .runningReduce { previous, next -> if (next.found == null) next.copy(found = previous.found) else next },
-) { savedList, discovery ->
+    flow {
+        emit(true)
+        delay(scanWindowMs)
+        emit(false)
+    },
+) { savedList, discovery, firstPass ->
     val savedIds = savedList.map { it.id }.toSet()
     DevicesUiState(
         saved = savedList,
         discovered = discovery.found.orEmpty().filterNot { it.id in savedIds },
-        scanning = discovery.scanning,
+        scanning = discovery.scanning && firstPass,
     )
 }
 
@@ -218,6 +232,9 @@ fun DevicesScreen(
                 SectionTitle(stringResource(R.string.devices_section_network))
                 if (state.scanning) LinearWavyProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp))
             }
+            if (!state.scanning && state.discovered.isEmpty()) {
+                item { Text(stringResource(R.string.devices_network_empty), style = MaterialTheme.typography.bodyMedium) }
+            }
             items(state.discovered, key = { "d-" + it.id }) { device ->
                 DeviceRow(device, onClick = {
                     scope.launch {
@@ -236,8 +253,10 @@ private fun SectionTitle(text: String) {
 
 @Composable
 private fun DeviceRow(device: Device, onClick: () -> Unit, onEdit: (() -> Unit)? = null, onShare: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         ListItem(
+            // Transparent : un ListItem opaque masquerait la teinte et l'état pressé de la carte.
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = { Icon(deviceIcon(device.kind), contentDescription = null) },
             headlineContent = { Text(device.name) },
             supportingContent = { Text("${device.kind.label} · ${device.host}") },

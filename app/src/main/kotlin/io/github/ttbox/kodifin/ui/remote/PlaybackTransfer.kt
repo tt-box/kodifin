@@ -98,13 +98,34 @@ fun discoveredTargets(found: List<Device>, listed: List<TransferTarget>, current
 fun sameServer(a: Device, b: Device): Boolean = a.host.equals(b.host, ignoreCase = true) && a.port == b.port
 
 /**
- * L'adresse transmise au lecteur cible contient des identifiants en clair (`utilisateur:motdepasse@`,
- * cas d'un Kodi protégé) : le dialogue de transfert le signale avant l'envoi.
+ * L'adresse transmise au lecteur cible contient un secret qu'il pourra conserver : identifiants
+ * (`utilisateur:motdepasse@`, Kodi protégé) ou jeton d'accès en paramètre (Jellyfin/Emby, Plex).
+ * Le dialogue de transfert le signale avant l'envoi ; l'assistant refuse le transfert.
  */
-fun TransferableMedia.carriesCredentials(): Boolean =
-    listOfNotNull(url, transcodedUrl).any { address ->
-        runCatching { java.net.URI(address).rawUserInfo }.getOrNull()?.isNotEmpty() == true
+fun TransferableMedia.carriesCredentials(): Boolean = listOfNotNull(url, transcodedUrl).any(::addressCarriesSecret)
+
+/** Paramètres de requête porteurs d'un jeton, comparés sans tenir compte de la casse. */
+private val SECRET_QUERY_PARAMS = setOf("apikey", "api_key", "x-plex-token")
+
+/** Repli pour une adresse que [java.net.URI] refuse (espace non encodé…). */
+private val SECRET_PATTERN = Regex("""^[a-z][a-z0-9+.-]*://[^/?#]*@|[?&](apikey|api_key|x-plex-token)=""", RegexOption.IGNORE_CASE)
+
+internal fun addressCarriesSecret(address: String): Boolean {
+    val uri = runCatching { java.net.URI(address) }.getOrNull() ?: return SECRET_PATTERN.containsMatchIn(address)
+    if (!uri.rawUserInfo.isNullOrEmpty()) return true
+    return uri.rawQuery.orEmpty().split('&').any { param ->
+        val name = param.substringBefore('=')
+        val decoded = runCatching { java.net.URLDecoder.decode(name, "UTF-8") }.getOrDefault(name)
+        decoded.lowercase() in SECRET_QUERY_PARAMS
     }
+}
+
+/**
+ * Lecteur trouvé sur le réseau (non enregistré, donc jamais choisi par l'utilisateur auparavant)
+ * et média porteur d'un secret : le transfert demande une confirmation explicite.
+ */
+fun TransferState.needsCredentialsConfirmation(targetKey: String?): Boolean =
+    media?.carriesCredentials() == true && discovered.any { it.key == targetKey }
 
 /**
  * Raccourci de transfert dans la barre du haut : appareil connecté qui sait céder sa lecture

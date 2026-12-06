@@ -5,6 +5,7 @@ import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.TransferableMedia
+import io.github.ttbox.kodifin.testing.awaitRequest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
@@ -98,9 +99,9 @@ class MediaServerTransferTest {
         )
         server.enqueue(MockResponse.Builder().code(204).build())
         c.resume(media, "tv")
-        server.takeRequest()
-        server.takeRequest()
-        val play = server.takeRequest().url
+        server.awaitRequest()
+        server.awaitRequest()
+        val play = server.awaitRequest().url
         assertEquals("/Sessions/tv/Playing", play.encodedPath)
         assertEquals("PlayNow", play.queryParameter("playCommand"))
         assertEquals("i1", play.queryParameter("itemIds"))

@@ -94,6 +94,11 @@ kover {
                     "io.github.ttbox.kodifin.connection.AndroidNetworkChanges*",
                     // Découverte ADB (NsdManager réel : résolution bornée, arrêt Android 14+).
                     "io.github.ttbox.kodifin.ui.adb.AdbServiceDiscovery*",
+                    // Partage de fichiers : ContentResolver, ConnectivityManager et service au premier plan
+                    // (la logique, SharedFiles et LocalShareKt, reste mesurée).
+                    "io.github.ttbox.kodifin.data.AndroidLocalShare",
+                    "io.github.ttbox.kodifin.data.AndroidShareBackend*",
+                    "io.github.ttbox.kodifin.data.LocalShareService*",
                     // Chiffrement par l'Android Keystore (la logique des secrets, DeviceSecrets, reste mesurée).
                     "io.github.ttbox.kodifin.data.KeystoreSecretStore",
                     // Contrôleurs exigeant Android (clés ADB dans le stockage privé, SDK Cast).
@@ -186,6 +191,22 @@ subprojects {
             extraWarnings.set(true)
             freeCompilerArgs.addAll(deadCodeDiagnostics.map { "-Xwarning-level=$it:error" })
             freeCompilerArgs.add("-Xrender-internal-diagnostic-names")
+        }
+    }
+}
+
+// Sans traceur : le SDK Cast tire le transport de télémétrie Google (datatransport, encodeurs
+// Firebase). Exclu de tous les modules Android ; les stubs no-op de :feature:cast
+// (src/main/java/com/google/android/datatransport) satisfont ses références, tests compris.
+subprojects {
+    listOf("com.android.application", "com.android.library").forEach { pluginId ->
+        plugins.withId(pluginId) {
+            configurations.configureEach {
+                exclude(group = "com.google.android.datatransport")
+                exclude(group = "com.google.firebase", module = "firebase-encoders")
+                exclude(group = "com.google.firebase", module = "firebase-encoders-json")
+                exclude(group = "com.google.firebase", module = "firebase-encoders-proto")
+            }
         }
     }
 }

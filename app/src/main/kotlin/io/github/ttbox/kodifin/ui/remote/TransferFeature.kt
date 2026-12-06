@@ -33,8 +33,15 @@ class TransferFeature internal constructor(
         val share = deps.localShare ?: return session.message(UiText.Res(R.string.remote_share_unavailable))
         session.run { c ->
             val file = share.share(uri)
+            try {
+                c.playUrl(file.url, file.title)
+            } catch (e: Throwable) {
+                // Fichier refusé ou envoi interrompu : il ne reste pas servi sur le réseau.
+                share.unshare(file)
+                session.update { it.copy(sharing = share.isSharing) }
+                throw e
+            }
             session.update { it.copy(sharing = true) }
-            c.playUrl(file.url, file.title)
             val target = session.value.device?.name
             session.message(
                 if (target != null) UiText.Res(R.string.remote_file_sent_to, file.title, target)

@@ -33,16 +33,6 @@ kotlin {
     compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
 }
 
-// Mêmes exclusions que :app : le SDK Cast tire datatransport pour son analytics. Les stubs
-// no-op de ce module (src/main/java/com/google/android/datatransport) prennent le relais, y
-// compris pour les tests unitaires du module (Datatransport*Test vérifient leur compatibilité).
-configurations.configureEach {
-    exclude(group = "com.google.android.datatransport")
-    exclude(group = "com.google.firebase", module = "firebase-encoders")
-    exclude(group = "com.google.firebase", module = "firebase-encoders-json")
-    exclude(group = "com.google.firebase", module = "firebase-encoders-proto")
-}
-
 dependencies {
     api(project(":core:model"))
     api(libs.play.services.cast.framework)

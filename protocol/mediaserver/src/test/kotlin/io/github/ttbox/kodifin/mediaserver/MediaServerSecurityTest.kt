@@ -24,6 +24,7 @@ import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.TestTimeSource
 
@@ -67,12 +68,13 @@ class MediaServerSecurityTest {
     fun `parallel 401 trigger a single authentication`() = runTest {
         // Les deux requêtes refusées partent avec l'ancien jeton avant toute réauthentification.
         val bothRefused = CountDownLatch(2)
+        val concurrent = AtomicBoolean(true)
         start { r ->
             when {
                 r.url.encodedPath == "/Users/AuthenticateByName" -> ok("""{"AccessToken":"neuf","User":{"Id":"u1"}}""")
                 r.token() == "vieux" -> {
                     bothRefused.countDown()
-                    bothRefused.await(5, TimeUnit.SECONDS)
+                    if (!bothRefused.await(5, TimeUnit.SECONDS)) concurrent.set(false)
                     status(401)
                 }
                 else -> status(204)
@@ -80,6 +82,7 @@ class MediaServerSecurityTest {
         }
         val c = controller(credentials)
         listOf(async { c.send(RemoteKey.UP) }, async { c.send(RemoteKey.DOWN) }).awaitAll()
+        assertTrue("les deux requêtes refusées doivent être simultanées", concurrent.get())
         assertEquals(1, authCount.get())
         val retried = requests.filter { it.url.encodedPath == "/Sessions/tv/Command" && it.token() == "neuf" }
         assertEquals(2, retried.size)
