@@ -54,6 +54,7 @@ import androidx.compose.ui.res.stringResource
 import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.ui.text.asString
 import io.github.ttbox.kodifin.text.UiText
+import io.github.ttbox.kodifin.text.text
 
 @Composable
 private fun PanelHeader(
@@ -172,7 +173,7 @@ fun LibraryPanel(
     Column(modifier.fillMaxSize()) {
         if (onSearch != null) SearchLauncher(onSearch)
         PanelHeader(
-            title = level?.title ?: stringResource(R.string.remote_tab_library),
+            title = level?.title?.asString() ?: stringResource(R.string.remote_tab_library),
             navigation = if (level != null) {
                 {
                     val parentLabel = stringResource(R.string.remote_library_parent)
@@ -189,7 +190,7 @@ fun LibraryPanel(
         }
         if (library.path.size > 1) {
             Text(
-                library.path.joinToString(" › ") { it.title },
+                library.path.map { it.title.asString() }.joinToString(" › "),
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -208,7 +209,7 @@ fun LibraryPanel(
             LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
                 items(library.sections, key = { it.id }) { section ->
                     ListItem(
-                        headlineContent = { Text(section.title) },
+                        headlineContent = { Text(section.text.asString()) },
                         leadingContent = { Icon(Icons.Filled.LibraryMusic, contentDescription = null) },
                         modifier = Modifier.clickable(onClickLabel = stringResource(R.string.remote_open)) { onOpenSection(section) },
                     )
@@ -276,9 +277,10 @@ private fun SearchLauncher(onSearch: () -> Unit) {
 @Composable
 private fun LibraryEntryItem(entry: MediaEntry, onOpen: (MediaEntry) -> Unit, onEnqueue: (MediaEntry, Boolean) -> Unit) {
     var menu by remember { mutableStateOf(false) }
+    val title = entry.titleText().asString()
     ListItem(
-        headlineContent = { Text(entry.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        supportingContent = entry.subtitle?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+        headlineContent = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        supportingContent = entry.listCaption().joinedText()?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
         leadingContent = {
             Icon(
                 if (entry.browsable) Icons.Filled.Folder else Icons.Filled.PlayArrow,
@@ -291,7 +293,7 @@ private fun LibraryEntryItem(entry: MediaEntry, onOpen: (MediaEntry) -> Unit, on
             {
                 Box {
                     IconButton(onClick = { menu = true }) {
-                        Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = stringResource(R.string.remote_enqueue_item, entry.title))
+                        Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = stringResource(R.string.remote_enqueue_item, title))
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.remote_play_now)) }, onClick = { menu = false; onOpen(entry) })

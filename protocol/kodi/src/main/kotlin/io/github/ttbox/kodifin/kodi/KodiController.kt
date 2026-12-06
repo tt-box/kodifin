@@ -389,9 +389,9 @@ class KodiController(
         val subtitlesOn = o["subtitleenabled"].primitive()?.booleanOrNull ?: false
         val chapterInfo = chapterInfo(o["totaltime"]?.let(KodiClient::kodiTimeToMs) ?: 0)
         return MediaDetails(
-            audioTracks = KodiLibrary.objects(o["audiostreams"]).mapNotNull { track(it, "Piste audio") },
+            audioTracks = KodiLibrary.objects(o["audiostreams"]).mapNotNull(::track),
             currentAudio = (o["currentaudiostream"] as? JsonObject)?.get("index").primitive()?.intOrNull,
-            subtitles = KodiLibrary.objects(o["subtitles"]).mapNotNull { track(it, "Sous-titres") },
+            subtitles = KodiLibrary.objects(o["subtitles"]).mapNotNull(::track),
             currentSubtitle = if (subtitlesOn) (o["currentsubtitle"] as? JsonObject)?.get("index").primitive()?.intOrNull else null,
             repeat = when (o["repeat"].primitive()?.contentOrNull) {
                 "off" -> RepeatMode.OFF
@@ -420,12 +420,12 @@ class KodiController(
         0 to emptyList()
     }
 
-    private fun track(o: JsonObject, fallback: String): MediaTrack? {
+    /** Piste sans nom ni langue : libellé vide, l'interface la numérote dans sa langue. */
+    private fun track(o: JsonObject): MediaTrack? {
         val index = o["index"].primitive()?.intOrNull ?: return null
         val name = o["name"].primitive()?.contentOrNull?.trim().orEmpty()
         val language = o["language"].primitive()?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
-        val label = name.ifEmpty { language ?: "$fallback ${index + 1}" }
-        return MediaTrack(index, label, language)
+        return MediaTrack(index, name.ifEmpty { language.orEmpty() }, language)
     }
 
     override suspend fun setAudioTrack(id: Int) = requirePlayer { client.setAudioStream(it, JsonPrimitive(id)) }

@@ -131,7 +131,8 @@ data class QueueState(
 /** Niveau de navigation dans la bibliothèque (rubrique ou dossier) et ses éléments déjà chargés. */
 data class LibraryLevel(
     val id: String,
-    val title: String,
+    /** Nom du dossier ou de la rubrique (nom du serveur, ou libellé traduit). */
+    val title: UiText,
     val entries: List<MediaEntry> = emptyList(),
     val endReached: Boolean = false,
 )

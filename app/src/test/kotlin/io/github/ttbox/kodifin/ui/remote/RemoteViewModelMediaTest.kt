@@ -385,8 +385,8 @@ class RemoteViewModelMediaTest {
         assertEquals(listOf(MediaKind.MOVIE, MediaKind.EPISODE, null), groups.map { it.first })
         assertEquals(listOf("2", "4"), groups.first().second.map { it.id })
         assertEquals("S02E05", entries[0].episodeLabel())
-        assertEquals("1999", entries[1].posterCaption())
-        assertNull(entries[2].posterCaption())
+        assertEquals(listOf(UiText.Raw("1999")), entries[1].posterCaption())
+        assertTrue(entries[2].posterCaption().isEmpty())
     }
 
     @Test

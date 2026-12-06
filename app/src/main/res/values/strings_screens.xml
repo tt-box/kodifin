@@ -82,6 +82,8 @@
     </plurals>
     <string name="transfer_qr_hint">À scanner depuis Kodifin sur l\'autre téléphone (Importer / exporter → Scanner).</string>
     <string name="transfer_scan_prompt">Visez le QR code affiché par Kodifin</string>
+    <string name="transfer_scan_cancel">Annuler</string>
+    <string name="transfer_camera_unavailable">Caméra indisponible&#160;: collez le texte à la place.</string>
     <string name="transfer_share_subject">Appareils Kodifin</string>
     <string name="transfer_share_chooser">Partager les appareils</string>
     <string name="transfer_no_share_app">Aucune application de partage disponible.</string>

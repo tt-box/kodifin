@@ -198,7 +198,7 @@ private fun SearchBarRow(query: String, level: LibraryLevel?, actions: SearchAct
         }
         if (level != null) {
             Text(
-                level.title,
+                level.title.asString(),
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

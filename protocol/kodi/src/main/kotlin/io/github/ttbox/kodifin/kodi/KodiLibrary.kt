@@ -5,6 +5,7 @@ import io.github.ttbox.kodifin.model.MediaItemInfo
 import io.github.ttbox.kodifin.model.MediaEntry
 import io.github.ttbox.kodifin.model.MediaKind
 import io.github.ttbox.kodifin.model.MediaSection
+import io.github.ttbox.kodifin.model.StandardSection
 import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
@@ -58,13 +59,14 @@ internal data class KodiEntryId(val type: String, val value: String) {
 internal class KodiLibrary(private val client: KodiClient) {
 
     suspend fun sections(): List<MediaSection> = buildList {
-        add(MediaSection(SECTION_MOVIES, "Films"))
-        add(MediaSection(SECTION_TV_SHOWS, "Séries"))
-        add(MediaSection(SECTION_ARTISTS, "Musique — artistes"))
-        add(MediaSection(SECTION_ALBUMS, "Musique — albums"))
-        if (hasPvr()) add(MediaSection(SECTION_TV, "Chaînes TV"))
-        add(MediaSection(SECTION_FAVOURITES, "Favoris"))
-        add(MediaSection(SECTION_ADDONS, "Add-ons vidéo"))
+        // Rubriques nommées par l'application : seul leur rôle est transmis, l'interface les traduit.
+        add(MediaSection(SECTION_MOVIES, standard = StandardSection.MOVIES))
+        add(MediaSection(SECTION_TV_SHOWS, standard = StandardSection.TV_SHOWS))
+        add(MediaSection(SECTION_ARTISTS, standard = StandardSection.MUSIC_ARTISTS))
+        add(MediaSection(SECTION_ALBUMS, standard = StandardSection.MUSIC_ALBUMS))
+        if (hasPvr()) add(MediaSection(SECTION_TV, standard = StandardSection.TV_CHANNELS))
+        add(MediaSection(SECTION_FAVOURITES, standard = StandardSection.FAVOURITES))
+        add(MediaSection(SECTION_ADDONS, standard = StandardSection.VIDEO_ADDONS))
     }
 
     /** Le PVR est jugé disponible si au moins un groupe de chaînes TV est renvoyé. */
@@ -129,7 +131,8 @@ internal class KodiLibrary(private val client: KodiClient) {
                 putJsonObject("filter") { put("albumid", id.intValue()) }
                 putJsonObject("sort") { put("method", "track") }
             },
-        ) { it["track"].primitive()?.intOrNull?.takeIf { t -> t > 0 }?.let { t -> "Piste $t" } }
+            trackNumber = { it["track"].primitive()?.intOrNull?.takeIf { t -> t > 0 } },
+        )
         "channelgroupid" -> list(
             KodiMethod.PVR_GET_CHANNELS, "channels", "channelid", MediaKind.CHANNEL, start, end, CHANNEL_PROPERTIES,
             extra = { put("channelgroupid", id.intValue()) },
@@ -151,7 +154,8 @@ internal class KodiLibrary(private val client: KodiClient) {
             val season = it["season"].primitive()?.intOrNull ?: return@mapNotNull null
             MediaEntry(
                 id = KodiEntryId("season", "$show:$season").toString(),
-                title = label(it) ?: "Saison $season",
+                // Sans libellé Kodi : titre vide, l'interface affiche « Saison N » d'après [season].
+                title = label(it).orEmpty(),
                 subtitle = text(it["showtitle"]),
                 browsable = true,
                 kind = MediaKind.SEASON,
@@ -169,24 +173,23 @@ internal class KodiLibrary(private val client: KodiClient) {
         subtitle = ::artists,
     )
 
-    /** Épisode (`VideoLibrary.GetEpisodes`) : « S01E03 · 42 min », précédé de la série si [withShow]. */
+    /** Épisode (`VideoLibrary.GetEpisodes`) : sous-titre = la série si [withShow] ; code et durée formatés par l'interface. */
     private fun episode(e: JsonObject, withShow: Boolean): MediaEntry? {
         val episodeId = e["episodeid"].primitive()?.intOrNull ?: return null
         val s = e["season"].primitive()?.intOrNull?.takeIf { it >= 0 }
         val n = e["episode"].primitive()?.intOrNull?.takeIf { it >= 0 }
-        val code = if (s != null && n != null && n > 0) "S%02dE%02d".format(s, n) else null
-        val duration = e["runtime"].primitive()?.intOrNull?.takeIf { it > 0 }?.let(::minutesLabel)
         val show = if (withShow) text(e["showtitle"]) else null
         return MediaEntry(
             id = KodiEntryId("episodeid", episodeId.toString()).toString(),
             title = label(e).orEmpty(),
-            subtitle = listOfNotNull(show, code, duration).joinToString(" · ").ifEmpty { null },
+            subtitle = show,
             kind = MediaKind.EPISODE,
             imageKey = imageKey(e, preferThumb = true),
             season = s,
             episode = n,
             watched = watched(e),
             overview = text(e["plot"])?.trim(),
+            durationMs = e["runtime"].primitive()?.intOrNull?.takeIf { it > 0 }?.let { it * 1000L },
         )
     }
 
@@ -224,7 +227,7 @@ internal class KodiLibrary(private val client: KodiClient) {
         }
         val audio = objects(streams?.get("audio")).firstOrNull()?.let { a ->
             val channels = a["channels"].primitive()?.intOrNull?.takeIf { it > 0 }
-            listOfNotNull(text(a["language"]), text(a["codec"])?.uppercase(), channels?.let { if (it == 6) "5.1" else if (it == 8) "7.1" else "$it can." })
+            listOfNotNull(text(a["language"]), text(a["codec"])?.uppercase(), channels?.let(::channelLayout))
                 .joinToString(" · ").ifEmpty { null }
         }
         val date = text(if (episode) o["firstaired"] else o["premiered"])?.take(10)?.takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
@@ -347,7 +350,8 @@ internal class KodiLibrary(private val client: KodiClient) {
             MediaKind.SONG -> list(
                 KodiMethod.AUDIO_GET_SONGS, "songs", "songid", kind, 0, limit, SONG_SEARCH_PROPERTIES,
                 sortByLabel = true, extra = { containsFilter("title", q) },
-            ) { o -> listOfNotNull(artists(o), text(o["album"])).joinToString(" — ").ifEmpty { null } }
+                subtitle = { o -> listOfNotNull(artists(o), text(o["album"])).joinToString(" — ").ifEmpty { null } },
+            )
             MediaKind.CHANNEL -> channels(q, limit)
             else -> emptyList()
         }
@@ -453,6 +457,7 @@ internal class KodiLibrary(private val client: KodiClient) {
         browsable: Boolean = false,
         extra: JsonObjectBuilder.() -> Unit = {},
         subtitle: (JsonObject) -> String? = { null },
+        trackNumber: (JsonObject) -> Int? = { null },
     ): List<MediaEntry> {
         val o = client.call(
             method,
@@ -463,7 +468,7 @@ internal class KodiLibrary(private val client: KodiClient) {
                 if (sortByLabel) sortByLabel()
             },
         ).obj(method)
-        return objects(o[key]).mapNotNull { entry(it, idKey, kind, browsable, subtitle(it)) }
+        return objects(o[key]).mapNotNull { entry(it, idKey, kind, browsable, subtitle(it))?.copy(trackNumber = trackNumber(it)) }
     }
 
     /** Élément de bibliothèque enrichi (nature, image, année, vu) ; `null` sans identifiant. */
@@ -588,10 +593,12 @@ internal class KodiLibrary(private val client: KodiClient) {
         fun artists(o: JsonObject): String? =
             (o["artist"] as? JsonArray)?.mapNotNull { it.primitive()?.contentOrNull }?.joinToString(", ")?.takeIf { it.isNotBlank() }
 
-        /** « 42 min », « 1 h 05 » (durée en secondes, arrondie à la minute, au moins 1 min). */
-        fun minutesLabel(seconds: Int): String {
-            val minutes = ((seconds + 30) / 60).coerceAtLeast(1)
-            return if (minutes < 60) "$minutes min" else "%d h %02d".format(minutes / 60, minutes % 60)
+        /** Disposition des canaux en notation universelle : « 2.0 », « 5.1 », « 7.1 ». */
+        fun channelLayout(channels: Int): String = when (channels) {
+            6 -> "5.1"
+            7 -> "6.1"
+            8 -> "7.1"
+            else -> "$channels.0"
         }
 
         /**

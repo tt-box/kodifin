@@ -90,4 +90,9 @@ class KodiInfoTest {
         stub.results[KodiMethod.VIDEO_GET_EPISODE_DETAILS] = """{"autre":{}}"""
         assertNull(controller.itemInfo("episodeid:9"))
     }
+
+    @Test
+    fun `channel layouts use the universal notation`() {
+        assertEquals(listOf("1.0", "2.0", "5.1", "6.1", "7.1"), listOf(1, 2, 6, 7, 8).map(KodiLibrary::channelLayout))
+    }
 }

@@ -100,6 +100,10 @@ kover {
                     // Profil Bluetooth HID Device d'Android (pile Bluetooth réelle).
                     "io.github.ttbox.kodifin.bluetooth.AndroidHidKeyboard*",
                     "io.github.ttbox.kodifin.voice.AndroidSpeechRecognizer*",
+                    // Scanner de QR code : aperçu et analyseur CameraX (caméra réelle). Le décodage
+                    // (QrFrameDecoder) reste mesuré.
+                    "io.github.ttbox.kodifin.ui.transfer.QrCameraScannerKt*",
+                    "io.github.ttbox.kodifin.ui.transfer.QrCameraAnalyzer*",
                     // AppFunctions : service (traduction vers l'API du système), son code généré
                     // par KSP et l'adaptateur AppFunctionManager. La logique (AssistantCommands,
                     // AssistantGate) reste mesurée.

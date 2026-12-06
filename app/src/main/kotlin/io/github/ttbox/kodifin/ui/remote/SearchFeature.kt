@@ -102,7 +102,7 @@ class SearchFeature internal constructor(
         pathJob?.cancel()
         session.update {
             it.copy(
-                search = it.search.copy(path = it.search.path + LibraryLevel(entry.id, entry.title), pathLoading = false, pathError = null),
+                search = it.search.copy(path = it.search.path + LibraryLevel(entry.id, entry.titleText()), pathLoading = false, pathError = null),
             )
         }
         loadPage()
