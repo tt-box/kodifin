@@ -59,11 +59,12 @@
     <string name="remote_status_connecting">Connexion…</string>
     <string name="remote_status_disconnected">Non connecté</string>
     <string name="remote_status_target">Cible&#160;: %1$s</string>
-    <string name="remote_back_home">Retour à l\'accueil</string>
     <string name="remote_back">Retour</string>
     <string name="remote_reconnect">Reconnecter</string>
     <string name="remote_more_actions">Plus d\'actions</string>
-    <string name="remote_switch_remote">Changer d\'appareil ou de lecteur</string>
+    <string name="remote_menu">Menu et changement d\'appareil</string>
+    <string name="remote_menu_add">Ajouter une télécommande</string>
+    <string name="remote_menu_devices">Mes appareils et réseau</string>
     <string name="remote_switch_others">Autres lecteurs</string>
     <string name="remote_switch_current">Télécommande actuelle</string>
     <string name="remote_target_current">Cible actuelle</string>

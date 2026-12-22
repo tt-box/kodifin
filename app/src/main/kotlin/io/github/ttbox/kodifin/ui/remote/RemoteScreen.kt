@@ -71,7 +71,7 @@ internal enum class RemoteDialog { Url, Text, Notify, ClearQueue, CleanLibrary }
 fun RemoteScreen(
     deviceId: String,
     sharedUrl: String?,
-    onBack: () -> Unit,
+    menu: AppMenuActions,
     onEdit: () -> Unit = {},
     onSwitch: (String) -> Unit = {},
     keepScreenOn: Boolean = false,
@@ -190,7 +190,7 @@ fun RemoteScreen(
         topBar = {
             RemoteTopBar(
                 state = state,
-                onBack = onBack,
+                menu = menu,
                 onWake = vm::wake,
                 onPower = { powerConfirm = it },
                 onRetry = vm::retry,

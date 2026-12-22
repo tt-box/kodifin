@@ -9,6 +9,7 @@ import io.github.ttbox.kodifin.cast.SubtitleColor
 import io.github.ttbox.kodifin.cast.SubtitleSize
 import io.github.ttbox.kodifin.data.AppSettings
 import io.github.ttbox.kodifin.data.SettingsStore
+import io.github.ttbox.kodifin.data.StartScreen
 import io.github.ttbox.kodifin.data.ThemeMode
 import io.github.ttbox.kodifin.text.UiText
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,8 @@ class SettingsViewModel(private val store: SettingsStore) : ViewModel() {
     val error: StateFlow<UiText?> = _error.asStateFlow()
 
     fun setKeepScreenOn(enabled: Boolean) = update { it.copy(keepScreenOn = enabled) }
+
+    fun setStartScreen(value: StartScreen) = update { it.copy(startScreen = value) }
 
     fun setTheme(value: ThemeMode) = update { it.copy(theme = value) }
 

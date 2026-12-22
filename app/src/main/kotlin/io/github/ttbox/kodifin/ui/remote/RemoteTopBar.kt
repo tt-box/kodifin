@@ -8,21 +8,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Message
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Mic
@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Card
@@ -67,11 +68,19 @@ import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.ui.text.asString
 import io.github.ttbox.kodifin.text.text
 
+/** Entrées de l'application, sous les appareils, dans le menu de la télécommande. */
+class AppMenuActions(
+    val devices: () -> Unit,
+    val add: () -> Unit,
+    val settings: () -> Unit,
+    val about: () -> Unit,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RemoteTopBar(
     state: RemoteUiState,
-    onBack: () -> Unit,
+    menu: AppMenuActions,
     onWake: () -> Unit,
     onPower: (PowerAction) -> Unit,
     onRetry: () -> Unit,
@@ -79,7 +88,7 @@ internal fun RemoteTopBar(
     onOpenTargets: () -> Unit,
     onSelectTarget: (String) -> Unit,
     onMore: () -> Unit,
-    /** Menu « Changer d'appareil ou de lecteur » ([RemoteSwitcher.menu]) ; vide : pas de menu. */
+    /** Appareils et lecteurs du menu ([RemoteSwitcher.menu]) ; vide : aucun autre. */
     switchMenu: List<SwitchItem> = emptyList(),
     onSwitch: (String) -> Unit = {},
     /** Bouton micro affiché (commande vocale activée dans les réglages). */
@@ -102,19 +111,13 @@ internal fun RemoteTopBar(
             RemoteTitle(state.device?.name ?: stringResource(R.string.remote_title_default), status)
         },
         navigationIcon = {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            WithTooltip(stringResource(R.string.remote_back_home)) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.remote_back)) }
-            }
-            if (switchMenu.isNotEmpty()) {
-                SwitchMenu(
-                    switchMenu,
-                    onOpen = { if (state.features.targets && state.connected) onOpenTargets() },
-                    onSwitch = onSwitch,
-                    onSelectTarget = onSelectTarget,
-                )
-            }
-          }
+            MainMenu(
+                switchMenu,
+                menu,
+                onOpen = { if (state.features.targets && state.connected) onOpenTargets() },
+                onSwitch = onSwitch,
+                onSelectTarget = onSelectTarget,
+            )
         },
         actions = {
             val canWake = DeviceOptions.wakeTarget(state.device) != null
@@ -175,14 +178,20 @@ private fun RemoteTitle(name: String, status: String?) {
 }
 
 /**
- * Menu unique, à gauche, pour changer d'appareil ou de lecteur : serveurs Jellyfin/Emby avec,
- * sous la télécommande actuelle, les lecteurs (sessions) du serveur, puis les autres lecteurs.
+ * Menu unique, à gauche : serveurs Jellyfin/Emby avec, sous la télécommande actuelle, les lecteurs
+ * (sessions) du serveur, puis les autres lecteurs, et enfin les entrées de l'application.
  * Les sessions sont relues à chaque ouverture ([onOpen]).
  */
 @Composable
-private fun SwitchMenu(items: List<SwitchItem>, onOpen: () -> Unit, onSwitch: (String) -> Unit, onSelectTarget: (String) -> Unit) {
+private fun MainMenu(
+    items: List<SwitchItem>,
+    app: AppMenuActions,
+    onOpen: () -> Unit,
+    onSwitch: (String) -> Unit,
+    onSelectTarget: (String) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
-    val label = stringResource(R.string.remote_switch_remote)
+    val label = stringResource(R.string.remote_menu)
     Box {
         WithTooltip(label) {
             IconButton(onClick = { open = true; onOpen() }) { Icon(Icons.Filled.Menu, contentDescription = label) }
@@ -227,8 +236,18 @@ private fun SwitchMenu(items: List<SwitchItem>, onOpen: () -> Unit, onSwitch: (S
                     )
                 }
             }
+            if (items.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            AppMenuItem(Icons.Filled.Add, stringResource(R.string.remote_menu_add)) { open = false; app.add() }
+            AppMenuItem(Icons.Filled.Devices, stringResource(R.string.remote_menu_devices)) { open = false; app.devices() }
+            AppMenuItem(Icons.Filled.Settings, stringResource(R.string.settings_title)) { open = false; app.settings() }
+            AppMenuItem(Icons.Filled.Info, stringResource(R.string.about_title)) { open = false; app.about() }
         }
     }
+}
+
+@Composable
+private fun AppMenuItem(icon: ImageVector, label: String, onClick: () -> Unit) {
+    DropdownMenuItem(text = { Text(label) }, leadingIcon = { Icon(icon, contentDescription = null) }, onClick = onClick)
 }
 
 /** Largeur minimale du menu : noms de session et adresses lisibles (le menu M3 plafonne à 280 dp). */
