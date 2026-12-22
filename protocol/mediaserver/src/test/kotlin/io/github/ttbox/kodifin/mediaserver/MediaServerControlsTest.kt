@@ -30,6 +30,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import kotlin.time.TestTimeSource
 
 class MediaServerControlsTest {
     private lateinit var server: MockWebServer
@@ -438,6 +439,77 @@ class MediaServerControlsTest {
         server.awaitRequest()
         server.awaitRequest()
         assertEquals("m1", server.awaitRequest().url.queryParameter("itemIds"))
+    }
+
+    @Test
+    fun `folder announced with an unknown media type is played`() = runTest {
+        val c = controller()
+        json("[" + session(extra = """"PlayableMediaTypes":["Audio","Video"]""") + "]")
+        c.targets()
+        json("""{"Items":[{"Id":"ser","Name":"Série","Type":"Series","MediaType":"Unknown"}]}""")
+        c.browse("v")
+        noContent()
+        c.play("ser")
+        repeat(2) { server.awaitRequest() }
+        assertEquals("ser", server.awaitRequest().url.queryParameter("itemIds"))
+    }
+
+    @Test
+    fun `long queue is read in batches and replayed around the chosen item`() = runTest {
+        val c = controller()
+        val entries = (0 until 450).joinToString(",") { """{"Id":"i$it","PlaylistItemId":"p$it"}""" }
+        val s = "[" + session(nowPlaying = """{"Id":"i0"}""", extra = """"NowPlayingQueue":[$entries],"PlaylistItemId":"p0"""") + "]"
+        json(s)
+        repeat(5) { json("""{"Items":[]}""") }
+        assertEquals(450, c.queue().size)
+        server.awaitRequest()
+        val batches = List(5) { server.awaitRequest().url.queryParameter("Ids")!!.split(",") }
+        assertEquals(listOf(100, 100, 100, 100, 50), batches.map { it.size })
+        assertEquals("i449", batches.last().last())
+
+        json(s)
+        noContent()
+        c.playQueueItem(300)
+        server.awaitRequest()
+        val play = server.awaitRequest().url
+        val ids = play.queryParameter("itemIds")!!.split(",")
+        assertEquals(MediaServerController.MAX_PLAY_IDS, ids.size)
+        assertEquals("i300", ids[play.queryParameter("startIndex")!!.toInt()])
+
+        val all = List(450) { "i$it" }
+        for (index in listOf(0, 5, 449)) {
+            val (window, start) = MediaServerController.queueWindow(all, index)
+            assertEquals("i$index", window[start])
+        }
+    }
+
+    @Test
+    fun `polling slows down with the queue length, within a limit`() {
+        val c = controller()
+        assertEquals(listOf(2_000L, 2_000L, 6_000L, 8_000L), listOf(0, 50, 400, 10_000).map(c::pollDelayMs))
+    }
+
+    @Test
+    fun `previous queue is not relaunched while the requested media starts`() = runTest {
+        val time = TestTimeSource()
+        val c = MediaServerController(
+            Device("srv", "Serveur", DeviceKind.JELLYFIN, server.hostName, server.port, mapOf("userId" to "u1", "sessionId" to "s1")),
+            MediaServerClient(OkHttpClient(), server.url("/").toString(), MediaServerFlavor.JELLYFIN, "dev-1", "tok"),
+            timeSource = time,
+        )
+        json("[" + session(extra = """"NowPlayingQueue":[{"Id":"a","PlaylistItemId":"p1"},{"Id":"b","PlaylistItemId":"p2"}],"PlaylistItemId":"p1"""") + "]")
+        c.targets()
+        noContent()
+        c.play("film")
+        noContent()
+        c.send(RemoteKey.PLAY_PAUSE)
+        repeat(2) { server.awaitRequest() }
+        assertEquals("/Sessions/s1/Playing/PlayPause", server.awaitRequest().path())
+
+        time += MediaServerController.LAUNCH_GRACE
+        noContent()
+        c.send(RemoteKey.PLAY_PAUSE)
+        assertEquals("a,b", server.awaitRequest().url.queryParameter("itemIds"))
     }
 
     @Test

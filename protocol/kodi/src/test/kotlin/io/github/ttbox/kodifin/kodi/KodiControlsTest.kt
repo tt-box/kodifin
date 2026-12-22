@@ -394,6 +394,22 @@ class KodiControlsTest {
     }
 
     @Test
+    fun `without player the last filled or played playlist is shown`() = runTest {
+        stub.results[KodiMethod.PLAYLIST_GET_ITEMS] = """{"items":[]}"""
+        stub.results[KodiMethod.PLAYER_GET_ACTIVE] = "[]"
+        controller.enqueue("songid:9")
+        controller.queue()
+        assertEquals("0", stub.commands().last().second!!["playlistid"]!!.jsonPrimitive.content)
+        assertEquals(call(KodiMethod.PLAYLIST_CLEAR, """{"playlistid":0}"""), commandsOf { controller.clearQueue() }.last())
+
+        stub.results[KodiMethod.PLAYER_GET_ACTIVE] = """[{"playerid":1,"type":"video"}]"""
+        stub.results[KodiMethod.PLAYER_GET_PROPERTIES] = """{"playlistid":1,"position":0}"""
+        controller.queuePosition()
+        stub.results[KodiMethod.PLAYER_GET_ACTIVE] = "[]"
+        assertEquals(call(KodiMethod.PLAYLIST_CLEAR, """{"playlistid":1}"""), commandsOf { controller.clearQueue() }.last())
+    }
+
+    @Test
     fun `enqueue targets audio or video playlist and inserts after the current item`() = runTest {
         stub.results[KodiMethod.PLAYER_GET_ACTIVE] = """[{"playerid":0,"type":"audio"}]"""
         stub.results[KodiMethod.PLAYER_GET_PROPERTIES] = """{"playlistid":0,"position":4}"""
@@ -487,13 +503,13 @@ class KodiControlsTest {
         )
         val calls = stub.commands()
         assertEquals(
-            call(KodiMethod.VIDEO_GET_SEASONS, """{"tvshowid":3,"properties":["season","showtitle","playcount","art","thumbnail"],"limits":{"start":0,"end":100}}"""),
+            call(KodiMethod.VIDEO_GET_SEASONS, """{"tvshowid":3,"properties":["season","showtitle","playcount","art","thumbnail"],"limits":{"start":0,"end":100},"sort":{"method":"season"}}"""),
             calls[1],
         )
         assertEquals(
             call(
                 KodiMethod.VIDEO_GET_EPISODES,
-                """{"tvshowid":3,"season":1,"properties":["season","episode","playcount","runtime","art","thumbnail","plot"],"limits":{"start":0,"end":50}}""",
+                """{"tvshowid":3,"season":1,"properties":["season","episode","playcount","runtime","art","thumbnail","plot"],"limits":{"start":0,"end":50},"sort":{"method":"episode"}}""",
             ),
             calls[2],
         )
@@ -609,7 +625,7 @@ class KodiControlsTest {
         stub.results[KodiMethod.VIDEO_GET_EPISODES] = """{"episodes":[{"episodeid":40,"label":"A"},{"episodeid":41,"label":"B"}]}"""
         assertEquals(
             listOf(
-                call(KodiMethod.VIDEO_GET_EPISODES, """{"tvshowid":3,"season":2}"""),
+                call(KodiMethod.VIDEO_GET_EPISODES, """{"tvshowid":3,"season":2,"sort":{"method":"episode"}}"""),
                 call(KodiMethod.PLAYLIST_CLEAR, """{"playlistid":1}"""),
                 call(KodiMethod.PLAYLIST_ADD, """{"playlistid":1,"item":[{"episodeid":40},{"episodeid":41}]}"""),
                 call(KodiMethod.PLAYER_OPEN, """{"item":{"playlistid":1,"position":0}}"""),

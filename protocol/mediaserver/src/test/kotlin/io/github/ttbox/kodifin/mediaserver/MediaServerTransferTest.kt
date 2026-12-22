@@ -130,6 +130,19 @@ class MediaServerTransferTest {
     }
 
     @Test
+    fun `item without readable details is not requested again`() = runTest {
+        val movie = """{"Id":"m1","Name":"Film","Type":"Movie"}"""
+        sessions(movie)
+        // Route récente puis ancienne.
+        repeat(2) { server.enqueue(MockResponse.Builder().code(404).build()) }
+        val c = controller()
+        assertNull(c.playbackState().first().backdropKey)
+        sessions(movie)
+        assertEquals("Film", c.playbackState().first().title)
+        assertEquals(4, server.requestCount)
+    }
+
+    @Test
     fun `backdrop of the parent given by the item`() = runTest {
         sessions("""{"Id":"e1","Name":"Épisode","Type":"Episode","SeriesId":"ser"}""")
         server.enqueue(MockResponse.Builder().body("""{"Id":"e1","ParentBackdropItemId":"p","ParentBackdropImageTags":["pt"]}""").build())

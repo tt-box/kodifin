@@ -49,7 +49,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -158,11 +157,10 @@ private fun RemotePage(content: RemoteContent) {
 
 /** Tablette en portrait : télécommande à gauche, volet à onglets (lecture, file, bibliothèque) à droite. */
 @Composable
-internal fun TabletPortraitLayout(content: RemoteContent) {
+internal fun TabletPortraitLayout(content: RemoteContent, sideTab: RemoteTab?, onSideTab: (RemoteTab) -> Unit) {
     val tabs = RemoteLayouts.sideTabs(RemoteLayout.TABLET_PORTRAIT, content.features)
-    var selectedIndex by rememberSaveable { mutableIntStateOf(0) }
     val hidden = PanePreferences.hidden && tabs.isNotEmpty()
-    val selected = tabs.getOrNull(selectedIndex.coerceIn(0, (tabs.size - 1).coerceAtLeast(0)))
+    val selected = RemoteLayouts.selectedTab(tabs, sideTab)
     var expanded by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = expanded && tabs.isNotEmpty()) { expanded = false }
     PanelsEffect(content, RemoteLayout.TABLET_PORTRAIT, selected.takeUnless { hidden })
@@ -170,7 +168,7 @@ internal fun TabletPortraitLayout(content: RemoteContent) {
     ProgressFor(content)
     if (expanded && !hidden && tabs.isNotEmpty()) {
         if (content.playbackRows) TransportFor(content)
-        SidePane(content, tabs, selected, { selectedIndex = tabs.indexOf(it) }, Modifier.weight(1f).fillMaxWidth(), expanded = true, onHide = { expanded = false; PanePreferences.hidden = true }) { expanded = false }
+        SidePane(content, tabs, selected, onSideTab, Modifier.weight(1f).fillMaxWidth(), expanded = true, onHide = { expanded = false; PanePreferences.hidden = true }) { expanded = false }
         return@Column
     }
     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)) {
@@ -181,9 +179,9 @@ internal fun TabletPortraitLayout(content: RemoteContent) {
             VolumeFor(content)
         }
         if (hidden) {
-            PaneRail(tabs) { selectedIndex = tabs.indexOf(it); PanePreferences.hidden = false }
+            PaneRail(tabs) { onSideTab(it); PanePreferences.hidden = false }
         } else if (tabs.isNotEmpty()) {
-            SidePane(content, tabs, selected, { selectedIndex = tabs.indexOf(it) }, Modifier.weight(1f).fillMaxHeight(), onHide = { PanePreferences.hidden = true }) { expanded = true }
+            SidePane(content, tabs, selected, onSideTab, Modifier.weight(1f).fillMaxHeight(), onHide = { PanePreferences.hidden = true }) { expanded = true }
         }
     }
     }
@@ -191,21 +189,15 @@ internal fun TabletPortraitLayout(content: RemoteContent) {
 
 /** Tablette en paysage : lecture en cours et pistes | pavé directionnel | file d'attente ou bibliothèque. */
 @Composable
-internal fun TabletLandscapeLayout(content: RemoteContent) {
+internal fun TabletLandscapeLayout(content: RemoteContent, sideTab: RemoteTab?, onSideTab: (RemoteTab) -> Unit) {
     val detailsInPane = PanePreferences.detailsInPane
     val tabs = RemoteLayouts.sideTabs(RemoteLayout.TABLET_LANDSCAPE, content.features, detailsInPane)
-    var selectedIndex by rememberSaveable { mutableIntStateOf(0) }
     val hidden = PanePreferences.hidden && tabs.isNotEmpty()
-    val selected = tabs.getOrNull(selectedIndex.coerceIn(0, (tabs.size - 1).coerceAtLeast(0)))
+    val selected = RemoteLayouts.selectedTab(tabs, sideTab)
     var expanded by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = expanded && tabs.isNotEmpty()) { expanded = false }
     PanelsEffect(content, RemoteLayout.TABLET_LANDSCAPE, selected.takeUnless { hidden })
-    // L'onglet « Lecture » (en tête) quitte le volet : la sélection reste sur le même onglet.
-    val detailsBack: () -> Unit = {
-        val keep = selected?.takeUnless { it == RemoteTab.NOW_PLAYING }
-        PanePreferences.detailsInPane = false
-        selectedIndex = keep?.let { RemoteLayouts.sideTabs(RemoteLayout.TABLET_LANDSCAPE, content.features).indexOf(it) }?.coerceAtLeast(0) ?: 0
-    }
+    val detailsBack = { PanePreferences.detailsInPane = false }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     ProgressFor(content)
     if (expanded && !hidden && tabs.isNotEmpty()) {
@@ -213,7 +205,7 @@ internal fun TabletLandscapeLayout(content: RemoteContent) {
             if (content.playbackRows) Box(Modifier.weight(1f)) { TransportFor(content) }
             Box(Modifier.weight(1f)) { VolumeFor(content) }
         }
-        SidePane(content, tabs, selected, { selectedIndex = tabs.indexOf(it) }, Modifier.weight(1f).fillMaxWidth(), expanded = true, onHide = { expanded = false; PanePreferences.hidden = true }, onDetailsBack = detailsBack) { expanded = false }
+        SidePane(content, tabs, selected, onSideTab, Modifier.weight(1f).fillMaxWidth(), expanded = true, onHide = { expanded = false; PanePreferences.hidden = true }, onDetailsBack = detailsBack) { expanded = false }
         return@Column
     }
     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -246,7 +238,7 @@ internal fun TabletLandscapeLayout(content: RemoteContent) {
                         IconButton(onClick = {
                             PanePreferences.detailsInPane = true
                             PanePreferences.hidden = false
-                            selectedIndex = 0
+                            onSideTab(RemoteTab.NOW_PLAYING)
                         }) { Icon(Icons.Filled.VisibilityOff, contentDescription = moveLabel) }
                     }
                 }
@@ -259,9 +251,9 @@ internal fun TabletLandscapeLayout(content: RemoteContent) {
             if (!detailsInPane) MoreCommandsCard(content)
         }
         if (hidden) {
-            PaneRail(tabs) { selectedIndex = tabs.indexOf(it); PanePreferences.hidden = false }
+            PaneRail(tabs) { onSideTab(it); PanePreferences.hidden = false }
         } else if (tabs.isNotEmpty()) {
-            SidePane(content, tabs, selected, { selectedIndex = tabs.indexOf(it) }, Modifier.weight(1f).fillMaxHeight(), onHide = { PanePreferences.hidden = true }, onDetailsBack = detailsBack) { expanded = true }
+            SidePane(content, tabs, selected, onSideTab, Modifier.weight(1f).fillMaxHeight(), onHide = { PanePreferences.hidden = true }, onDetailsBack = detailsBack) { expanded = true }
         }
     }
     }
@@ -578,6 +570,8 @@ private fun InfoMessage(text: String) {
 private fun LibraryContent(content: RemoteContent) {
     LibraryPanel(
         library = content.state.library,
+        listScroll = content.vm.library.listScroll,
+        gridScroll = content.vm.library.gridScroll,
         onOpenSection = content.vm.library::openSection,
         onOpenEntry = content.vm.library::openEntry,
         onEnqueue = content.vm::enqueue,

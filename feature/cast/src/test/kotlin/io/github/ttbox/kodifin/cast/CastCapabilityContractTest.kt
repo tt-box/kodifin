@@ -37,6 +37,7 @@ class CastCapabilityContractTest {
 
         override suspend fun ready() = Unit
         override fun routes() = listOf(route)
+        override fun discover(onChange: () -> Unit) = AutoCloseable {}
         override fun currentSession() = current
         override fun selectRoute(route: CastRoute) {
             val session = Session(route.deviceId, if (withMedia) Media() else null)

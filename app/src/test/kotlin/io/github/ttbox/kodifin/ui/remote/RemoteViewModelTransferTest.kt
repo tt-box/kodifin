@@ -82,6 +82,8 @@ class RemoteViewModelTransferTest {
         override val supportedKeys = setOf(RemoteKey.STOP)
         val log = mutableListOf<String>()
         var failPlay = false
+        var failSeek = false
+        var durationMs = 3_600_000L
         /** Lecture qui ne démarre qu'une fois ce signal donné (transfert en cours). */
         var playGate: CompletableDeferred<Unit>? = null
         val playback = MutableStateFlow(PlaybackState(title = "Film", durationMs = 0))
@@ -90,9 +92,12 @@ class RemoteViewModelTransferTest {
             playGate?.await()
             if (failPlay) throw RemoteException(RemoteError.DeviceRefused("Format refusé"))
             log += "play:$url|$title"
-            playback.value = PlaybackState(title = title, durationMs = 3_600_000)
+            playback.value = PlaybackState(title = title, durationMs = durationMs)
         }
-        override suspend fun seekTo(positionMs: Long) { log += "seek:$positionMs" }
+        override suspend fun seekTo(positionMs: Long) {
+            if (failSeek) throw RemoteException(RemoteError.DeviceRefused("Saut refusé"))
+            log += "seek:$positionMs"
+        }
         override fun playbackState(): Flow<PlaybackState> = playback
         /** Déconnexion qui ne rend jamais la main (appareil muet). */
         var hangOnDisconnect = false
@@ -126,17 +131,17 @@ class RemoteViewModelTransferTest {
     private class Share : LocalShare {
         val shared = mutableListOf<String>()
         val unshared = mutableListOf<String>()
-        override var isSharing = false
+        override val sharing = MutableStateFlow(false)
         override suspend fun share(uri: String): SharedFile {
             shared += uri
-            isSharing = true
+            sharing.value = true
             return SharedFile("http://10.0.0.9:4000/m/abc/vacances.mp4", "vacances")
         }
         override fun unshare(file: SharedFile) {
             unshared += file.url
-            isSharing = false
+            sharing.value = false
         }
-        override fun stop() { isSharing = false }
+        override fun stop() { sharing.value = false }
     }
 
     private inner class Deps(
@@ -149,12 +154,16 @@ class RemoteViewModelTransferTest {
         val share = Share()
         var hangOnDisconnect = false
         var playGate: CompletableDeferred<Unit>? = null
+        var configureTarget: (Fake) -> Unit = {}
         override suspend fun loadDevice(id: String) = listOf(source, tv, dlna, roku, jelly, homeOnly).firstOrNull { it.id == id }
         override suspend fun createController(device: Device): RemoteController {
             val m = if (device.id == from.id) media else null
             val c = if (device.kind == DeviceKind.JELLYFIN) Server(device, m) else Fake(device, m, seek = device.kind != DeviceKind.ROKU)
             c.hangOnDisconnect = hangOnDisconnect && device.id != from.id
-            if (device.id != from.id) c.playGate = playGate
+            if (device.id != from.id) {
+                c.playGate = playGate
+                configureTarget(c)
+            }
             return c.also { created[device.id] = it }
         }
         val saved = mutableListOf<Device>()
@@ -391,6 +400,32 @@ class RemoteViewModelTransferTest {
     }
 
     @Test
+    fun `a refused seek does not fail the transfer, the source is stopped`() = runTest(dispatcher) {
+        val env = connected(film)
+        env.deps.configureTarget = { it.failSeek = true }
+        env.vm.transfer.open()
+        advanceUntilIdle()
+        env.vm.transfer.transferTo(tv.id, transcode = false, stopHere = true)
+        advanceUntilIdle()
+        assertTrue("key:STOP" in env.deps.created.getValue(source.id).log)
+        assertEquals(listOf<UiText>(UiText.Res(R.string.remote_transfer_done, "Chromecast")), env.messages)
+        close(env)
+    }
+
+    @Test
+    fun `no seek is sent when the duration stays unknown`() = runTest(dispatcher) {
+        val env = connected(film)
+        env.deps.configureTarget = { it.durationMs = 0 }
+        env.vm.transfer.open()
+        advanceUntilIdle()
+        env.vm.transfer.transferTo(tv.id, transcode = false, stopHere = true)
+        advanceUntilIdle()
+        assertEquals(listOf("play:http://kodi/vfs/film.mkv|Film"), env.deps.created.getValue(tv.id).log)
+        assertTrue("key:STOP" in env.deps.created.getValue(source.id).log)
+        close(env)
+    }
+
+    @Test
     fun `failed transfer keeps the dialog and explains`() = runTest(dispatcher) {
         val env = connected(film)
         env.vm.transfer.open()
@@ -399,7 +434,8 @@ class RemoteViewModelTransferTest {
         advanceUntilIdle()
         assertTrue(env.vm.state.value.transfer.open)
         assertFalse(env.vm.state.value.transfer.busy)
-        assertTrue(UiText.Res(R.string.remote_device_not_found) in env.messages)
+        assertEquals(UiText.Res(R.string.remote_device_not_found), env.vm.state.value.transfer.error)
+        assertFalse(UiText.Res(R.string.remote_device_not_found) in env.messages)
         env.vm.transfer.close()
         assertFalse(env.vm.state.value.transfer.open)
         close(env)
@@ -416,7 +452,7 @@ class RemoteViewModelTransferTest {
         // Ni contrôleur créé (identifiants, adresse du média), ni arrêt de la lecture ici.
         assertFalse(homeOnly.id in env.deps.created)
         assertFalse("key:STOP" in env.deps.created.getValue(source.id).log)
-        assertTrue(env.messages.toString(), UiText.Res(R.string.sys_network_ssid_not_allowed, "Voisin") in env.messages)
+        assertEquals(UiText.Res(R.string.sys_network_ssid_not_allowed, "Voisin"), env.vm.state.value.transfer.error)
         assertTrue(env.vm.state.value.transfer.open)
         assertFalse(env.vm.state.value.transfer.busy)
         close(env)
@@ -432,7 +468,7 @@ class RemoteViewModelTransferTest {
         advanceUntilIdle()
         assertFalse(homeOnly.id in env.deps.created)
         assertFalse("key:STOP" in env.deps.created.getValue(source.id).log)
-        assertTrue(env.messages.toString(), UiText.Res(R.string.sys_network_unverified_needs_location_blocked) in env.messages)
+        assertEquals(UiText.Res(R.string.sys_network_unverified_needs_location_blocked), env.vm.state.value.transfer.error)
         close(env)
     }
 
@@ -493,8 +529,21 @@ class RemoteViewModelTransferTest {
         assertEquals(listOf("play:http://10.0.0.9:4000/m/abc/vacances.mp4|vacances"), env.deps.created.getValue(source.id).log)
         assertTrue(env.messages.any { it is UiText.Res && it.id == R.string.remote_file_sent_to && it.args.first() == "vacances" })
         env.vm.transfer.stopSharing()
+        advanceUntilIdle()
         assertFalse(env.vm.state.value.sharing)
-        assertFalse(env.deps.share.isSharing)
+        assertFalse(env.deps.share.sharing.value)
+        close(env)
+    }
+
+    @Test
+    fun `sharing stopped from the notification is reflected in the state`() = runTest(dispatcher) {
+        val env = connected(null)
+        env.vm.transfer.sendLocalFile("content://docs/42")
+        advanceUntilIdle()
+        assertTrue(env.vm.state.value.sharing)
+        env.deps.share.stop()
+        advanceUntilIdle()
+        assertFalse(env.vm.state.value.sharing)
         close(env)
     }
 
@@ -505,7 +554,7 @@ class RemoteViewModelTransferTest {
         env.vm.transfer.sendLocalFile("content://docs/42")
         advanceUntilIdle()
         assertEquals(listOf("http://10.0.0.9:4000/m/abc/vacances.mp4"), env.deps.share.unshared)
-        assertFalse(env.deps.share.isSharing)
+        assertFalse(env.deps.share.sharing.value)
         assertFalse(env.vm.state.value.sharing)
         close(env)
     }

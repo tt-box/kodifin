@@ -2,6 +2,7 @@ package io.github.ttbox.kodifin.discovery
 
 import io.github.ttbox.kodifin.model.Device
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
@@ -36,7 +37,9 @@ interface NsdBackend {
 
 /**
  * [resolveLock] est partagé entre les types : avant Android 14, `resolveService` n'accepte qu'une
- * résolution à la fois ; [resolveTimeoutMs] évite qu'une résolution muette bloque les suivantes.
+ * résolution à la fois ; [resolveTimeoutMs] évite qu'une résolution muette bloque les suivantes. Elle reste
+ * pourtant active côté système et fait échouer aussitôt les suivantes : d'où les nouveaux essais, espacés,
+ * tant que le service est annoncé.
  */
 internal class NsdSource(
     private val backend: NsdBackend,
@@ -71,12 +74,22 @@ internal class NsdSource(
                     tracker.attach(name, watcher)
                     return
                 }
-                launch {
-                    val resolution = attempt {
-                        resolveLock.withLock { withTimeoutOrNull(resolveTimeoutMs) { service.resolve() } }
-                    } ?: return@launch
-                    onResolved(name, resolution)
+                val resolving = launch {
+                    var retryDelayMs = FIRST_RETRY_MS
+                    while (true) {
+                        val resolution = attempt {
+                            resolveLock.withLock { withTimeoutOrNull(resolveTimeoutMs) { service.resolve() } }
+                        }
+                        if (resolution != null) {
+                            onResolved(name, resolution)
+                            return@launch
+                        }
+                        delay(retryDelayMs)
+                        retryDelayMs = (retryDelayMs * 2).coerceAtMost(MAX_RETRY_MS)
+                    }
                 }
+                // Service perdu ou découverte arrêtée : les essais cessent.
+                tracker.attach(name) { resolving.cancel() }
             }
 
             override fun lost(name: String) = onLost(name)
@@ -91,5 +104,10 @@ internal class NsdSource(
             runCatching { discovery.close() }
             tracker.closeAll()
         }
+    }
+
+    private companion object {
+        const val FIRST_RETRY_MS = 2_000L
+        const val MAX_RETRY_MS = 30_000L
     }
 }

@@ -131,6 +131,12 @@ class UpnpXmlTest {
         // Éléments vides, commentaires, CDATA et instructions ne comptent pas dans la profondeur.
         val wide = "<?xml version=\"1.0\"?><root>" + "<a/><!-- <b> --><![CDATA[<c><d>]]>".repeat(200) + "</root>"
         assertEquals("root", UpnpXml.parseDocument(wide).nodeName)
+        // Un « > » entre guillemets, dans un commentaire ou une instruction ne ferme pas la balise.
+        for (open in listOf("<a b=\"/>\">", "<a b='/>'>", "<a><!--></a>-->", "<a><?x ></a>?>")) {
+            assertRefused(open.repeat(UpnpXml.MAX_DEPTH + 1) + "</a>".repeat(UpnpXml.MAX_DEPTH + 1), "imbriqué")
+        }
+        val quoted = "<root>" + "<a b=\"x>\"/>".repeat(200) + "</root>"
+        assertEquals("root", UpnpXml.parseDocument(quoted).nodeName)
         val ok = "<a>".repeat(UpnpXml.MAX_DEPTH) + "</a>".repeat(UpnpXml.MAX_DEPTH)
         assertEquals("a", UpnpXml.parseDocument(ok).nodeName)
     }
@@ -498,6 +504,14 @@ class UpnpRendererTest {
         assertTrue(body.contains("<CurrentURI>http://nas/film.mkv?a=1&amp;b=2</CurrentURI>"))
         assertTrue(body.contains("&lt;dc:title&gt;Film &amp;lt;1&amp;gt;&lt;/dc:title&gt;"))
         assertTrue(body.contains("video/x-matroska"))
+    }
+
+    @Test
+    fun `the default title never contains the token of the url`() {
+        val url = "http://nas/Videos/1/stream.mkv?ApiKey=SECRET"
+        for (didl in listOf(UpnpRendererController.didlMetadata(url, null), UpnpRendererController.didlMetadataAlternative(url, null))) {
+            assertTrue(didl.contains("<dc:title>stream.mkv</dc:title>"))
+        }
     }
 
     @Test

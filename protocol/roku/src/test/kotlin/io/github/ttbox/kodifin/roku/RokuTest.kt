@@ -86,7 +86,16 @@ class RokuTest {
         assertEquals("/input/15985", request.url.encodedPath)
         assertEquals("a", request.url.queryParameter("t"))
         assertEquals("http://nas/song.mp3", request.url.queryParameter("u"))
-        assertEquals("Chanson", request.url.queryParameter("videoName"))
+        assertEquals("Chanson", request.url.queryParameter("songName"))
+        assertEquals("mp3", request.url.queryParameter("songFormat"))
+        assertNull(request.url.queryParameter("videoName"))
+        controller().playUrl("http://nas/film.mkv", "Film")
+        val video = server.awaitRequest().url
+        assertEquals("Film", video.queryParameter("videoName"))
+        assertEquals("mkv", video.queryParameter("videoFormat"))
+        assertNull(video.queryParameter("songName"))
+        controller().playUrl("http://nas/song.flac")
+        assertNull(server.awaitRequest().url.queryParameter("songFormat"))
     }
 
     @Test

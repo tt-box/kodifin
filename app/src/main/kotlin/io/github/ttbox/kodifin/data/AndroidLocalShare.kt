@@ -15,9 +15,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.provider.OpenableColumns
+import io.github.ttbox.kodifin.KodifinApp
 import io.github.ttbox.kodifin.R
 import java.io.FileInputStream
 import java.io.InputStream
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Serveur lié à l'IPv4 du réseau local, service au premier plan tant qu'un fichier est partagé
@@ -89,9 +91,10 @@ class LocalShareService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val share = (application as? KodifinApp)?.container?.localShare
         if (intent?.action == ACTION_STOP) {
-            (application as? io.github.ttbox.kodifin.KodifinApp)?.container?.localShare?.stop()
-            stopSelf()
+            share?.stop()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         val manager = getSystemService(NotificationManager::class.java)
@@ -115,6 +118,9 @@ class LocalShareService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+        pendingStarts.decrementAndGet()
+        // Partage déjà terminé (lecteur qui a refusé aussitôt) : voir stop().
+        if (share?.sharing?.value != true) stopSelf(startId)
         return START_NOT_STICKY
     }
 
@@ -124,13 +130,21 @@ class LocalShareService : Service() {
         private const val ACTION_STOP = "io.github.ttbox.kodifin.STOP_SHARE"
         private const val EXTRA_NAME = "name"
 
+        /** Démarrages demandés dont startForeground n'a pas encore été appelé. */
+        private val pendingStarts = AtomicInteger()
+
         fun start(context: Context, name: String) {
             val intent = Intent().setComponent(ComponentName(context, LocalShareService::class.java)).putExtra(EXTRA_NAME, name)
-            runCatching { context.startForegroundService(intent) }
+            pendingStarts.incrementAndGet()
+            runCatching { context.startForegroundService(intent) }.onFailure { pendingStarts.decrementAndGet() }
         }
 
+        /**
+         * Android tue l'application si le service est arrêté avant son startForeground : un démarrage
+         * en attente s'arrête de lui-même dans [onStartCommand].
+         */
         fun stop(context: Context) {
-            context.stopService(Intent(context, LocalShareService::class.java))
+            if (pendingStarts.get() == 0) context.stopService(Intent(context, LocalShareService::class.java))
         }
     }
 }

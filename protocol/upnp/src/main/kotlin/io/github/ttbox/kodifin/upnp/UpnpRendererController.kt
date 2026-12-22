@@ -341,7 +341,7 @@ class UpnpRendererController(
                 "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" " +
                 "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">" +
                 "<item id=\"0\" parentID=\"-1\" restricted=\"1\">" +
-                "<dc:title>${xmlEscape(title ?: url.substringAfterLast('/'))}</dc:title>" +
+                "<dc:title>${xmlEscape(title ?: MediaTypes.titleOf(url))}</dc:title>" +
                 "<upnp:class>$upnpClass</upnp:class>" +
                 "<res protocolInfo=\"http-get:*:$mime:*\">${xmlEscape(url)}</res>" +
                 "</item></DIDL-Lite>"
@@ -362,7 +362,7 @@ class UpnpRendererController(
                 "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" " +
                 "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">" +
                 "<item id=\"1\" parentID=\"0\" restricted=\"1\">" +
-                "<dc:title>${xmlEscape(title ?: url.substringAfterLast('/'))}</dc:title>" +
+                "<dc:title>${xmlEscape(title ?: MediaTypes.titleOf(url))}</dc:title>" +
                 "<upnp:class>$upnpClass</upnp:class>" +
                 "<res protocolInfo=\"http-get:*:*:*\">${xmlEscape(url)}</res>" +
                 "</item></DIDL-Lite>"

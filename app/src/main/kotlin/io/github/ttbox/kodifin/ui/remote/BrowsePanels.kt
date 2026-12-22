@@ -148,9 +148,28 @@ fun QueuePanel(
     }
 }
 
+/** Page de dossier en échec : le contenu déjà reçu reste affiché dessous. */
 @Composable
-fun LibraryPanel(
+internal fun PageError(text: String, enabled: Boolean, onRetry: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onRetry, enabled = enabled) { Text(stringResource(R.string.remote_retry)) }
+    }
+}
+
+@Composable
+internal fun LibraryPanel(
     library: LibraryState,
+    listScroll: LevelScrollMemory,
+    gridScroll: LevelScrollMemory,
     onOpenSection: (MediaSection) -> Unit,
     onOpenEntry: (MediaEntry) -> Unit,
     onEnqueue: (MediaEntry, Boolean) -> Unit,
@@ -197,9 +216,7 @@ fun LibraryPanel(
         HorizontalDivider()
         // Une liste par niveau : un dossier ouvert part du haut, le retour au parent retrouve
         // la position qu'il avait.
-        val listMemory = remember { LevelScrollMemory() }
-        val gridMemory = remember { LevelScrollMemory() }
-        val listState = rememberLevelListState(listMemory, library.path.size, level?.id)
+        val listState = rememberLevelListState(listScroll, library.path.size, level?.id)
         if (level == null) {
             if (library.sectionsLoaded && library.sections.isEmpty()) EmptyText(stringResource(R.string.remote_library_no_sections))
             LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
@@ -214,18 +231,7 @@ fun LibraryPanel(
         } else {
             val pageError = level.error
             if (pageError != null) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        pageError.asString(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = onRetryPage, enabled = !library.loading) { Text(stringResource(R.string.remote_retry)) }
-                }
+                PageError(pageError.asString(), enabled = !library.loading, onRetry = onRetryPage)
             } else if (level.endReached && level.entries.isEmpty()) {
                 EmptyText(stringResource(R.string.remote_folder_empty))
             }
@@ -233,14 +239,14 @@ fun LibraryPanel(
             val grid = images && level.entries.any { it.imageKey != null }
             // Hors du `if (grid)` : un dossier qui s'ouvre (encore vide, donc en liste) ne doit pas
             // faire oublier la position de la grille du parent.
-            val gridState = rememberLevelGridState(gridMemory, library.path.size, level.id)
+            val gridState = rememberLevelGridState(gridScroll, library.path.size, level.id)
             val nearEnd by remember(listState) {
                 derivedStateOf {
                     val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
                     last >= listState.layoutInfo.totalItemsCount - LOAD_MORE_THRESHOLD
                 }
             }
-            LaunchedEffect(nearEnd, level.entries.size, autoLoad) {
+            LaunchedEffect(nearEnd, level.offset, autoLoad) {
                 if (!grid && nearEnd && autoLoad) onLoadMore()
             }
             if (grid) {
@@ -250,6 +256,7 @@ fun LibraryPanel(
                     onEntryLongPress = { sheetEntry = it },
                     state = gridState,
                     onLoadMore = onLoadMore.takeIf { autoLoad },
+                    loadedCount = level.offset,
                     modifier = Modifier.weight(1f),
                 )
             } else {

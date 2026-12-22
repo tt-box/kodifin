@@ -75,7 +75,7 @@ class RemoteViewModelConnectionTest {
     }
 
     private class InfoCtrl(device: Device, deps: Deps) : Ctrl(device, deps), SupportsItemInfo {
-        override suspend fun itemInfo(entryId: String): MediaItemInfo? = null
+        override suspend fun itemInfo(entryId: String): MediaItemInfo? = throw IOException()
         override suspend fun nowPlayingInfo(): MediaItemInfo? = deps.info()
     }
 
@@ -342,6 +342,20 @@ class RemoteViewModelConnectionTest {
         runCurrent()
         assertEquals(listOf<UiText>(UiText.Res(R.string.remote_not_supported)), env.messages)
         assertNull(env.vm.state.value.itemInfo.entry)
+        close(env)
+    }
+
+    @Test
+    fun `item info failure is kept in the sheet, not sent as a message`() = runTest(dispatcher) {
+        val env = start(Deps(this, kodi).apply { withInfo = true })
+        advanceUntilIdle()
+        env.vm.openItemInfo(MediaEntry("e1", "Épisode"))
+        advanceUntilIdle()
+        val sheet = env.vm.state.value.itemInfo
+        assertFalse(sheet.loading)
+        assertNull(sheet.info)
+        assertNotNull(sheet.error)
+        assertTrue(env.messages.isEmpty())
         close(env)
     }
 

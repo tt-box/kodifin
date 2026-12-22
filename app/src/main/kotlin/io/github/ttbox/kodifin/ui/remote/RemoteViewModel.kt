@@ -256,8 +256,8 @@ class RemoteViewModel(
     @Volatile private var titleSeen = false
 
     init {
-        // Partage lancé depuis une autre télécommande : « Arrêter le partage » reste proposé.
-        if (deps.localShare?.isSharing == true) _state.update { it.copy(sharing = true) }
+        // Partage lancé depuis une autre télécommande ou arrêté depuis la notification.
+        viewModelScope.launch { deps.localShare?.sharing?.collect { on -> _state.update { it.copy(sharing = on) } } }
         connect()
         // Les relevés périodiques des contrôleurs partent sans passer par la vérification.
         viewModelScope.launch { deps.networkChanges.changes().collect { networkStillAllowed() } }
@@ -729,9 +729,19 @@ class RemoteViewModel(
         }
         _state.update { it.copy(itemInfo = ItemInfoState(entry = entry, loading = true)) }
         viewModelScope.launch {
-            val info = load { c.itemInfo(entry.id) }
+            // Erreur affichée dans la feuille, qui couvre les messages éphémères.
+            var error: UiText? = null
+            val info = if (!networkStillAllowed()) null else try {
+                withContext(io) { c.itemInfo(entry.id) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = session.errorMessage(e)
+                null
+            }
             _state.update { s ->
-                if (s.itemInfo.entry?.id != entry.id) s else s.copy(itemInfo = s.itemInfo.copy(loading = false, info = info))
+                if (s.itemInfo.entry?.id != entry.id) s
+                else s.copy(itemInfo = s.itemInfo.copy(loading = false, info = info, error = error))
             }
         }
     }

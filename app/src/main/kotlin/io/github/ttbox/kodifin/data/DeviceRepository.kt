@@ -96,6 +96,28 @@ class DeviceRepository(
         }
     }
 
+    /** Suit le port des appareils retrouvés à la même IP ([DeviceRelocation.withCurrentPort]). */
+    suspend fun followPorts(found: List<Device>) {
+        fun current(device: Device) = found.firstNotNullOfOrNull { DeviceRelocation.withCurrentPort(device, it) } ?: device
+        // Appelé à chaque relevé de la découverte : aucune écriture si rien ne change.
+        if (saved.first().all { current(it) == it }) return
+        store.edit { prefs -> prefs.updateDevices { raw -> DeviceCodec.mapValid(raw, ::current) } }
+    }
+
+    /**
+     * Adopte la nouvelle IP de [found], sur choix de l'utilisateur ; faux si ce n'est pas un appareil
+     * enregistré qui a changé d'adresse ([DeviceRelocation.hasMoved]).
+     */
+    suspend fun relocate(found: Device): Boolean {
+        if (saved.first().none { DeviceRelocation.hasMoved(it, found) }) return false
+        store.edit { prefs ->
+            prefs.updateDevices { raw ->
+                DeviceCodec.mapValid(raw) { if (DeviceRelocation.hasMoved(it, found)) DeviceRelocation.at(it, found) else it }
+            }
+        }
+        return true
+    }
+
     /** Y compris une entrée illisible portant le même identifiant. */
     suspend fun delete(id: String) {
         store.edit { prefs -> prefs.updateDevices { raw -> DeviceCodec.remove(raw, id) } }

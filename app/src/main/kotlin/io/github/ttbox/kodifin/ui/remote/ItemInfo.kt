@@ -167,7 +167,15 @@ fun ItemInfoSheet(
                 ItemInfoContent(info)
             } else if (!state.loading) {
                 Text(entry.titleText().asString(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Text(entry.overview ?: stringResource(R.string.remote_info_none), style = MaterialTheme.typography.bodyMedium)
+                state.error?.let {
+                    Text(
+                        stringResource(R.string.remote_info_failed, it.asString()),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                val overview = entry.overview ?: stringResource(R.string.remote_info_none).takeIf { state.error == null }
+                overview?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = { onDismiss(); onPlay(entry) }) {

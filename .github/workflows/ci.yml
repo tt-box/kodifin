@@ -32,6 +32,9 @@ jobs:
     name: Détection des changements
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
     outputs:
       code: ${{ steps.diff.outputs.code }}
     steps:
@@ -44,15 +47,20 @@ jobs:
         id: diff
         env:
           BASE_PR: ${{ github.event.pull_request.base.sha }}
-          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           case "$GITHUB_EVENT_NAME" in
             pull_request) base="$BASE_PR" ;;
-            push) base="$BEFORE" ;;
+            # Dernier commit de main dont la CI a réussi, pas le commit précédent : la CI de celui-ci
+            # a pu échouer, ou être annulée en attente (une seule exécution attend par groupe).
+            push) base="$(gh run list --workflow ci.yml --branch main --status success --limit 50 \
+                    --json event,headSha \
+                    --jq 'map(select(.event == "push" or .event == "workflow_dispatch")) | .[0].headSha // ""')" || base="" ;;
             *) base="" ;;
           esac
-          if [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ] \
+          if [ -z "$base" ] \
               || ! files="$(git diff --name-only "$base...$GITHUB_SHA" 2>/dev/null)"; then
             echo "Pas de base de comparaison : CI complète."
             echo "code=true" >> "$GITHUB_OUTPUT"; exit 0

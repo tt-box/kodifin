@@ -23,7 +23,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.InetAddress
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -51,6 +53,10 @@ class PlexController(
     @Volatile
     private var knownVolume: Pair<Int, TimeMark>? = null
 
+    /** Média piloté (`video`, `music`, `photo`) et instant où le relire. */
+    @Volatile
+    private var knownType: Pair<String, TimeMark>? = null
+
     /** Résolu par [connect] s'il n'est pas dans les extras. */
     @Volatile
     private var targetClientId: String? = device.extras[EXTRA_CLIENT_ID]
@@ -65,7 +71,7 @@ class PlexController(
      * pas l'hôte). Un nom DNS n'est jugé local qu'après résolution vers des adresses toutes privées, et la connexion
      * est ÉPINGLÉE sur ces adresses ([PinnedDns]) : pas de DNS rebinding vers un hôte public.
      */
-    private suspend fun get(url: HttpUrl, accept: String? = null): String {
+    private suspend fun get(url: HttpUrl, accept: String? = null, timeout: Duration? = null): String {
         val builder = identity.apply(Request.Builder().url(url))
         targetClientId?.let { builder.header("X-Plex-Target-Client-Identifier", it) }
         accept?.let { builder.header("Accept", it) }
@@ -77,6 +83,7 @@ class PlexController(
                 client = http.newBuilder().dns(PinnedDns(url.host, addresses)).build()
             }
         }
+        if (timeout != null) client = client.newBuilder().callTimeout(timeout.inWholeMilliseconds, TimeUnit.MILLISECONDS).build()
         return client.fetchString(builder.get().build())
     }
 
@@ -108,7 +115,7 @@ class PlexController(
             else -> {
                 val path = COMMANDS.getValue(key)
                 // Les commandes /player/playback/* exigent le type de média visé.
-                val params = if (path.startsWith("/player/playback/")) mapOf("type" to MEDIA_TYPE) else emptyMap()
+                val params = if (path.startsWith("/player/playback/")) mapOf("type" to mediaType()) else emptyMap()
                 command(path, params)
             }
         }
@@ -121,23 +128,40 @@ class PlexController(
     private suspend fun currentVolume(): Int {
         val known = knownVolume
         if (known != null && known.second.elapsedNow() < VOLUME_CACHE) return known.first
-        val read = try {
-            val xml = get(url("/player/timeline/poll", mapOf("wait" to "0")), accept = "application/xml")
-            parseTimelineVolume(xml)
+        return readTimeline()?.let(::parseTimelineVolume) ?: known?.first ?: DEFAULT_VOLUME
+    }
+
+    /**
+     * Une commande visant une autre frise que celle en lecture peut être ignorée sans erreur. Lecture bornée à
+     * [TIMELINE_TIMEOUT] : un lecteur qui ne publie pas sa frise ne doit pas retarder chaque touche.
+     */
+    private suspend fun mediaType(): String {
+        knownType?.takeIf { it.second.hasNotPassedNow() }?.let { return it.first }
+        readTimeline(TIMELINE_TIMEOUT)
+        return knownType?.first ?: DEFAULT_MEDIA_TYPE
+    }
+
+    /** Frise brute, ou `null` si elle est illisible ; met à jour [knownType] dans tous les cas. */
+    private suspend fun readTimeline(timeout: Duration? = null): String? {
+        val xml = try {
+            get(url("/player/timeline/poll", mapOf("wait" to "0")), accept = "application/xml", timeout = timeout)
         } catch (_: RemoteException) {
             null
         }
-        return read ?: known?.first ?: DEFAULT_VOLUME
+        val type = if (xml == null) knownType?.first else parseTimelineType(xml)
+        val validity = if (xml == null) TIMELINE_RETRY else VOLUME_CACHE
+        knownType = Pair(type ?: DEFAULT_MEDIA_TYPE, timeSource.markNow() + validity)
+        return xml
     }
 
     override suspend fun setVolume(percent: Int) {
         val target = percent.coerceIn(0, 100)
         knownVolume = target to timeSource.markNow()
-        command("/player/playback/setParameters", mapOf("volume" to target.toString(), "type" to MEDIA_TYPE))
+        command("/player/playback/setParameters", mapOf("volume" to target.toString(), "type" to mediaType()))
     }
 
     override suspend fun seekTo(positionMs: Long) {
-        command("/player/playback/seekTo", mapOf("offset" to positionMs.coerceAtLeast(0).toString(), "type" to MEDIA_TYPE))
+        command("/player/playback/seekTo", mapOf("offset" to positionMs.coerceAtLeast(0).toString(), "type" to mediaType()))
     }
 
     companion object {
@@ -148,12 +172,18 @@ class PlexController(
         const val EXTRA_SCHEME = "scheme"
         const val GDM_ADDRESS = "239.0.0.250"
         const val GDM_PLAYER_PORT = 32412
-        private const val MEDIA_TYPE = "video"
+        private const val DEFAULT_MEDIA_TYPE = "video"
+        private val MEDIA_TYPES = setOf("video", "music", "photo")
         private const val VOLUME_STEP = 10
         private const val DEFAULT_VOLUME = 50
 
         /** Avant relecture sur le lecteur. */
         internal val VOLUME_CACHE = 3.seconds
+
+        private val TIMELINE_TIMEOUT = 2.seconds
+
+        /** Nouvel essai après une frise illisible. */
+        private val TIMELINE_RETRY = 60.seconds
 
         val COMMANDS: Map<RemoteKey, String> = mapOf(
             RemoteKey.UP to "/player/navigation/moveUp",
@@ -188,6 +218,13 @@ class PlexController(
             ELEMENT.findAll(xml).filter { it.groupValues[1] == name }.map { element ->
                 ATTRIBUTE.findAll(element.groupValues[2]).associate { it.groupValues[1] to it.groupValues[2] }
             }.toList()
+
+        /** Type de la frise en lecture, sinon en pause ; `null` si tout est arrêté. */
+        internal fun parseTimelineType(xml: String): String? {
+            val active = xmlElements(xml, "Timeline")
+                .filter { it["type"] in MEDIA_TYPES && it["state"] != null && it["state"] != "stopped" }
+            return (active.firstOrNull { it["state"] == "playing" } ?: active.firstOrNull())?.get("type")
+        }
 
         /** Frise active, sinon la première qui en annonce un. */
         internal fun parseTimelineVolume(xml: String): Int? {

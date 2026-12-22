@@ -19,7 +19,6 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.input.VisualTransformation
@@ -96,6 +95,7 @@ import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.container
 import io.github.ttbox.kodifin.data.DeviceSecrets
 import io.github.ttbox.kodifin.data.EditableDevice
+import io.github.ttbox.kodifin.ui.components.SwitchRow
 import io.github.ttbox.kodifin.ui.config.accounts.MediaServerUserPicker
 import io.github.ttbox.kodifin.ui.config.accounts.QuickConnectPanel
 import io.github.ttbox.kodifin.model.Device
@@ -145,8 +145,8 @@ fun DeviceConfigScreen(
                 edited.device, editing = true, onSaved = onSaved, onBack = onBack, accountExtras = accountExtras,
                 onAdbPairing = onAdbPairing, storedSecretLost = edited.secretLost,
             )
-            missing -> Text(stringResource(R.string.config_device_not_found), Modifier.padding(16.dp))
-            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            missing -> EditPlaceholder(onBack) { Text(stringResource(R.string.config_device_not_found), Modifier.padding(16.dp)) }
+            else -> EditPlaceholder(onBack) { CircularProgressIndicator() }
         }
         return
     }
@@ -154,6 +154,27 @@ fun DeviceConfigScreen(
         prefillJson?.let { runCatching { Json.decodeFromString(Device.serializer(), it) }.getOrNull() }
     }
     DeviceConfigForm(prefill, editing = false, onSaved = onSaved, onBack = onBack, accountExtras = accountExtras, onAdbPairing = onAdbPairing)
+}
+
+/** Tant que l'appareil à modifier n'est pas chargé, ou s'il n'existe plus. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditPlaceholder(onBack: () -> Unit, content: @Composable () -> Unit) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.config_section_device)) },
+                navigationIcon = { BackButton(onBack) },
+            )
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { content() }
+    }
+}
+
+@Composable
+private fun BackButton(onBack: () -> Unit) {
+    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.config_back)) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -469,7 +490,7 @@ private fun DeviceConfigForm(
                 ) {
                     // Client de l'appareil : même délai et même mode TLS (auto-signé) que la connexion.
                     val draftDevice = buildDevice(prefill, kind, name, host, port, location, username, "", options).device
-                    val accountHttp = remember(serverUrl, timeoutS, mode) { context.container.controllers.httpFor(draftDevice) }
+                    val accountHttp = remember(serverUrl, timeoutS, mode, tlsPin) { context.container.controllers.httpFor(draftDevice) }
                     MediaServerUserPicker(kind, serverUrl, accountHttp, id, onUserSelected = { n, needsPassword ->
                         username = n
                         if (!needsPassword) password = ""
@@ -505,10 +526,11 @@ private fun DeviceConfigForm(
         }
         if (DeviceOptions.supportsWebSocket(kind)) {
             SwitchRow(
-                stringResource(R.string.config_websocket),
-                stringResource(R.string.config_websocket_help),
-                kodiWebSocket,
-            ) { kodiWebSocket = it }
+                title = stringResource(R.string.config_websocket),
+                subtitle = stringResource(R.string.config_websocket_help),
+                checked = kodiWebSocket,
+                onChange = { kodiWebSocket = it },
+            )
             if (kodiWebSocket) {
                 OutlinedTextField(
                     kodiWebSocketPort, { kodiWebSocketPort = it.filter(Char::isDigit) },
@@ -522,10 +544,11 @@ private fun DeviceConfigForm(
         }
         if (DeviceOptions.supportsEventServer(kind)) {
             SwitchRow(
-                stringResource(R.string.config_event_server),
-                stringResource(R.string.config_event_server_help),
-                kodiEventServer,
-            ) { kodiEventServer = it }
+                title = stringResource(R.string.config_event_server),
+                subtitle = stringResource(R.string.config_event_server_help),
+                checked = kodiEventServer,
+                onChange = { kodiEventServer = it },
+            )
             if (kodiEventServer) {
                 OutlinedTextField(
                     kodiEventServerPort, { kodiEventServerPort = it.filter(Char::isDigit) },
@@ -568,14 +591,20 @@ private fun DeviceConfigForm(
         }
         if (DeviceOptions.supportsAltDidl(kind)) {
             SwitchRow(
-                stringResource(R.string.config_upnp_alt_didl),
-                stringResource(R.string.config_upnp_alt_didl_help),
-                upnpAltDidl,
-            ) { upnpAltDidl = it }
+                title = stringResource(R.string.config_upnp_alt_didl),
+                subtitle = stringResource(R.string.config_upnp_alt_didl_help),
+                checked = upnpAltDidl,
+                onChange = { upnpAltDidl = it },
+            )
         }
         if (DeviceOptions.supportsNetworkRestriction(kind)) {
             Text(stringResource(R.string.config_network), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
-            SwitchRow(stringResource(R.string.config_wifi_only), stringResource(R.string.config_wifi_only_help), wifiOnly) { wifiOnly = it }
+            SwitchRow(
+                title = stringResource(R.string.config_wifi_only),
+                subtitle = stringResource(R.string.config_wifi_only_help),
+                checked = wifiOnly,
+                onChange = { wifiOnly = it },
+            )
             OutlinedTextField(
                 wifiSsids, { wifiSsids = it },
                 label = { Text(stringResource(R.string.config_wifi_ssids)) },
@@ -624,10 +653,11 @@ private fun DeviceConfigForm(
                     )
                 }
                 SwitchRow(
-                    stringResource(R.string.config_wol_auto),
-                    stringResource(R.string.config_wol_auto_help),
-                    wolAuto,
-                ) { wolAuto = it }
+                    title = stringResource(R.string.config_wol_auto),
+                    subtitle = stringResource(R.string.config_wol_auto_help),
+                    checked = wolAuto,
+                    onChange = { wolAuto = it },
+                )
             }
         }
     }
@@ -646,9 +676,7 @@ private fun DeviceConfigForm(
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.config_back)) }
-                },
+                navigationIcon = { BackButton(onBack) },
             )
         },
         // Actions toujours visibles, même avec le clavier ouvert ou un long formulaire.
@@ -836,19 +864,4 @@ private fun TestResultView(result: ConnectionTestResult, onUseInsecure: (() -> U
 @Composable
 private fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-@Composable
-private fun SwitchRow(title: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
 }

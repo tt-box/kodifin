@@ -76,6 +76,9 @@ object RemoteLayouts {
         if (features.library) add(RemoteTab.LIBRARY)
     }
 
+    /** Onglet choisi s'il existe dans cette disposition, sinon le premier. */
+    fun selectedTab(tabs: List<RemoteTab>, chosen: RemoteTab?): RemoteTab? = chosen?.takeIf { it in tabs } ?: tabs.firstOrNull()
+
     /** Volets réellement affichés, transmis au ViewModel pour ne charger que ceux-là. */
     fun visiblePanels(
         layout: RemoteLayout,

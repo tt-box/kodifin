@@ -38,10 +38,8 @@ class TransferFeature internal constructor(
             } catch (e: Throwable) {
                 // Fichier refusé ou envoi interrompu : il ne reste pas servi sur le réseau.
                 share.unshare(file)
-                session.update { it.copy(sharing = share.isSharing) }
                 throw e
             }
-            session.update { it.copy(sharing = true) }
             val target = session.value.device?.name
             session.message(
                 if (target != null) UiText.Res(R.string.remote_file_sent_to, file.title, target)
@@ -52,7 +50,6 @@ class TransferFeature internal constructor(
 
     fun stopSharing() {
         deps.localShare?.stop()
-        session.update { it.copy(sharing = false) }
         session.message(UiText.Res(R.string.remote_share_stopped))
     }
 
@@ -159,7 +156,7 @@ class TransferFeature internal constructor(
         // autre appareil, sa connexion reste ouverte pour que l'arrêt (stopHere) l'atteigne
         // vraiment, puis elle est fermée (voir RemoteSession.retain).
         source?.let(session::retain)
-        session.update { it.copy(transfer = it.transfer.copy(busy = true)) }
+        session.update { it.copy(transfer = it.transfer.copy(busy = true, error = null)) }
         val job = session.scope.launch {
             try {
                 val outcome = withContext(session.io) {
@@ -211,8 +208,7 @@ class TransferFeature internal constructor(
                 // seul un autre appareil piloté entre-temps fait ignorer le résultat.
                 if (!stillSameDevice(source)) return@launch
                 if (outcome == null) {
-                    session.update { it.copy(transfer = it.transfer.copy(busy = false)) }
-                    session.message(UiText.Res(R.string.remote_device_not_found))
+                    fail(UiText.Res(R.string.remote_device_not_found))
                     return@launch
                 }
                 scanJob?.cancel()
@@ -222,12 +218,17 @@ class TransferFeature internal constructor(
                 throw e
             } catch (e: Exception) {
                 if (!stillSameDevice(source)) return@launch
-                session.update { it.copy(transfer = it.transfer.copy(busy = false)) }
-                session.message(session.errorMessage(e))
+                fail(session.errorMessage(e))
             }
         }
         // Toujours appelé, même pour un transfert annulé avant d'avoir démarré : pas de fuite.
         if (source != null) job.invokeOnCompletion { session.releaseRetained(source) }
+    }
+
+    /** Dans la boîte si elle est encore ouverte, sinon en message. */
+    private fun fail(error: UiText) {
+        if (!session.value.transfer.open) return session.message(error)
+        session.update { it.copy(transfer = it.transfer.copy(busy = false, error = error)) }
     }
 
     /** La télécommande pilote encore l'appareil de [source] (contrôleur absent : reconnexion en cours). */

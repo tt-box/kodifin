@@ -69,7 +69,7 @@ class AssistantReasonTest {
 
     @Test
     fun `refus reseau explique selon la cause`() {
-        fun msg(text: UiText) = AssistantCommands.networkBlockedMessage(NetworkBlockedException(device, NetworkCheck.Blocked(text)))
+        fun msg(text: UiText) = AssistantCommands.networkBlockedMessage(NetworkBlockedException(device, NetworkCheck.Blocked(text)), device.name)
         assertTrue("localisation" in msg(NetworkGuard.NETWORK_UNVERIFIED_NEEDS_LOCATION))
         assertTrue("ne peut pas être vérifié" in msg(NetworkGuard.NETWORK_UNVERIFIED))
         assertTrue("Wi-Fi" in msg(NetworkGuard.WIFI_REQUIRED))

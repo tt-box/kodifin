@@ -37,7 +37,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,6 +50,7 @@ import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.model.PlaybackState
 import io.github.ttbox.kodifin.model.formatHms
 import io.github.ttbox.kodifin.ui.devices.deviceIcon
+import io.github.ttbox.kodifin.ui.text.asString
 
 private fun DeviceKind.shortLabel(): String = when (this) {
     DeviceKind.UPNP_RENDERER -> "DLNA"
@@ -82,49 +86,62 @@ fun TransferDialog(
         icon = { Icon(Icons.Filled.Cast, contentDescription = null) },
         title = { Text(stringResource(R.string.remote_transfer_title)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (transfer.loading || transfer.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (media != null) MediaSummary(playback, media.title, media.positionMs)
-                if (media?.carriesCredentials() == true) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                transfer.error?.let {
                     Text(
-                        stringResource(R.string.remote_transfer_credentials_warning),
-                        style = MaterialTheme.typography.bodySmall,
+                        it.asString(),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
-                val pick = { t: TransferTarget -> chosen = t.key }
-                if (sessions.isNotEmpty()) {
-                    SectionTitle(stringResource(R.string.remote_transfer_section_server, sourceName))
-                    sessions.forEach { TargetRow(it, it.key == selected?.key, !transfer.busy) { pick(it) } }
-                }
-                if (saved.isNotEmpty()) {
-                    SectionTitle(stringResource(R.string.remote_transfer_section_saved))
-                    saved.forEach { TargetRow(it, it.key == selected?.key, !transfer.busy) { pick(it) } }
-                }
-                if (!transfer.loading && transfer.targets.isEmpty()) {
-                    Text(stringResource(R.string.remote_transfer_no_target), style = MaterialTheme.typography.bodySmall)
-                }
-                SectionTitle(stringResource(R.string.remote_transfer_section_network))
-                transfer.discovered.forEach { TargetRow(it, it.key == selected?.key, !transfer.busy) { pick(it) } }
-                NetworkSearch(transfer, enabled = !transfer.busy && media != null, onScan = onScan)
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                if (media?.transcodedUrl != null && selected?.session == null) {
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (transfer.loading || transfer.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (media != null) MediaSummary(playback, media.title, media.positionMs)
+                    if (media?.carriesCredentials() == true) {
+                        Text(
+                            stringResource(R.string.remote_transfer_credentials_warning),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    val pick = { t: TransferTarget -> chosen = t.key }
+                    if (sessions.isNotEmpty()) {
+                        SectionTitle(stringResource(R.string.remote_transfer_section_server, sourceName))
+                        sessions.forEach { TargetRow(it, it.key == selected?.key, !transfer.busy) { pick(it) } }
+                    }
+                    if (saved.isNotEmpty()) {
+                        SectionTitle(stringResource(R.string.remote_transfer_section_saved))
+                        saved.forEach { TargetRow(it, it.key == selected?.key, !transfer.busy) { pick(it) } }
+                    }
+                    if (!transfer.loading && transfer.targets.isEmpty()) {
+                        Text(stringResource(R.string.remote_transfer_no_target), style = MaterialTheme.typography.bodySmall)
+                    }
+                    SectionTitle(stringResource(R.string.remote_transfer_section_network))
+                    transfer.discovered.forEach { TargetRow(it, it.key == selected?.key, !transfer.busy) { pick(it) } }
+                    NetworkSearch(transfer, enabled = !transfer.busy && media != null, onScan = onScan)
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    if (media?.transcodedUrl != null && selected?.session == null) {
+                        SwitchRow(
+                            title = stringResource(R.string.remote_transfer_transcode),
+                            subtitle = stringResource(R.string.remote_transfer_transcode_detail),
+                            titleStyle = MaterialTheme.typography.bodyMedium,
+                            checked = transcode,
+                            enabled = !transfer.busy,
+                            onChange = { transcode = it },
+                        )
+                    }
                     SwitchRow(
-                        title = stringResource(R.string.remote_transfer_transcode),
-                        subtitle = stringResource(R.string.remote_transfer_transcode_detail),
+                        title = stringResource(R.string.remote_transfer_stop_here, sourceName),
                         titleStyle = MaterialTheme.typography.bodyMedium,
-                        checked = transcode,
+                        checked = stopHere,
                         enabled = !transfer.busy,
-                        onChange = { transcode = it },
+                        onChange = { stopHere = it },
                     )
                 }
-                SwitchRow(
-                    title = stringResource(R.string.remote_transfer_stop_here, sourceName),
-                    titleStyle = MaterialTheme.typography.bodyMedium,
-                    checked = stopHere,
-                    enabled = !transfer.busy,
-                    onChange = { stopHere = it },
-                )
             }
         },
         confirmButton = {

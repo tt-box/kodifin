@@ -38,12 +38,19 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import java.io.FilterInputStream
 import java.io.IOException
+import java.io.InputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import javax.net.SocketFactory
 
 /** WebSocket uniquement, ex. `Player.OnPlay`. */
 data class KodiNotification(val method: String, val params: JsonElement)
@@ -189,13 +196,17 @@ class KodiWebSocketTransport(
     private val url: String,
     private val timeoutMs: Long = defaultTimeoutMs(client),
     private val reconnectDelaysMs: List<Long> = DEFAULT_RECONNECT_DELAYS_MS,
+    /** Au-delà, la connexion est coupée et les appels en attente échouent. */
+    private val maxMessageBytes: Long = MAX_MESSAGE_BYTES,
 ) : KodiTransport {
-    private val http: OkHttpClient =
-        if (client.pingIntervalMillis > 0) {
-            client
-        } else {
-            client.newBuilder().pingInterval(PING_INTERVAL_MS, TimeUnit.MILLISECONDS).build()
+    private val http: OkHttpClient = client.newBuilder()
+        .apply { if (client.pingIntervalMillis <= 0) pingInterval(PING_INTERVAL_MS, TimeUnit.MILLISECONDS) }
+        // Compression jamais négociée : décompressé, un petit message pourrait dépasser [maxMessageBytes].
+        .addInterceptor { chain ->
+            val request = chain.request().newBuilder().removeHeader(EXTENSIONS_HEADER).build()
+            chain.proceed(request).newBuilder().removeHeader(EXTENSIONS_HEADER).build()
         }
+        .build()
 
     /** `null` si l'adresse est illisible. */
     private val host: String? = runCatching { java.net.URI(url).host }.getOrNull()
@@ -237,7 +248,9 @@ class KodiWebSocketTransport(
         @Volatile
         var error: RemoteException? = null
 
-        val socket: WebSocket = http.newWebSocket(
+        private val sockets = LimitedSocketFactory(maxMessageBytes)
+
+        val socket: WebSocket = http.newBuilder().socketFactory(sockets).build().newWebSocket(
             Request.Builder().url(url).build(),
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -245,10 +258,19 @@ class KodiWebSocketTransport(
                     if (reconnect) _notifications.tryEmit(KodiNotification(RECONNECTED, JsonNull))
                 }
 
-                override fun onMessage(webSocket: WebSocket, text: String) = handle(text, pending)
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    sockets.messageReceived()
+                    handle(text, pending)
+                }
 
-                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) =
-                    lost(RemoteException(RemoteError.Interrupted(host), t))
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    val reason = if (t is MessageTooLargeException) {
+                        RemoteError.ResponseTooLarge(host.orEmpty(), maxMessageBytes)
+                    } else {
+                        RemoteError.Interrupted(host)
+                    }
+                    lost(RemoteException(reason, t))
+                }
 
                 // Fermeture demandée par Kodi : on répond pour terminer la poignée de main
                 // et on libère tout de suite les appels en attente.
@@ -393,6 +415,11 @@ class KodiWebSocketTransport(
         const val RECONNECTED = "Kodifin.OnReconnected"
 
         const val PING_INTERVAL_MS = 30_000L
+
+        const val MAX_MESSAGE_BYTES = 16L * 1024 * 1024
+
+        private const val EXTENSIONS_HEADER = "Sec-WebSocket-Extensions"
+
         val DEFAULT_RECONNECT_DELAYS_MS = listOf(1_000L, 2_000L, 5_000L, 10_000L, 30_000L)
 
         /** Délai de lecture du client, sinon délai global, sinon 10 s. */
@@ -400,5 +427,43 @@ class KodiWebSocketTransport(
             client.readTimeoutMillis.takeIf { it > 0 }?.toLong()
                 ?: client.callTimeoutMillis.takeIf { it > 0 }?.toLong()
                 ?: 10_000L
+    }
+}
+
+private class MessageTooLargeException(maxBytes: Long) : IOException("Message WebSocket de plus de $maxBytes octets")
+
+/**
+ * OkHttp assemble chaque message en mémoire, sans borne ni réglage : les octets reçus depuis le dernier message
+ * complet sont comptés sur le socket, et la lecture échoue au-delà de [maxBytes].
+ */
+private class LimitedSocketFactory(private val maxBytes: Long) : SocketFactory() {
+    private val received = AtomicLong()
+
+    fun messageReceived() = received.set(0)
+
+    override fun createSocket(): Socket = object : Socket() {
+        override fun getInputStream(): InputStream = LimitedInput(super.getInputStream())
+    }
+
+    override fun createSocket(host: String, port: Int): Socket =
+        createSocket().apply { connect(InetSocketAddress(host, port)) }
+
+    override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
+        createSocket().apply { bind(InetSocketAddress(localHost, localPort)); connect(InetSocketAddress(host, port)) }
+
+    override fun createSocket(host: InetAddress, port: Int): Socket =
+        createSocket().apply { connect(InetSocketAddress(host, port)) }
+
+    override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
+        createSocket().apply { bind(InetSocketAddress(localAddress, localPort)); connect(InetSocketAddress(address, port)) }
+
+    private inner class LimitedInput(source: InputStream) : FilterInputStream(source) {
+        override fun read(): Int = super.read().also { if (it >= 0) count(1) }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) count(it) }
+
+        private fun count(bytes: Int) {
+            if (received.addAndGet(bytes.toLong()) > maxBytes) throw MessageTooLargeException(maxBytes)
+        }
     }
 }

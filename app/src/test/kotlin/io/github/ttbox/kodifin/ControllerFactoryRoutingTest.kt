@@ -1,6 +1,7 @@
 package io.github.ttbox.kodifin
 
 import io.github.ttbox.kodifin.airplay.AirPlayController
+import io.github.ttbox.kodifin.connection.DeviceOptions
 import io.github.ttbox.kodifin.controller.ControllerFactory
 import io.github.ttbox.kodifin.controller.PlatformControllers
 import io.github.ttbox.kodifin.data.DeviceRepository
@@ -25,7 +26,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import okhttp3.OkHttpClient
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -203,6 +213,52 @@ class ControllerFactoryRoutingTest {
         val jelly = device(DeviceKind.JELLYFIN, mapOf("username" to "u", DeviceSecrets.ENCRYPTED_TOKEN to "illisible"))
         val e = assertThrows(RemoteException::class.java) { runBlocking { factory.create(jelly) } }
         assertEquals(RemoteError.StoredSecretUnreadable, e.reason)
+    }
+
+    /** Comme Kodi : `Files.PrepareDownload` n'existe que sur le serveur web. */
+    private class KodiServer : Dispatcher() {
+        private fun reply(text: String, web: Boolean): String {
+            val request = Json.parseToJsonElement(text).jsonObject
+            val result = when (request["method"]!!.jsonPrimitive.content) {
+                "Player.GetActivePlayers" -> """[{"playerid":1,"type":"video"}]"""
+                "Player.GetItem" -> """{"item":{"id":1,"type":"movie","title":"Film","file":"smb://nas/film.mkv"}}"""
+                "Files.PrepareDownload" -> if (web) """{"details":{"path":"vfs/film"},"protocol":"http"}""" else null
+                else -> "{}"
+            }
+            val answer = if (result != null) """"result":$result""" else """"error":{"code":-32601,"message":"Method not found."}"""
+            return """{"jsonrpc":"2.0","id":${request["id"]},$answer}"""
+        }
+
+        override fun dispatch(request: RecordedRequest): MockResponse {
+            if (request.headers["Upgrade"] == null) return MockResponse.Builder().body(reply(request.body!!.utf8(), web = true)).build()
+            return MockResponse.Builder().webSocketUpgrade(
+                object : WebSocketListener() {
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        webSocket.send(reply(text, web = false))
+                    }
+
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        webSocket.close(1000, null)
+                    }
+                },
+            ).build()
+        }
+    }
+
+    @Test
+    fun `kodi over websocket prepares downloads through the web server`() = runBlocking {
+        val server = MockWebServer()
+        server.dispatcher = KodiServer()
+        server.start()
+        val (factory, _) = factory()
+        val extras = mapOf(DeviceOptions.KODI_WEBSOCKET to "true", DeviceOptions.KODI_WEBSOCKET_PORT to server.port.toString())
+        val controller = factory.create(device(DeviceKind.KODI, extras).copy(host = server.hostName, port = server.port)) as KodiController
+        try {
+            assertEquals(server.url("/vfs/film").toString(), controller.currentMedia()?.url)
+        } finally {
+            controller.disconnect()
+            server.close()
+        }
     }
 
     @Test

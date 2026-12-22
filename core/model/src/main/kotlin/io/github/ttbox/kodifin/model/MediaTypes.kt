@@ -47,6 +47,17 @@ object MediaTypes {
         return ext.takeIf { it.isNotEmpty() }?.lowercase()
     }
 
+    /**
+     * Titre de repli : dernier segment du chemin, sinon l'hôte. Jamais la requête ni les identifiants, qui
+     * peuvent contenir un jeton ou un mot de passe, alors que le titre s'affiche sur le lecteur.
+     */
+    fun titleOf(url: String): String {
+        val parsed = url.trim().toHttpUrlOrNull()
+        val segments = parsed?.pathSegments ?: pathOf(url.trim()).split('/')
+        val name = segments.lastOrNull { it.isNotBlank() } ?: parsed?.host.orEmpty()
+        return name.filterNot { it.isISOControl() }
+    }
+
     fun isAudio(mime: String?): Boolean = mime?.startsWith("audio/") == true
     fun isImage(mime: String?): Boolean = mime?.startsWith("image/") == true
 

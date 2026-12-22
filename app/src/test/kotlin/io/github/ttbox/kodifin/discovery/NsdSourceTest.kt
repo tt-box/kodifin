@@ -191,6 +191,35 @@ class NsdSourceTest {
     }
 
     @Test
+    fun `a failed resolution is retried while the service is announced`() = runTest {
+        val (seen, _) = start()
+        var busy = true
+        val service = FakeService("kodi", result = { if (busy) null else resolution("192.168.1.10") })
+        nsd.events.found(service)
+        runCurrent()
+        assertEquals(1, service.resolves)
+        assertTrue(seen.isEmpty())
+        busy = false
+        advanceTimeBy(2_001)
+        runCurrent()
+        assertEquals(2, service.resolves)
+        assertEquals("192.168.1.10", seen.last().single().host)
+        advanceTimeBy(120_000)
+        assertEquals(2, service.resolves)
+    }
+
+    @Test
+    fun `retries stop when the service is lost`() = runTest {
+        start()
+        val service = FakeService("kodi")
+        nsd.events.found(service)
+        runCurrent()
+        nsd.events.lost("kodi")
+        advanceTimeBy(120_000)
+        assertEquals(1, service.resolves)
+    }
+
+    @Test
     fun `a throwing resolution does not break the flow`() = runTest {
         val (seen, job) = start()
         nsd.events.found(FakeService("ko", result = { throw IllegalArgumentException("listener déjà utilisé") }))

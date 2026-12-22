@@ -8,9 +8,9 @@
 [![Traceurs](https://img.shields.io/badge/traceurs-0-brightgreen)](scripts/check-no-trackers.sh)
 
 [![Android](https://img.shields.io/badge/Android-8%2B%20%E2%86%92%2016%20(API%2036)-3DDC84?logo=android&logoColor=white)](app/build.gradle.kts)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white)](gradle/libs.versions.toml)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](gradle/libs.versions.toml)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)](gradle/libs.versions.toml)
-[![AGP](https://img.shields.io/badge/AGP-9.5.0-02303A?logo=gradle&logoColor=white)](gradle/libs.versions.toml)
+[![AGP](https://img.shields.io/badge/AGP-9.5.3-02303A?logo=gradle&logoColor=white)](gradle/libs.versions.toml)
 
 Télécommande Android pour media centers et lecteurs réseau, **sans aucun traceur**.
 Cible Android 16 (API 36), compatible Android 8+.
@@ -30,7 +30,7 @@ Kotlin/JVM indépendante, testable sans émulateur.
 
 | Appareil | Protocole | Découverte | Fonctions |
 |---|---|---|---|
-| Kodi | JSON-RPC 2.0 : HTTP `/jsonrpc` (+ transport WebSocket port 9090) | mDNS `_xbmc-jsonrpc-h._tcp` | navigation, lecture, volume, recherche, lecture d'URL, saisie de texte, état de lecture, bibliothèques (84 méthodes cataloguées) |
+| Kodi | JSON-RPC 2.0 : HTTP `/jsonrpc` (+ transport WebSocket port 9090) | mDNS `_xbmc-jsonrpc-h._tcp` | navigation, lecture, volume, recherche, lecture d'URL, saisie de texte, état de lecture, bibliothèques (67 méthodes cataloguées) |
 | Jellyfin / Emby | REST `/Sessions/…` | UDP 7359 (`who is JellyfinServer?`) | contrôle d'une session cliente, état de lecture |
 | Plex | Remote Control du lecteur (port 32500) | GDM 239.0.0.250:32412 | navigation, lecture, volume, recherche ; liaison de compte par code plex.tv/link |
 | UPnP / DLNA | AVTransport + RenderingControl (SOAP) | SSDP `MediaRenderer:1` | lecture d'URL, pause, recherche, volume, état |
@@ -67,8 +67,8 @@ Le code a été écrit à partir des spécifications publiques de chaque protoco
 - Pochettes UPnP/DLNA et Chromecast : téléchargées seulement depuis l'appareil lui-même ou un
   hôte du réseau local ; celles d'un CDN public (YouTube, Spotify…) ne sont pas affichées.
 - Mots de passe Jellyfin/Emby : échangés contre un jeton puis supprimés. Le mot de passe
-  Kodi (authentification HTTP Basic) reste stocké localement, dans le stockage privé de
-  l'application, exclu des sauvegardes.
+  Kodi (authentification HTTP Basic) est chiffré par une clé de l'Android Keystore, dans le stockage
+  privé de l'application, exclu des sauvegardes.
 
 ## Limites connues
 
@@ -111,24 +111,26 @@ Couverture de code (Kover, tous modules agrégés) :
 
 ## Release signée
 
-La clé de release est une clé **ECDSA P-256** (alias `kodifin-release`, PKCS12), signée en
-v2 + v3/v3.1 (+ v4). En local, créer un `keystore.properties` à la racine (ignoré par git) :
+La clé d'envoi est une clé **RSA 4096** (alias `kodifin-upload`, PKCS12) ; l'APK est signé en
+v2 + v3 (+ v4), et Google Play re-signe l'AAB avec sa propre clé. En local, créer un `keystore.properties` à la racine (ignoré par git) :
 
 ```properties
-storeFile=/chemin/vers/kodifin-release.p12
+storeFile=/chemin/vers/kodifin-upload.p12
 storePassword=…
-keyAlias=kodifin-release
+keyAlias=kodifin-upload
 keyPassword=…
 ```
 
-En CI : variables `KODIFIN_STORE_FILE`, `KODIFIN_STORE_PASSWORD`, `KODIFIN_KEY_ALIAS`,
+Ou par variables d'environnement : `KODIFIN_STORE_FILE`, `KODIFIN_STORE_PASSWORD`, `KODIFIN_KEY_ALIAS`,
 `KODIFIN_KEY_PASSWORD`. Sans l'un ni l'autre, `assembleRelease` produit un APK non signé.
 
 **Publier une version** : `git tag v1.2.3 && git push origin v1.2.3` (ou créer la release
 depuis l'interface GitHub). Le workflow `.github/workflows/release.yml` rejoue tests et lint,
 construit l'APK et l'AAB signés, vérifie que leur certificat est bien celui attendu
 (empreinte SHA-256 épinglée dans le workflow), puis les publie sur la release avec leurs
-sommes SHA-256. La release contient quatre artefacts :
+sommes SHA-256. Un commit ne porte qu'un tag de version (le `versionCode` en dépend). Pour reprendre
+un tag : `gh workflow run release.yml -f version=v1.2.3`, avec `--ref v1.2.3` en plus si ce tag est
+antérieur aux scripts de contrôle actuels. La release contient :
 
 | Fichier | Usage |
 |---|---|
@@ -136,6 +138,8 @@ sommes SHA-256. La release contient quatre artefacts :
 | `kodifin-X.Y.Z.aab` | Publication sur un store (Android App Bundle signé) |
 | `kodifin-X.Y.Z-unsigned.apk` | Re-signature par un tiers, vérification de reproductibilité |
 | `kodifin-X.Y.Z-unsigned.aab` | Bundle non signé, à signer avec sa propre clé d'envoi |
+| `kodifin-X.Y.Z-mapping.txt` | Lecture des traces d'exception de la version minifiée |
+| `kodifin-X.Y.Z.sha256` | Sommes SHA-256 des autres fichiers |
 
 La variante non signée est construite avant la restauration du keystore. Le tag donne le `versionName`, le nombre de commits le `versionCode`.
 
@@ -143,9 +147,9 @@ Secrets requis (`Settings ▸ Secrets and variables ▸ Actions`) — sans eux, 
 
 | Secret | Contenu |
 |---|---|
-| `KEYSTORE_BASE64` | `base64 -w0 kodifin-release.p12` |
+| `KEYSTORE_BASE64` | `base64 -w0 kodifin-upload.p12` |
 | `KEYSTORE_PASSWORD` | mot de passe du keystore |
-| `KEY_ALIAS` | `kodifin-release` |
+| `KEY_ALIAS` | `kodifin-upload` |
 | `KEY_PASSWORD` | mot de passe de la clé (identique en PKCS12) |
 
 ## Publication sur Google Play
@@ -168,7 +172,8 @@ Mise en place (une fois) :
    directement, accepté seulement une fois l'appli publiée sur Google Play).
 
 Par défaut, chaque tag crée donc une version **brouillon** sur la piste de test interne, à
-valider dans la Play Console.
+valider dans la Play Console. Une pré-version (suffixe `-rc1`, ou case cochée sur la release GitHub)
+va toujours sur la piste `internal`.
 
 ## CI / sécurité
 
@@ -180,9 +185,9 @@ valider dans la Play Console.
   est soumis par `dependency-graph.yml` quand les fichiers Gradle changent, et chaque semaine.
 - **Couverture** : rapport Kover agrégé publié en artefact `coverage` ; sur `main`, le badge
   `.github/badges/coverage.svg` est recalculé et commité par la CI s'il change (aucun
-  service externe type Codecov : le code reste privé).
-- **Dependabot** (`.github/dependabot.yml`) : mises à jour Gradle (quotidiennes) et
-  GitHub Actions (hebdomadaires), plus les mises à jour de sécurité. Une version n'est
+  service externe type Codecov).
+- **Dependabot** (`.github/dependabot.yml`) : mises à jour mensuelles de Gradle et des
+  GitHub Actions, plus les mises à jour de sécurité. Une version n'est
   proposée que quelques jours après sa publication (`cooldown`), ce qui laisse le temps de
   retirer une version compromise avant la fusion automatique.
 - Les actions GitHub sont épinglées par SHA de commit ; le binaire OSV-Scanner est
@@ -191,5 +196,5 @@ valider dans la Play Console.
 - **Fusion automatique** (`.github/workflows/dependabot-automerge.yml`) : une PR
   Dependabot est fusionnée (squash) dès que tous les jobs de la CI sont verts sur son
   dernier commit, si tous ses commits sont de Dependabot. La fusion utilisant le
-  `GITHUB_TOKEN`, elle ne relance pas la CI sur `main` : le graphe de dépendances est
-  republié par l'exécution hebdomadaire de `dependency-graph.yml`.
+  `GITHUB_TOKEN`, elle ne déclenche rien sur `main` d'elle-même : le workflow relance ensuite
+  la CI et `dependency-graph.yml`.

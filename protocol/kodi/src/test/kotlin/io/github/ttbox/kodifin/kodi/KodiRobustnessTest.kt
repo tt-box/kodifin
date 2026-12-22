@@ -296,6 +296,43 @@ class KodiWebSocketTransportRobustnessTest {
     }
 
     @Test
+    fun `only a single oversized message cuts the connection`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse.Builder().webSocketUpgrade(
+                object : SilentServer() {
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        val request = Json.parseToJsonElement(text).jsonObject
+                        if (request["method"]!!.jsonPrimitive.content == KodiMethod.PING) {
+                            // Au total bien au-delà de la limite, mais chaque message reste en dessous.
+                            repeat(5) { webSocket.send("""{"method":"X","params":"${"a".repeat(40_000)}"}""") }
+                            webSocket.send("""{"id":${request["id"]},"result":"pong"}""")
+                        } else {
+                            webSocket.send("""{"id":${request["id"]},"result":"${"a".repeat(200_000)}"}""")
+                        }
+                    }
+                },
+            ).build(),
+        )
+        server.start()
+        val http = OkHttpClient()
+        val url = server.url("/jsonrpc").toString().replaceFirst("http", "ws")
+        val transport = KodiWebSocketTransport(http, url, 60_000, reconnectDelaysMs = emptyList(), maxMessageBytes = 64_000)
+        try {
+            withTimeout(5_000) {
+                assertEquals("pong", transport.call(KodiMethod.PING).jsonPrimitive.content)
+                val e = assertFailsWith<RemoteException> { transport.call(KodiMethod.VERSION) }
+                assertEquals(64_000, assertIs<RemoteError.ResponseTooLarge>(e.reason).maxBytes)
+            }
+            assertNull(server.takeRequest().headers["Sec-WebSocket-Extensions"], "compression non proposée")
+        } finally {
+            transport.close()
+            http.release()
+            server.close()
+        }
+    }
+
+    @Test
     fun `close fails in-flight calls and rejects later ones`() {
         // Signal du serveur : la requête est bien partie, l'appel est donc en cours d'attente.
         val received = CompletableDeferred<String>()

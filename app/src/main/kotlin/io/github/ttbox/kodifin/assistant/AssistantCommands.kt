@@ -60,14 +60,15 @@ class AssistantCommands(
 
     suspend fun devices(): List<AssistantDevice> {
         ensureEnabled()
-        return deps.allDevices().map { AssistantDevice(it.name, it.kind.label) }
+        return allDevices().map { AssistantDevice(it.name, it.kind.label) }
     }
 
     suspend fun nowPlaying(deviceName: String?): AssistantNowPlaying = withDevice(deviceName) { device, c ->
-        val state = playbackState(c) ?: PlaybackState()
+        val state = playbackState(c)
+            ?: if (Capability.NOW_PLAYING in c.capabilities) unreadableState(device) else unsupported(device, "la lecture de son état")
         AssistantNowPlaying(
             deviceName = device.name,
-            title = state.title,
+            title = safeTitle(state.title),
             playing = state.isPlaying,
             positionSeconds = state.positionMs / 1000,
             durationSeconds = state.durationMs / 1000,
@@ -85,11 +86,20 @@ class AssistantCommands(
                     val wantPlaying = kind == PlaybackAction.RESUME
                     requireKey(device, c, RemoteKey.PLAY_PAUSE, "la pause et la reprise")
                     val state = playbackState(c)
-                    if (state != null && state.isPlaying == wantPlaying) {
-                        if (wantPlaying) "La lecture est déjà en cours sur ${device.name}." else "La lecture est déjà en pause sur ${device.name}."
-                    } else {
-                        c.send(RemoteKey.PLAY_PAUSE)
-                        if (wantPlaying) "Lecture reprise sur ${device.name}." else "Lecture mise en pause sur ${device.name}."
+                    when {
+                        // Une bascule à l'aveugle pourrait faire l'inverse de la demande.
+                        state == null && Capability.NOW_PLAYING in c.capabilities -> unreadableState(device)
+                        state?.isPlaying == wantPlaying ->
+                            if (wantPlaying) "La lecture est déjà en cours sur ${device.name}." else "La lecture est déjà en pause sur ${device.name}."
+                        else -> {
+                            c.send(RemoteKey.PLAY_PAUSE)
+                            when {
+                                // Roku, Fire TV, Plex : la bascule est la seule commande possible.
+                                state == null -> "Touche lecture/pause envoyée à ${device.name}, qui ne publie pas son état."
+                                wantPlaying -> "Lecture reprise sur ${device.name}."
+                                else -> "Lecture mise en pause sur ${device.name}."
+                            }
+                        }
                     }
                 }
                 PlaybackAction.STOP -> keyThen(device, c, RemoteKey.STOP, "Lecture arrêtée")
@@ -199,7 +209,7 @@ class AssistantCommands(
     suspend fun transferPlayback(targetDeviceName: String, sourceDeviceName: String?): String {
         ensureEnabled()
         if (targetDeviceName.isBlank()) invalid("L'appareil de destination est obligatoire.")
-        val all = deps.allDevices()
+        val all = allDevices()
         val target = resolve(all, targetDeviceName)
         if (target.kind !in TRANSFER_TARGET_KINDS) {
             throw AssistantException(
@@ -225,7 +235,7 @@ class AssistantCommands(
             }
             remote.useUnconnected(target) { _, t -> transferPlayback(media, t, transcode = false) }
             if (RemoteKey.STOP in c.supportedKeys) runCatching { c.send(RemoteKey.STOP) }
-            val what = media.title?.let { " de « $it »" }.orEmpty()
+            val what = safeTitle(media.title)?.let { " de « $it »" }.orEmpty()
             "Lecture$what transférée de ${source.name} vers ${target.name}."
         }
     }
@@ -241,15 +251,17 @@ class AssistantCommands(
 
     private suspend fun <T> withDevice(deviceName: String?, block: suspend (Device, RemoteController) -> T): T {
         ensureEnabled()
-        val device = resolve(deps.allDevices(), deviceName)
+        val all = allDevices()
+        val device = resolve(all, deviceName)
         return try {
-            remote.use(device, block = block)
+            // L'appareil relu par [remote] porte son nom enregistré, qui peut contenir l'adresse.
+            remote.use(device) { stored, c -> block(stored.copy(name = device.name), c) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: AssistantException) {
             throw e
         } catch (e: NetworkBlockedException) {
-            throw AssistantException(AssistantException.Kind.DEVICE_ERROR, networkBlockedMessage(e))
+            throw AssistantException(AssistantException.Kind.DEVICE_ERROR, networkBlockedMessage(e, (all.firstOrNull { it.id == e.device.id } ?: device).name))
         } catch (e: ConnectionFailedException) {
             throw AssistantException(AssistantException.Kind.DEVICE_ERROR, "Connexion à ${device.name} impossible (${reasonOf(e.cause ?: e)}).")
         } catch (_: UnsupportedActionException) {
@@ -258,6 +270,8 @@ class AssistantCommands(
             throw AssistantException(AssistantException.Kind.DEVICE_ERROR, "${device.name} a refusé la commande (${reasonOf(e)}).")
         }
     }
+
+    private suspend fun allDevices(): List<Device> = withAssistantNames(deps.allDevices())
 
     private suspend fun playbackState(c: RemoteController): PlaybackState? = remote.playbackState(c)
 
@@ -273,6 +287,9 @@ class AssistantCommands(
 
     private fun unsupported(device: Device, what: String): Nothing =
         throw AssistantException(AssistantException.Kind.NOT_SUPPORTED, "${device.name} (${device.kind.label}) ne prend pas en charge $what.")
+
+    private fun unreadableState(device: Device): Nothing =
+        throw AssistantException(AssistantException.Kind.DEVICE_ERROR, "L'état de lecture de ${device.name} n'a pas pu être lu.")
 
     private enum class PlaybackAction { PAUSE, RESUME, STOP, NEXT, PREVIOUS }
 
@@ -312,15 +329,16 @@ class AssistantCommands(
             throw AssistantException(AssistantException.Kind.NOT_FOUND, "Aucun appareil nommé « $name ». Appareils enregistrés : $names.")
         }
 
-        fun networkBlockedMessage(e: NetworkBlockedException): String = when (e.check.message) {
+        /** [name] : nom donné à l'assistant, celui de l'exception pouvant contenir l'adresse. */
+        fun networkBlockedMessage(e: NetworkBlockedException, name: String): String = when (e.check.message) {
             NetworkGuard.NETWORK_UNVERIFIED_NEEDS_LOCATION ->
-                "Le réseau Wi-Fi actuel ne peut pas être vérifié pour ${e.device.name} : autorisez la localisation pour Kodifin " +
+                "Le réseau Wi-Fi actuel ne peut pas être vérifié pour $name : autorisez la localisation pour Kodifin " +
                     "(et activez-la) afin d'appliquer sa restriction de réseau."
             NetworkGuard.NETWORK_UNVERIFIED ->
-                "Le réseau Wi-Fi actuel ne peut pas être vérifié pour ${e.device.name}, dont la connexion est limitée à certains réseaux."
-            NetworkGuard.WIFI_REQUIRED -> "${e.device.name} n'est pilotable qu'en Wi-Fi."
+                "Le réseau Wi-Fi actuel ne peut pas être vérifié pour $name, dont la connexion est limitée à certains réseaux."
+            NetworkGuard.WIFI_REQUIRED -> "$name n'est pilotable qu'en Wi-Fi."
             else ->
-                "${e.device.name} n'est pilotable que depuis les réseaux Wi-Fi autorisés dans ses réglages ; le réseau actuel n'en fait pas partie."
+                "$name n'est pilotable que depuis les réseaux Wi-Fi autorisés dans ses réglages ; le réseau actuel n'en fait pas partie."
         }
 
         /**

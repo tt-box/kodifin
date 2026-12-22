@@ -7,7 +7,11 @@ import io.github.ttbox.kodifin.model.PlaybackTarget
 import io.github.ttbox.kodifin.model.RemoteController
 import io.github.ttbox.kodifin.model.TransferableMedia
 import io.github.ttbox.kodifin.mediaserver.MediaServerController
+import io.github.ttbox.kodifin.text.UiText
 import io.github.ttbox.kodifin.upnp.UpnpRendererController
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -38,6 +42,8 @@ data class TransferState(
     val media: TransferableMedia? = null,
     val targets: List<TransferTarget> = emptyList(),
     val busy: Boolean = false,
+    /** Dernier transfert en échec, affiché dans la boîte (elle couvre les messages éphémères). */
+    val error: UiText? = null,
     /** Lecteurs trouvés par « Rechercher sur le réseau » (non enregistrés). */
     val discovered: List<TransferTarget> = emptyList(),
     val scanning: Boolean = false,
@@ -99,7 +105,8 @@ fun sameServer(a: Device, b: Device): Boolean = a.host.equals(b.host, ignoreCase
 
 /**
  * L'adresse transmise au lecteur cible contient un secret qu'il pourra conserver : identifiants
- * (`utilisateur:motdepasse@`, Kodi protégé) ou jeton d'accès en paramètre (Jellyfin/Emby, Plex).
+ * (`utilisateur:motdepasse@`, Kodi protégé ou partage réseau lu par Kodi) ou jeton d'accès en
+ * paramètre (Jellyfin/Emby, Plex).
  * Le dialogue de transfert le signale avant l'envoi ; l'assistant refuse le transfert.
  */
 fun TransferableMedia.carriesCredentials(): Boolean = listOfNotNull(url, transcodedUrl).any(::addressCarriesSecret)
@@ -110,7 +117,21 @@ private val SECRET_QUERY_PARAMS = setOf("apikey", "api_key", "x-plex-token")
 /** Repli pour une adresse que [java.net.URI] refuse (espace non encodé…). */
 private val SECRET_PATTERN = Regex("""^[a-z][a-z0-9+.-]*://[^/?#]*@|[?&](apikey|api_key|x-plex-token)=""", RegexOption.IGNORE_CASE)
 
+/** Kodi sert un fichier de partage réseau sous `/vfs/<adresse encodée>`, identifiants du partage compris. */
+private val NESTED_CREDENTIALS = Regex("""[a-z][a-z0-9+.-]*://[^/?#]*@""", RegexOption.IGNORE_CASE)
+
+/** Une archive sur un partage réseau (`zip://smb%3a…`) est encodée une fois de plus par niveau. */
+private const val MAX_NESTING = 4
+
+private fun nestedCredentials(address: String): Boolean {
+    val afterHost = address.substringAfter("://", "").substringAfter('/', "")
+    return generateSequence(afterHost) { text ->
+        runCatching { java.net.URLDecoder.decode(text, "UTF-8") }.getOrNull()?.takeIf { it != text }
+    }.take(MAX_NESTING).any(NESTED_CREDENTIALS::containsMatchIn)
+}
+
 internal fun addressCarriesSecret(address: String): Boolean {
+    if (nestedCredentials(address)) return true
     val uri = runCatching { java.net.URI(address) }.getOrNull() ?: return SECRET_PATTERN.containsMatchIn(address)
     if (!uri.rawUserInfo.isNullOrEmpty()) return true
     return uri.rawQuery.orEmpty().split('&').any { param ->
@@ -143,6 +164,9 @@ const val MIN_RESUME_MS = 5_000L
  * Lance [media] sur [target] puis, si le lecteur sait sauter, reprend à la même position une fois
  * la lecture démarrée (durée connue, au plus [settleTimeoutMs]). [transcode] : variante convertie
  * par le serveur, qui démarre déjà à la bonne position.
+ *
+ * Une reprise de position impossible n'est pas un échec : la lecture a démarré, et l'appelant doit
+ * encore arrêter la source.
  */
 suspend fun transferPlayback(
     media: TransferableMedia,
@@ -154,6 +178,13 @@ suspend fun transferPlayback(
     val converted = transcode && media.transcodedUrl != null
     target.playUrl(if (converted) media.transcodedUrl!! else media.url, media.title)
     if (converted || media.positionMs < MIN_RESUME_MS || Capability.SEEK !in target.capabilities) return
-    withTimeoutOrNull(settleTimeoutMs) { target.playbackState().first { it.durationMs > 0 } }
-    target.seekTo(media.positionMs)
+    try {
+        withTimeoutOrNull(settleTimeoutMs) { target.playbackState().first { it.durationMs > 0 } } ?: return
+        target.seekTo(media.positionMs)
+    } catch (_: CancellationException) {
+        // Délai interne au contrôleur : simple échec ; seule l'annulation du transfert se propage.
+        currentCoroutineContext().ensureActive()
+    } catch (_: Exception) {
+        // Lecture reprise au début.
+    }
 }

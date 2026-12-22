@@ -8,6 +8,7 @@ import java.security.KeyStoreException
 import java.security.ProviderException
 import java.security.UnrecoverableKeyException
 import javax.crypto.AEADBadTagException
+import javax.crypto.BadPaddingException
 import javax.crypto.IllegalBlockSizeException
 
 class DecryptionTest {
@@ -15,8 +16,7 @@ class DecryptionTest {
     @Test
     fun `only failures proving the secret is gone for good are classified as lost`() {
         assertEquals(Decryption.Lost, Decryption.ofFailure(AEADBadTagException("étiquette")))
-        assertEquals(Decryption.Lost, Decryption.ofFailure(UnrecoverableKeyException("clé")))
-        assertEquals(Decryption.Lost, Decryption.ofFailure(IllegalBlockSizeException("tronqué")))
+        assertEquals(Decryption.Lost, Decryption.ofFailure(ProviderException(AEADBadTagException("étiquette"))))
         assertEquals(Decryption.Lost, Decryption.ofFailure(IllegalArgumentException("base64")))
     }
 
@@ -25,6 +25,14 @@ class DecryptionTest {
         assertEquals(Decryption.Unavailable, Decryption.ofFailure(ProviderException("Keystore occupé")))
         assertEquals(Decryption.Unavailable, Decryption.ofFailure(IOException("chargement")))
         assertEquals(Decryption.Unavailable, Decryption.ofFailure(KeyStoreException("binder")))
+    }
+
+    @Test
+    fun `generic keystore errors reported as key or block failures keep the secret`() {
+        val systemError = KeyStoreException("erreur système")
+        assertEquals(Decryption.Unavailable, Decryption.ofFailure(UnrecoverableKeyException("clé").initCause(systemError)))
+        assertEquals(Decryption.Unavailable, Decryption.ofFailure(IllegalBlockSizeException().initCause(systemError)))
+        assertEquals(Decryption.Unavailable, Decryption.ofFailure(BadPaddingException().initCause(systemError)))
     }
 
     @Test

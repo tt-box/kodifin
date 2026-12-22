@@ -76,6 +76,7 @@ private class SinglePlatform(val session: RichSession) : CastPlatform {
     var ended = 0
     override suspend fun ready() = Unit
     override fun routes() = listOf(CastRoute("route-salon", "192.168.1.20", "cast-salon"))
+    override fun discover(onChange: () -> Unit) = AutoCloseable {}
     override fun currentSession(): CastSessionPort? = session.takeIf { ended == 0 }
     override fun selectRoute(route: CastRoute) = Unit
     override fun endCurrentSession() { ended++ }

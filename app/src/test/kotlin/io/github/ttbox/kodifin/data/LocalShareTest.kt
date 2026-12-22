@@ -31,6 +31,7 @@ class LocalShareTest {
         var grant = true
         var services = 0
         var stops = 0
+        var onStop: () -> Unit = {}
         var networks = listOf(LanCandidate(local = true, vpn = false, addresses = listOf(InetAddress.getByName("127.0.0.1"))))
         val content = ByteArray(1000) { it.toByte() }
         override fun takePermission(uri: String): Boolean = grant
@@ -40,7 +41,10 @@ class LocalShareTest {
         override fun openStream(uri: String): InputStream = ByteArrayInputStream(content)
         override fun networks() = networks
         override fun startService(name: String) { services++ }
-        override fun stopService() { stops++ }
+        override fun stopService() {
+            stops++
+            onStop()
+        }
     }
 
     private val backend = Backend()
@@ -73,7 +77,7 @@ class LocalShareTest {
         assertEquals(404, status(first.url))
         assertEquals(200, status(second.url))
         assertEquals(listOf("content://docs/1"), backend.released)
-        assertTrue(share.isSharing)
+        assertTrue(share.sharing.value)
     }
 
     @Test
@@ -92,12 +96,21 @@ class LocalShareTest {
         val first = share.share("content://docs/1")
         val second = share.share("content://docs/2")
         share.unshare(first)
-        assertTrue(share.isSharing)
+        assertTrue(share.sharing.value)
         assertEquals(0, backend.stops)
         share.unshare(second)
-        assertFalse(share.isSharing)
+        assertFalse(share.sharing.value)
         assertEquals(1, backend.stops)
         assertEquals(listOf("content://docs/1", "content://docs/2"), backend.released)
+    }
+
+    @Test
+    fun `l'etat est a jour quand l'arret du service est demande`() = runBlocking {
+        var sharingAtStop = true
+        backend.onStop = { sharingAtStop = share.sharing.value }
+        share.share("content://docs/1")
+        share.stop()
+        assertFalse(sharingAtStop)
     }
 
     @Test
@@ -105,7 +118,7 @@ class LocalShareTest {
         backend.networks = emptyList()
         assertThrows(AppException::class.java) { runBlocking { share.share("content://docs/1") } }
         assertEquals(listOf("content://docs/1"), backend.released)
-        assertFalse(share.isSharing)
+        assertFalse(share.sharing.value)
         assertEquals(0, backend.services)
     }
 

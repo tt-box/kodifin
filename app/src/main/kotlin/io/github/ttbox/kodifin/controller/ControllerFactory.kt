@@ -12,7 +12,6 @@ import io.github.ttbox.kodifin.connection.forDevice
 import io.github.ttbox.kodifin.kodi.KodiClient
 import io.github.ttbox.kodifin.kodi.KodiController
 import io.github.ttbox.kodifin.kodi.KodiHttpTransport
-import io.github.ttbox.kodifin.kodi.KodiImageFetcher
 import io.github.ttbox.kodifin.kodi.KodiWebSocketTransport
 import io.github.ttbox.kodifin.mediaserver.MediaServerController
 import io.github.ttbox.kodifin.model.Device
@@ -78,14 +77,12 @@ class ControllerFactory(
         val user = device.extras[KodiController.EXTRA_USERNAME]
         val pass = device.extras[KodiController.EXTRA_PASSWORD]
         val wsUrl = DeviceOptions.kodiWebSocketUrl(device)
-        val transport = wsUrl?.let { KodiWebSocketTransport(http, it) }
-            ?: KodiHttpTransport(http, DeviceOptions.httpBaseUrl(device), user, pass)
-        // WebSocket : images via le serveur web HTTP du même appareil (en HTTP, le transport les fournit).
-        val images = if (wsUrl != null) KodiImageFetcher(http, DeviceOptions.httpBaseUrl(device), user, pass)::fetch else null
+        val web = KodiClient(KodiHttpTransport(http, DeviceOptions.httpBaseUrl(device), user, pass))
         return KodiController(
-            device, KodiClient(transport),
+            device,
+            client = wsUrl?.let { KodiClient(KodiWebSocketTransport(http, it)) } ?: web,
             eventServer = KodiEventServer.fromDevice(device),
-            imageFetcher = images,
+            webClient = web,
             webBaseUrl = kodiWebBase(DeviceOptions.httpBaseUrl(device), user, pass),
         )
     }
