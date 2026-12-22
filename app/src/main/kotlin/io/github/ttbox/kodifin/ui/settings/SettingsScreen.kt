@@ -4,10 +4,12 @@ import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,6 +20,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.ImportExport
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
@@ -37,7 +43,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -51,6 +59,7 @@ import io.github.ttbox.kodifin.cast.SubtitleColor
 import io.github.ttbox.kodifin.cast.SubtitleSize
 import io.github.ttbox.kodifin.data.AppSettings
 import io.github.ttbox.kodifin.data.SettingsStore
+import io.github.ttbox.kodifin.data.StartScreen
 import io.github.ttbox.kodifin.data.ThemeMode
 import io.github.ttbox.kodifin.text.UiText
 import io.github.ttbox.kodifin.ui.text.asString
@@ -59,7 +68,7 @@ import io.github.ttbox.kodifin.ui.text.asString
 private val MAX_CONTENT_WIDTH = 640.dp
 
 @Composable
-fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
+fun SettingsScreen(store: SettingsStore, links: SettingsLinks, onBack: () -> Unit) {
     val vm: SettingsViewModel = viewModel(factory = viewModelFactory { initializer { SettingsViewModel(store) } })
     val settings by vm.settings.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
@@ -68,6 +77,7 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
         error = error,
         actions = SettingsActions(
             keepScreenOn = vm::setKeepScreenOn,
+            startScreen = vm::setStartScreen,
             theme = vm::setTheme,
             maxBitrate = vm::setMaxBitrate,
             subtitleSize = vm::setSubtitleSize,
@@ -80,11 +90,21 @@ fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {
         ),
         // AppFunctions : API du système à partir d'Android 16.
         assistantSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA,
+        links = links,
         onBack = onBack,
     )
 }
 
+/** Autres écrans de l'application. */
+class SettingsLinks(
+    val transfer: () -> Unit,
+    val plex: () -> Unit,
+    val bluetooth: () -> Unit,
+    val about: () -> Unit,
+)
+
 class SettingsActions(
+    val startScreen: (StartScreen) -> Unit,
     val keepScreenOn: (Boolean) -> Unit,
     val theme: (ThemeMode) -> Unit,
     val maxBitrate: (CastMaxBitrate) -> Unit,
@@ -103,6 +123,7 @@ private fun SettingsContent(
     settings: AppSettings?,
     error: UiText?,
     actions: SettingsActions,
+    links: SettingsLinks,
     onBack: () -> Unit,
     assistantSupported: Boolean = true,
 ) {
@@ -131,6 +152,17 @@ private fun SettingsContent(
             ) {
                 error?.let { Text(it.asString(), color = MaterialTheme.colorScheme.error) }
 
+                SectionTitle(stringResource(R.string.settings_section_start))
+                ChoiceGroup(
+                    title = stringResource(R.string.settings_start_title),
+                    note = stringResource(R.string.settings_start_note),
+                    values = StartScreen.entries,
+                    selected = settings.startScreen,
+                    label = { it.labelRes },
+                    onSelect = actions.startScreen,
+                )
+
+                HorizontalDivider()
                 SectionTitle(stringResource(R.string.settings_section_appearance))
                 ThemeChoice(selected = settings.theme, onSelect = actions.theme)
 
@@ -211,6 +243,13 @@ private fun SettingsContent(
                     checked = settings.cast.autoDisconnect,
                     onChange = actions.castAutoDisconnect,
                 )
+
+                HorizontalDivider()
+                SectionTitle(stringResource(R.string.settings_section_application))
+                LinkRow(Icons.Filled.ImportExport, stringResource(R.string.devices_action_import_export), links.transfer)
+                LinkRow(Icons.Filled.Link, stringResource(R.string.devices_action_link_plex), links.plex)
+                LinkRow(Icons.Filled.Bluetooth, stringResource(R.string.devices_action_bluetooth_keyboard), links.bluetooth)
+                LinkRow(Icons.Filled.Info, stringResource(R.string.about_title), links.about)
             }
         }
     }
@@ -219,6 +258,18 @@ private fun SettingsContent(
 @Composable
 private fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun LinkRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -320,6 +371,14 @@ private val SubtitleBackground.labelRes: Int
         SubtitleBackground.NONE -> R.string.settings_subtitle_background_none
         SubtitleBackground.TRANSLUCENT -> R.string.settings_subtitle_background_translucent
         SubtitleBackground.OPAQUE -> R.string.settings_subtitle_background_opaque
+    }
+
+@get:StringRes
+private val StartScreen.labelRes: Int
+    get() = when (this) {
+        StartScreen.PLAYING -> R.string.settings_start_playing
+        StartScreen.LAST -> R.string.settings_start_last
+        StartScreen.DEVICES -> R.string.settings_start_devices
     }
 
 @get:StringRes

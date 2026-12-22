@@ -22,6 +22,9 @@ import java.io.IOException
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** Écran d'ouverture : appareil en cours de lecture (à défaut le dernier choisi), dernier choisi, ou liste. */
+enum class StartScreen { PLAYING, LAST, DEVICES }
+
 /** [allowCloud] : repli sur le service système, souvent en ligne. Désactivés par défaut : rien n'est écouté ni envoyé sans action explicite. */
 data class VoiceSettings(val enabled: Boolean = false, val allowCloud: Boolean = false)
 
@@ -35,6 +38,9 @@ data class AppSettings(
     val voice: VoiceSettings = VoiceSettings(),
     /** Désactivé par défaut : les fonctions AppFunctions ne sont ni visibles ni appelables sans activation. */
     val assistant: Boolean = false,
+    val startScreen: StartScreen = StartScreen.PLAYING,
+    /** Dernière télécommande choisie par l'utilisateur. */
+    val lastDeviceId: String? = null,
 )
 
 interface SettingsStore {
@@ -80,6 +86,9 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
         internal val VOICE_ALLOW_CLOUD = booleanPreferencesKey("voice_allow_cloud")
         internal val ASSISTANT_ENABLED = booleanPreferencesKey("assistant_enabled")
 
+        internal val START_SCREEN = stringPreferencesKey("start_screen")
+        internal val LAST_DEVICE_ID = stringPreferencesKey("last_device_id")
+
         const val FILE_NAME = "kodifin_settings"
 
         private inline fun <reified E : Enum<E>> Preferences.enumOr(key: Preferences.Key<String>, default: E): E =
@@ -106,6 +115,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
                     allowCloud = prefs[VOICE_ALLOW_CLOUD] ?: defaults.voice.allowCloud,
                 ),
                 assistant = prefs[ASSISTANT_ENABLED] ?: defaults.assistant,
+                startScreen = prefs.enumOr(START_SCREEN, defaults.startScreen),
+                lastDeviceId = prefs[LAST_DEVICE_ID],
             )
         }
 
@@ -122,6 +133,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
             prefs[VOICE_ENABLED] = s.voice.enabled
             prefs[VOICE_ALLOW_CLOUD] = s.voice.allowCloud
             prefs[ASSISTANT_ENABLED] = s.assistant
+            prefs[START_SCREEN] = s.startScreen.name
+            if (s.lastDeviceId == null) prefs.remove(LAST_DEVICE_ID) else prefs[LAST_DEVICE_ID] = s.lastDeviceId
         }
 
         /** Un seul par processus, fichier corrompu remplacé. */

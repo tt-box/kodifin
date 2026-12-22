@@ -22,6 +22,7 @@ import io.github.ttbox.kodifin.ui.remote.remoteDependencies
 import io.github.ttbox.kodifin.voice.AndroidSpeechRecognizer
 import io.github.ttbox.kodifin.remote.OneShotRemote
 import io.github.ttbox.kodifin.widget.DataStoreWidgetStore
+import io.github.ttbox.kodifin.remote.LaunchDevice
 import io.github.ttbox.kodifin.widget.GlanceWidgetUpdater
 import io.github.ttbox.kodifin.widget.WidgetCommands
 import io.github.ttbox.kodifin.widget.WidgetLaunchTokens
@@ -74,6 +75,10 @@ class AppContainer(context: Context) {
             OneShotRemote(backgroundRemoteDeps, keepAliveScope = appScope),
             GlanceWidgetUpdater(appContext),
         )
+    }
+
+    val launchDevice: LaunchDevice by lazy {
+        LaunchDevice(settings, backgroundRemoteDeps, OneShotRemote(backgroundRemoteDeps))
     }
 
     /** MainActivity n'accepte rien d'autre. */

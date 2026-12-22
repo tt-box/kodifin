@@ -24,6 +24,23 @@
     <!-- Réglages (ui/settings) -->
     <string name="settings_title">Réglages</string>
     <string name="settings_back">Retour</string>
+    <string name="settings_section_start">Démarrage</string>
+    <string name="settings_start_title">Ouvrir au lancement</string>
+    <string name="settings_start_note">«&#160;Lecture en cours&#160;» interroge brièvement les appareils Kodi, Jellyfin, Emby et UPnP enregistrés&#160;; si aucun ne lit, la dernière télécommande choisie s\'ouvre.</string>
+    <string name="settings_start_playing">Lecture en cours</string>
+    <string name="settings_start_last">Dernière télécommande</string>
+    <string name="settings_start_devices">Liste des appareils</string>
+    <string name="settings_section_application">Application</string>
+    <string name="launch_searching">Recherche du lecteur en cours…</string>
+
+    <!-- À propos (ui/about) -->
+    <string name="about_title">À propos</string>
+    <string name="about_version">Version %1$s (%2$d)</string>
+    <string name="about_description">Télécommande pour centres multimédias et lecteurs réseau.</string>
+    <string name="about_privacy_title">Vie privée</string>
+    <string name="about_privacy_text">Aucun traceur, aucune publicité, aucune statistique d\'usage.</string>
+    <string name="about_privacy_link">Politique de confidentialité</string>
+    <string name="about_source_link">Projet sur GitHub</string>
     <string name="settings_section_appearance">Apparence</string>
     <string name="settings_theme_title">Thème</string>
     <string name="settings_theme_subtitle">«&#160;Système&#160;» suit le mode clair ou sombre d\'Android.</string>

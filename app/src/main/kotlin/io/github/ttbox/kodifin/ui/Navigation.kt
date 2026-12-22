@@ -10,19 +10,24 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ttbox.kodifin.container
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import io.github.ttbox.kodifin.ui.about.AboutScreen
 import io.github.ttbox.kodifin.ui.config.DeviceConfigScreen
 import io.github.ttbox.kodifin.ui.devices.DevicesScreen
 import io.github.ttbox.kodifin.ui.plex.PlexLinkScreen
+import io.github.ttbox.kodifin.ui.remote.AppMenuActions
 import io.github.ttbox.kodifin.ui.remote.RemoteScreen
+import io.github.ttbox.kodifin.ui.settings.SettingsLinks
 import io.github.ttbox.kodifin.ui.settings.SettingsScreen
 import io.github.ttbox.kodifin.ui.transfer.TransferScreen
 import kotlinx.serialization.Serializable
@@ -42,8 +47,9 @@ data class ConfigRoute(val deviceJson: String? = null)
 @Serializable
 data class EditRoute(val deviceId: String)
 
+/** [automatic] : ouverte au lancement, sans choix de l'utilisateur. */
 @Serializable
-data class RemoteRoute(val deviceId: String, val sharedUrl: String? = null)
+data class RemoteRoute(val deviceId: String, val sharedUrl: String? = null, val automatic: Boolean = false)
 
 @Serializable
 object PlexLinkRoute
@@ -57,6 +63,9 @@ object BluetoothKeyboardRoute
 
 @Serializable
 object SettingsRoute
+
+@Serializable
+object AboutRoute
 
 /** [deviceId] : appareil présélectionné pour le QR code. */
 @Serializable
@@ -81,6 +90,21 @@ fun KodifinNavHost(
     onOpenDeviceConsumed: () -> Unit = {},
 ) {
     val nav = rememberNavController()
+    val launch = LocalContext.current.container.launchDevice
+
+    // La liste reste sous la télécommande ouverte au lancement, mais n'est affichée (et ne cherche sur
+    // le réseau) que si l'on y revient.
+    var launched by rememberSaveable { mutableStateOf(false) }
+    var showDevices by rememberSaveable { mutableStateOf(false) }
+    val pendingUrl by rememberUpdatedState(sharedUrl)
+    LaunchedEffect(Unit) {
+        if (launched) return@LaunchedEffect
+        val fromWidget = openDeviceId != null
+        val id = if (fromWidget || sharedUrl != null) null else launch.resolve()
+        launched = true
+        if (fromWidget || nav.currentBackStackEntry?.destination?.hasRoute<DevicesRoute>() != true) return@LaunchedEffect
+        if (id != null && pendingUrl == null) nav.navigate(RemoteRoute(id, automatic = true)) else showDevices = true
+    }
 
     // Appui sur un widget : télécommande de son appareil, au-dessus de la liste. Déjà ouverte
     // pour cet appareil : rien à faire (pas de nouvelle entrée ni de reconnexion).
@@ -105,6 +129,11 @@ fun KodifinNavHost(
 
     NavHost(navController = nav, startDestination = DevicesRoute) {
         composable<DevicesRoute> { entry ->
+            LifecycleEventEffect(Lifecycle.Event.ON_START) { if (launched) showDevices = true }
+            if (!showDevices) {
+                LaunchScreen()
+                return@composable
+            }
             DevicesScreen(
                 sharedUrl = sharedUrl,
                 onOpen = { id ->
@@ -150,6 +179,7 @@ fun KodifinNavHost(
         }
         composable<RemoteRoute> { entry ->
             val route = entry.toRoute<RemoteRoute>()
+            LaunchedEffect(route) { if (!route.automatic) launch.selected(route.deviceId) }
             val settings = LocalContext.current.container.settings
             val keepScreenOn by settings.keepScreenOn.collectAsStateWithLifecycle(false)
             val voice by settings.voice.collectAsStateWithLifecycle(VoiceSettings())
@@ -163,7 +193,12 @@ fun KodifinNavHost(
                 },
                 deviceId = route.deviceId,
                 sharedUrl = route.sharedUrl,
-                onBack = { if (entry.isResumed) nav.popBackStack() },
+                menu = AppMenuActions(
+                    devices = { if (entry.isResumed) nav.popBackStack(DevicesRoute, inclusive = false) },
+                    add = { if (entry.isResumed) nav.navigate(ConfigRoute()) },
+                    settings = { if (entry.isResumed) nav.navigate(SettingsRoute) },
+                    about = { if (entry.isResumed) nav.navigate(AboutRoute) },
+                ),
             )
         }
         composable<AdbPairingRoute> { entry ->
@@ -176,7 +211,19 @@ fun KodifinNavHost(
             )
         }
         composable<SettingsRoute> { entry ->
-            SettingsScreen(store = LocalContext.current.container.settings, onBack = { if (entry.isResumed) nav.popBackStack() })
+            SettingsScreen(
+                store = LocalContext.current.container.settings,
+                links = SettingsLinks(
+                    transfer = { if (entry.isResumed) nav.navigate(TransferRoute()) },
+                    plex = { if (entry.isResumed) nav.navigate(PlexLinkRoute) },
+                    bluetooth = { if (entry.isResumed) nav.navigate(BluetoothKeyboardRoute) },
+                    about = { if (entry.isResumed) nav.navigate(AboutRoute) },
+                ),
+                onBack = { if (entry.isResumed) nav.popBackStack() },
+            )
+        }
+        composable<AboutRoute> { entry ->
+            AboutScreen(onBack = { if (entry.isResumed) nav.popBackStack() })
         }
         composable<TransferRoute> { entry ->
             TransferScreen(

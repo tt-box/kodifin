@@ -78,6 +78,8 @@ class SettingsRepositoryTest {
             theme = ThemeMode.DARK,
             voice = VoiceSettings(enabled = true, allowCloud = true),
             assistant = true,
+            startScreen = StartScreen.LAST,
+            lastDeviceId = "kodi",
         )
         repo.update { expected }
         assertEquals(expected, repo.settings.first())
@@ -97,7 +99,10 @@ class SettingsRepositoryTest {
     fun `update transforms the current value`() = runBlocking {
         repo.update { it.copy(keepScreenOn = true) }
         repo.update { it.copy(cast = it.cast.copy(maxBitrate = CastMaxBitrate.P480)) }
+        repo.update { it.copy(lastDeviceId = "kodi") }
+        repo.update { it.copy(lastDeviceId = null) }
         val s = repo.settings.first()
+        assertEquals(null, s.lastDeviceId)
         assertTrue(s.keepScreenOn)
         assertEquals(CastMaxBitrate.P480, s.cast.maxBitrate)
     }
