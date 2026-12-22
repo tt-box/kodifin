@@ -13,7 +13,6 @@ import io.github.ttbox.kodifin.roku.RokuController
 import io.github.ttbox.kodifin.model.Ssdp
 import io.github.ttbox.kodifin.upnp.UpnpRendererController
 import io.github.ttbox.kodifin.upnp.UpnpXml
-import kotlinx.coroutines.sync.Mutex
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -35,11 +34,9 @@ private fun androidSources(
     resolveTimeoutMs: Long = DEFAULT_RESOLVE_TIMEOUT_MS,
 ): List<DiscoverySource> {
     val nsd: NsdManager? = context.getSystemService(NsdManager::class.java)
-    // Une seule résolution NSD à la fois pour tout le processus (avant Android 14).
-    val resolveLock = Mutex()
     val nsdSources = nsd?.let { manager ->
         val backend = AndroidNsdBackend(manager)
-        NsdMapping.serviceTypes.map { NsdSource(backend, it, resolveLock, resolveTimeoutMs) }
+        NsdMapping.serviceTypes.map { NsdSource(backend, it, resolveTimeoutMs = resolveTimeoutMs) }
     }.orEmpty()
     return nsdSources + listOf(
         DiscoverySource { castDevices(context) },

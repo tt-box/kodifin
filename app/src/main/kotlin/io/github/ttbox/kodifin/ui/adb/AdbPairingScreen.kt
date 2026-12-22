@@ -34,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -254,7 +256,7 @@ fun AdbPairingScreen(onPaired: (String) -> Unit, onBack: () -> Unit) {
                     Text(stringResource(R.string.adb_searching), style = MaterialTheme.typography.bodySmall)
                 }
             } else {
-                Text(stringResource(R.string.adb_detected_on_network), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.adb_detected_on_network), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
                 candidates.forEach { candidate ->
                     ListItem(
                         headlineContent = { Text(candidate.host) },

@@ -29,6 +29,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.PackageInfoCompat
 import io.github.ttbox.kodifin.R
@@ -72,6 +74,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 HorizontalDivider()
                 Text(
                     stringResource(R.string.about_privacy_title),
+                    Modifier.semantics { heading() },
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )

@@ -5,6 +5,8 @@ import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ImportExport
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,11 +21,14 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButton
@@ -34,20 +39,26 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,7 +74,11 @@ import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.data.DeviceRelocation
 import io.github.ttbox.kodifin.discovery.DEFAULT_PERIOD_MS
+import io.github.ttbox.kodifin.text.UiText
+import io.github.ttbox.kodifin.ui.components.MessagesEffect
+import io.github.ttbox.kodifin.ui.text.saveErrorText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -75,6 +90,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.runningReduce
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -152,7 +168,21 @@ fun AppContainer.devicesDependencies(): DevicesDependencies = object : DevicesDe
     override suspend fun delete(id: String) = devices.delete(id)
 }
 
+/** Suite d'un appui sur un appareil découvert. */
+enum class Adoption {
+    SAVED,
+
+    /** Identifiants à saisir d'abord : rien n'est enregistré. */
+    SETUP_REQUIRED,
+
+    /** Écriture impossible, déjà signalée par [DevicesViewModel.messages]. */
+    FAILED,
+}
+
 class DevicesViewModel(private val deps: DevicesDependencies) : ViewModel() {
+    private val _messages = Channel<UiText>(Channel.BUFFERED)
+    val messages: Flow<UiText> = _messages.receiveAsFlow()
+
     val state: StateFlow<DevicesUiState> = devicesUiState(deps.saved, deps.scan().onEach { followPorts(it) })
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DevicesUiState())
 
@@ -164,14 +194,24 @@ class DevicesViewModel(private val deps: DevicesDependencies) : ViewModel() {
         // Écriture impossible : la découverte continue, nouvel essai au prochain relevé.
     }
 
-    /** Enregistre l'appareil découvert (ou sa nouvelle adresse) s'il n'exige aucun réglage ; renvoie `false` sinon. */
-    suspend fun adopt(device: Device): Boolean {
-        if (ControllerFactory.needsSetup(device)) return false
-        if (!deps.relocate(device)) deps.save(device)
-        return true
+    /** Enregistre l'appareil découvert (ou sa nouvelle adresse) s'il n'exige aucun réglage. */
+    suspend fun adopt(device: Device): Adoption = when {
+        ControllerFactory.needsSetup(device) -> Adoption.SETUP_REQUIRED
+        write { if (!deps.relocate(device)) deps.save(device) } -> Adoption.SAVED
+        else -> Adoption.FAILED
     }
 
-    fun delete(device: Device) = viewModelScope.launch { deps.delete(device.id) }
+    fun delete(device: Device) = viewModelScope.launch { write { deps.delete(device.id) } }
+
+    private suspend fun write(block: suspend () -> Unit): Boolean = try {
+        block()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        _messages.trySend(saveErrorText(e))
+        false
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -190,6 +230,8 @@ fun DevicesScreen(
     val vm: DevicesViewModel = viewModel(factory = viewModelFactory { initializer { DevicesViewModel(context.container.devicesDependencies()) } })
     val state by vm.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    MessagesEffect(vm.messages, snackbar)
     // Suppression confirmée : elle efface aussi les identifiants enregistrés de l'appareil.
     var toDelete by rememberSaveable { mutableStateOf<String?>(null) }
     toDelete?.let { id ->
@@ -222,15 +264,19 @@ fun DevicesScreen(
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             FloatingActionButton(onClick = { onConfigure(null) }) {
                 Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.devices_action_add))
             }
         },
     ) { padding ->
+        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+        val compact = compactDeviceRow(maxWidth)
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
+            modifier = Modifier.fillMaxSize(),
+            // En bas, la place du bouton « + » : il couvrirait les actions du dernier appareil.
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (sharedUrl != null) {
@@ -251,7 +297,9 @@ fun DevicesScreen(
                 saved.isEmpty() -> item { Text(stringResource(R.string.devices_empty), style = MaterialTheme.typography.bodyMedium) }
             }
             items(saved.orEmpty(), key = { "s-" + it.id }) { device ->
-                DeviceRow(device, onClick = { onOpen(device.id) }, onEdit = { onEdit(device.id) }, onShare = { onTransfer(device.id) }, onDelete = { toDelete = device.id })
+                DeviceRow(device, onClick = { onOpen(device.id) }) {
+                    DeviceActions(device.name, compact, onEdit = { onEdit(device.id) }, onShare = { onTransfer(device.id) }, onDelete = { toDelete = device.id })
+                }
             }
             item {
                 SectionTitle(stringResource(R.string.devices_section_network))
@@ -263,21 +311,26 @@ fun DevicesScreen(
             items(state.discovered, key = { "d-" + it.id }) { device ->
                 DeviceRow(device, onClick = {
                     scope.launch {
-                        if (vm.adopt(device)) onOpen(device.id) else onConfigure(Json.encodeToString(Device.serializer(), device))
+                        when (vm.adopt(device)) {
+                            Adoption.SAVED -> onOpen(device.id)
+                            Adoption.SETUP_REQUIRED -> onConfigure(Json.encodeToString(Device.serializer(), device))
+                            Adoption.FAILED -> Unit
+                        }
                     }
                 })
             }
+        }
         }
     }
 }
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
 }
 
 @Composable
-private fun DeviceRow(device: Device, onClick: () -> Unit, onEdit: (() -> Unit)? = null, onShare: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
+private fun DeviceRow(device: Device, onClick: () -> Unit, actions: (@Composable () -> Unit)? = null) {
     Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         ListItem(
             // Transparent : un ListItem opaque masquerait la teinte et l'état pressé de la carte.
@@ -285,16 +338,39 @@ private fun DeviceRow(device: Device, onClick: () -> Unit, onEdit: (() -> Unit)?
             leadingContent = { Icon(deviceIcon(device.kind), contentDescription = null) },
             headlineContent = { Text(device.name) },
             supportingContent = { Text("${device.kind.label} · ${device.host}") },
-            trailingContent = if (onEdit == null && onDelete == null) null else {
-                {
-                    Row {
-                        onEdit?.let { IconButton(onClick = it) { Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.devices_edit_device, device.name)) } }
-                        onShare?.let { IconButton(onClick = it) { Icon(Icons.Filled.QrCode, contentDescription = stringResource(R.string.devices_qr_device, device.name)) } }
-                        onDelete?.let { IconButton(onClick = it) { Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.devices_delete_device, device.name)) } }
-                    }
-                }
-            },
+            trailingContent = actions,
         )
+    }
+}
+
+/** En deçà, trois icônes ne laisseraient qu'une centaine de dp au nom : elles passent dans un menu. */
+private val COMPACT_ROW_WIDTH = 480.dp
+
+internal fun compactDeviceRow(width: Dp): Boolean = width < COMPACT_ROW_WIDTH
+
+@Composable
+private fun DeviceActions(name: String, compact: Boolean, onEdit: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit) {
+    val items = listOf(
+        Triple(Icons.Filled.Edit, stringResource(R.string.devices_edit_device, name), onEdit),
+        Triple(Icons.Filled.QrCode, stringResource(R.string.devices_qr_device, name), onShare),
+        Triple(Icons.Filled.Delete, stringResource(R.string.devices_delete_device, name), onDelete),
+    )
+    if (!compact) {
+        Row { items.forEach { (icon, label, action) -> IconButton(onClick = action) { Icon(icon, contentDescription = label) } } }
+        return
+    }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.remote_episode_actions, name)) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            items.forEach { (icon, label, action) ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    leadingIcon = { Icon(icon, contentDescription = null) },
+                    onClick = { open = false; action() },
+                )
+            }
+        }
     }
 }
 

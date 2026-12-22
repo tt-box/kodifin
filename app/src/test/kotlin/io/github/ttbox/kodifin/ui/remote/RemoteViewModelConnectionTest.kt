@@ -21,6 +21,7 @@ import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.model.SeriesContext
 import io.github.ttbox.kodifin.model.SupportsItemInfo
 import io.github.ttbox.kodifin.text.UiText
+import io.github.ttbox.kodifin.ui.RemoteRoute
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -87,6 +88,9 @@ class RemoteViewModelConnectionTest {
         var createFailure: Exception? = null
         var loadFailure: Exception? = null
         var wakeFailure: Exception? = null
+        var wakes = 0
+        var remembered = 0
+        var networkKnown = true
         var playback: () -> Flow<PlaybackState> = { emptyFlow() }
         var persistable: Map<String, String>? = null
         var withInfo = false
@@ -112,7 +116,14 @@ class RemoteViewModelConnectionTest {
 
         override suspend fun wake(device: Device) {
             wakeFailure?.let { throw it }
+            wakes++
         }
+
+        override suspend fun rememberNetwork() {
+            remembered++
+        }
+
+        override suspend fun mayReconnect(device: Device): Boolean = networkKnown
 
         override val backgroundScope: CoroutineScope get() = scope
     }
@@ -125,11 +136,11 @@ class RemoteViewModelConnectionTest {
 
     private class Env(val vm: RemoteViewModel, val deps: Deps, val store: ViewModelStore, val messages: List<UiText>)
 
-    private fun TestScope.start(deps: Deps): Env {
+    private fun TestScope.start(deps: Deps, handle: SavedStateHandle = SavedStateHandle()): Env {
         val store = ViewModelStore()
         val vm = ViewModelProvider.create(
             store,
-            viewModelFactory { initializer { RemoteViewModel(deps, "k", null, SavedStateHandle(), dispatcher) } },
+            viewModelFactory { initializer { RemoteViewModel(deps, "k", null, handle, dispatcher) } },
         )[RemoteViewModel::class]
         val messages = mutableListOf<UiText>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.messages.collect { messages += it } }
@@ -233,6 +244,81 @@ class RemoteViewModelConnectionTest {
         env.vm.cancelConnect()
         assertEquals(1, c.disconnects)
         close(env)
+    }
+
+    @Test
+    fun `automatic opening neither wakes the device nor remembers the network until the user retries`() = runTest(dispatcher) {
+        val deps = Deps(this, sleepy).apply { connectFailure = { ConnectException("ECONNREFUSED") } }
+        val env = start(deps, SavedStateHandle(mapOf(RemoteRoute::automatic.name to true)))
+        advanceUntilIdle()
+        assertEquals(0, deps.wakes)
+        assertEquals(1, deps.controllers.single().connects)
+
+        deps.connectFailure = null
+        env.vm.onBackground()
+        env.vm.onForeground()
+        advanceUntilIdle()
+        assertTrue(env.vm.state.value.connected)
+        assertEquals(0, deps.wakes)
+        assertEquals(0, deps.remembered)
+
+        env.vm.retry()
+        advanceUntilIdle()
+        assertEquals(1, deps.wakes)
+        assertEquals(1, deps.remembered)
+        close(env)
+    }
+
+    @Test
+    fun `unknown network is contacted only when the user asks`() = runTest(dispatcher) {
+        val deps = Deps(this, sleepy).apply { networkKnown = false }
+        val env = start(deps, SavedStateHandle(mapOf(RemoteRoute::automatic.name to true)))
+        advanceUntilIdle()
+        assertTrue(deps.controllers.isEmpty())
+        assertEquals(UiText.Res(R.string.remote_unknown_network), env.vm.state.value.connectionError?.title)
+
+        // Le réseau n'est toujours pas connu au retour : rien ne part non plus.
+        env.vm.onBackground()
+        env.vm.onForeground()
+        advanceUntilIdle()
+        assertTrue(deps.controllers.isEmpty())
+
+        env.vm.retry()
+        advanceUntilIdle()
+        assertTrue(env.vm.state.value.connected)
+        assertEquals(1, deps.remembered)
+        close(env)
+    }
+
+    @Test
+    fun `opening asked by the user wakes the device once, not on later reconnections`() = runTest(dispatcher) {
+        val deps = Deps(this, sleepy).apply { connectFailure = { ConnectException("ECONNREFUSED") } }
+        val handle = SavedStateHandle()
+        val env = start(deps, handle)
+        advanceUntilIdle()
+        assertEquals(1, deps.wakes)
+        assertEquals(12, deps.controllers.single().connects)
+        assertEquals(0, deps.remembered)
+
+        env.vm.onBackground()
+        env.vm.onForeground()
+        advanceUntilIdle()
+        assertEquals(1, deps.wakes)
+        assertEquals(1, deps.controllers[1].connects)
+        close(env)
+
+        // Écran recréé par le système : l'ouverture demandée a déjà eu lieu.
+        val restored = start(deps, handle)
+        advanceUntilIdle()
+        assertEquals(1, deps.wakes)
+        assertEquals(1, deps.controllers[2].connects)
+
+        // Bouton « Réveiller » : un seul signal, la connexion qui suit n'en renvoie pas.
+        restored.vm.wake()
+        advanceUntilIdle()
+        assertEquals(2, deps.wakes)
+        assertEquals(12, deps.controllers[3].connects)
+        close(restored)
     }
 
     @Test

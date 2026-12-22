@@ -43,7 +43,7 @@ data class AdvancedOptions(
     val wolMac: String = "",
     val wolBroadcast: String = DeviceOptions.DEFAULT_BROADCAST,
     val wolPort: String = DeviceOptions.DEFAULT_WOL_PORT.toString(),
-    /** Avant chaque connexion, puis patiente pendant le démarrage. */
+    /** À l'ouverture demandée par l'utilisateur, puis patiente pendant le démarrage. */
     val wolAuto: Boolean = false,
     /** « URL de base » du serveur, ex. `/jellyfin`. */
     val basePath: String = "",

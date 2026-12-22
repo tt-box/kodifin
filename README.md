@@ -64,6 +64,10 @@ Le code a été écrit à partir des spécifications publiques de chaque protoco
   les appareils du réseau local. Les fonctions restent désactivées côté système tant que le
   réglage n'est pas coché. La demande de l'utilisateur est traitée par l'assistant (souvent en
   ligne) ; Kodifin n'envoie rien hors du réseau local et ne lui transmet ni adresse ni secret.
+- Au lancement, l'application interroge brièvement les Kodi, Jellyfin, Emby et UPnP enregistrés pour
+  ouvrir la télécommande de celui qui lit (réglable). Un appareil protégé par un identifiant n'est
+  contacté d'office que sur un réseau où l'utilisateur s'est déjà connecté, reconnu par une
+  empreinte hachée gardée sur l'appareil, sans localisation.
 - Pochettes UPnP/DLNA et Chromecast : téléchargées seulement depuis l'appareil lui-même ou un
   hôte du réseau local ; celles d'un CDN public (YouTube, Spotify…) ne sont pas affichées.
 - Mots de passe Jellyfin/Emby : échangés contre un jeton puis supprimés. Le mot de passe
@@ -109,6 +113,12 @@ Couverture de code (Kover, tous modules agrégés) :
 ./gradlew koverHtmlReport   # rapport : build/reports/kover/html/index.html
 ```
 
+Essai de l'APK optimisé (R8), signé, sur l'appareil ou l'émulateur branché : ouverture et exécution d'un worker.
+
+```bash
+bash scripts/smoke-release.sh app/build/outputs/apk/release/app-release.apk
+```
+
 ## Release signée
 
 La clé d'envoi est une clé **RSA 4096** (alias `kodifin-upload`, PKCS12) ; l'APK est signé en
@@ -125,10 +135,12 @@ Ou par variables d'environnement : `KODIFIN_STORE_FILE`, `KODIFIN_STORE_PASSWORD
 `KODIFIN_KEY_PASSWORD`. Sans l'un ni l'autre, `assembleRelease` produit un APK non signé.
 
 **Publier une version** : `git tag v1.2.3 && git push origin v1.2.3` (ou créer la release
-depuis l'interface GitHub). Le workflow `.github/workflows/release.yml` rejoue tests et lint,
-construit l'APK et l'AAB signés, vérifie que leur certificat est bien celui attendu
-(empreinte SHA-256 épinglée dans le workflow), puis les publie sur la release avec leurs
-sommes SHA-256. Un commit ne porte qu'un tag de version (le `versionCode` en dépend). Pour reprendre
+depuis l'interface GitHub), sur un commit déjà fusionné dans `main` : le workflow refuse les autres.
+`.github/workflows/release.yml` rejoue tests et lint et construit l'APK et l'AAB dans un job sans
+secret, les signe sur une machine neuve sans Gradle, vérifie que leur certificat est bien celui
+attendu (empreinte SHA-256 épinglée dans le workflow), essaie l'APK signé sur un émulateur, puis les
+publie sur la release avec leurs sommes SHA-256. Un commit ne porte qu'un tag de version (le
+`versionCode` en dépend). Pour reprendre
 un tag : `gh workflow run release.yml -f version=v1.2.3`, avec `--ref v1.2.3` en plus si ce tag est
 antérieur aux scripts de contrôle actuels. La release contient :
 
@@ -141,7 +153,7 @@ antérieur aux scripts de contrôle actuels. La release contient :
 | `kodifin-X.Y.Z-mapping.txt` | Lecture des traces d'exception de la version minifiée |
 | `kodifin-X.Y.Z.sha256` | Sommes SHA-256 des autres fichiers |
 
-La variante non signée est construite avant la restauration du keystore. Le tag donne le `versionName`, le nombre de commits le `versionCode`.
+Le tag donne le `versionName`, le nombre de commits le `versionCode`.
 
 Secrets requis (`Settings ▸ Secrets and variables ▸ Actions`) — sans eux, la release échoue :
 

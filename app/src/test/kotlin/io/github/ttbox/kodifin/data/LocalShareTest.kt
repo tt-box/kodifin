@@ -3,7 +3,9 @@ package io.github.ttbox.kodifin.data
 import io.github.ttbox.kodifin.model.LocalMediaServer
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.text.AppException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -22,6 +24,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URI
+import java.util.concurrent.atomic.AtomicInteger
 
 class LocalShareTest {
     private val wifiAddress: InetAddress = InetAddress.getByName("192.168.1.20")
@@ -32,15 +35,27 @@ class LocalShareTest {
         var services = 0
         var stops = 0
         var onStop: () -> Unit = {}
+        var onDescribe: () -> Unit = {}
+        var onStart: () -> Unit = {}
+        val holds = AtomicInteger()
+        val sleeps = AtomicInteger()
         var networks = listOf(LanCandidate(local = true, vpn = false, addresses = listOf(InetAddress.getByName("127.0.0.1"))))
         val content = ByteArray(1000) { it.toByte() }
         override fun takePermission(uri: String): Boolean = grant
         override fun releasePermission(uri: String) { released += uri }
-        override fun describe(uri: String) = DocumentInfo("${uri.substringAfterLast('/')}.mp4", content.size.toLong(), "video/mp4")
+        override fun describe(uri: String): DocumentInfo {
+            onDescribe()
+            return DocumentInfo("${uri.substringAfterLast('/')}.mp4", content.size.toLong(), "video/mp4")
+        }
         override fun openAt(uri: String, offset: Long): InputStream? = null
         override fun openStream(uri: String): InputStream = ByteArrayInputStream(content)
         override fun networks() = networks
-        override fun startService(name: String) { services++ }
+        override fun startService(name: String) {
+            services++
+            onStart()
+        }
+        override fun keepAwake(maxMs: Long) { holds.incrementAndGet() }
+        override fun allowSleep() { sleeps.incrementAndGet() }
         override fun stopService() {
             stops++
             onStop()
@@ -114,6 +129,60 @@ class LocalShareTest {
     }
 
     @Test
+    fun `abandon pendant la lecture des metadonnees, rien n'est publie`() = runBlocking {
+        val previous = share.share("content://docs/1")
+        val job = launch(start = CoroutineStart.LAZY) { share.share("content://docs/2") }
+        backend.onDescribe = { job.cancel() }
+        job.join()
+        assertEquals(listOf("content://docs/2"), backend.released)
+        assertEquals(1, backend.services)
+        // Le partage en cours n'est pas remplacé.
+        assertEquals(200, status(previous.url))
+        assertTrue(share.sharing.value)
+    }
+
+    @Test
+    fun `abandon apres publication, le fichier est retire`() = runBlocking {
+        val job = launch(start = CoroutineStart.LAZY) { share.share("content://docs/1") }
+        backend.onStart = { job.cancel() }
+        job.join()
+        assertEquals(1, backend.services)
+        assertEquals(0, server.publishedCount)
+        assertFalse(share.sharing.value)
+        assertEquals(1, backend.stops)
+        assertEquals(listOf("content://docs/1"), backend.released)
+    }
+
+    @Test
+    fun `eveil demande par un envoi, pas par le partage`() = runBlocking {
+        val file = share.share("content://docs/1")
+        assertEquals(0, backend.holds.get())
+        assertEquals(1000, URI(file.url).toURL().readBytes().size)
+        assertEquals(1, backend.holds.get())
+    }
+
+    @Test
+    fun `eveil prolonge tant que l'envoi lit, rendu a la fin du dernier`() {
+        var now = 0L
+        val guard = SendingGuard(backend) { now }
+        val first = guard.track(ByteArrayInputStream(ByteArray(10)))
+        val second = guard.track(ByteArrayInputStream(ByteArray(10)))
+        first.read()
+        assertEquals(1, backend.holds.get())
+        now += SendingGuard.RENEW_MS
+        first.read(ByteArray(2))
+        assertEquals(2, backend.holds.get())
+        first.close()
+        first.close()
+        assertEquals(0, backend.sleeps.get())
+        second.close()
+        assertEquals(1, backend.sleeps.get())
+        guard.track(ByteArrayInputStream(ByteArray(1))).close()
+        assertEquals(3, backend.holds.get())
+        assertEquals(2, backend.sleeps.get())
+    }
+
+    @Test
     fun `sans reseau local la permission prise est rendue`() {
         backend.networks = emptyList()
         assertThrows(AppException::class.java) { runBlocking { share.share("content://docs/1") } }
@@ -167,6 +236,8 @@ class LocalShareTest {
         assertEquals("video/mp4", mimeTypeOf("video/mp4", "a.mkv"))
         assertEquals(mimeTypeOf(null, "a.mkv"), mimeTypeOf("application/octet-stream", "a.mkv"))
         assertNotEquals("application/octet-stream", mimeTypeOf(null, "a.mkv"))
+        assertEquals("video/x-matroska", mimeTypeOf(null, "Épisode #3.mkv"))
+        assertEquals("video/mp4", mimeTypeOf(null, "Qui a tué Harry ?.MP4"))
         assertEquals("application/octet-stream", mimeTypeOf("inconnu", "sans-extension"))
     }
 

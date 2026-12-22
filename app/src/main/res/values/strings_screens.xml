@@ -141,11 +141,11 @@
     <!-- Clavier Bluetooth (ui/bluetooth) -->
     <string name="bt_keyboard_title">Clavier Bluetooth (essai)</string>
     <string name="bt_keyboard_back">Retour</string>
-    <string name="bt_keyboard_intro">La tablette se présente à la TV comme un clavier Bluetooth avec touches multimédia (profil standard HID). Sur la TV Samsung&#160;: Paramètres › Connexion › Gestionnaire de périphériques externes › Gestionnaire de périphériques d\'entrée › Liste des périphériques Bluetooth, puis choisir cette tablette.</string>
+    <string name="bt_keyboard_intro">Cet appareil se présente à la TV comme un clavier Bluetooth avec touches multimédia (profil standard HID). Sur la TV Samsung&#160;: Paramètres › Connexion › Gestionnaire de périphériques externes › Gestionnaire de périphériques d\'entrée › Liste des périphériques Bluetooth, puis choisir cet appareil.</string>
     <string name="bt_keyboard_status_title">État</string>
     <string name="bt_keyboard_allow_nearby">Autoriser les appareils à proximité</string>
     <string name="bt_keyboard_enable_bluetooth">Activer le Bluetooth</string>
-    <string name="bt_keyboard_make_visible">Rendre la tablette visible (%1$d&#160;min)</string>
+    <string name="bt_keyboard_make_visible">Rendre cet appareil visible (%1$d&#160;min)</string>
     <string name="bt_keyboard_disconnect">Déconnecter</string>
     <string name="bt_keyboard_paired_devices">Appareils appairés</string>
     <string name="bt_keyboard_host_connected">Connecté</string>
@@ -164,7 +164,7 @@
     <string name="bt_keyboard_status_bluetooth_off">Le Bluetooth est désactivé.</string>
     <string name="bt_keyboard_status_connected">Connecté à %1$s&#160;: les touches sont envoyées.</string>
     <string name="bt_keyboard_status_connecting">Connexion à %1$s…</string>
-    <string name="bt_keyboard_status_registered">Déclarée comme clavier. Appairez la tablette depuis la TV, ou connectez un appareil déjà appairé.</string>
+    <string name="bt_keyboard_status_registered">Déclaré comme clavier. Appairez cet appareil depuis la TV, ou connectez une TV déjà appairée.</string>
     <string name="bt_keyboard_status_registering">Déclaration du clavier…</string>
     <!-- Retour de la dernière touche -->
     <string name="bt_keyboard_feedback_sent">Envoyé&#160;: %1$s</string>

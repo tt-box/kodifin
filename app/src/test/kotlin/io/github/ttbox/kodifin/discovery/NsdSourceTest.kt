@@ -241,7 +241,7 @@ class NsdSourceTest {
 class NsdTrackerTest {
     @Test
     fun `state transitions`() {
-        val t = NsdTracker()
+        val t = NsdTracker<Device>()
         assertTrue(t.found("a"))
         assertFalse(t.found("a"))
         assertNull(t.resolved("inconnu", device("x")))
@@ -256,7 +256,7 @@ class NsdTrackerTest {
 
     @Test
     fun `watchers are closed on loss, replacement, late attach and closeAll`() {
-        val t = NsdTracker()
+        val t = NsdTracker<Device>()
         val closed = mutableListOf<String>()
         fun watcher(id: String) = AutoCloseable { closed += id }
 

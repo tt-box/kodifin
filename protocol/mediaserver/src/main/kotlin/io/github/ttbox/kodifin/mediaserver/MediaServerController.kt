@@ -517,7 +517,10 @@ class MediaServerController(
         // Après le dernier élément, « suivant » ne relance pas la fin de la file.
         if (offset > 0 && current == queue.lastIndex) return false
         val (ids, start) = queueWindow(queue.map { it.id }, index)
-        withSession { client.play(it, "PlayNow", ids, startIndex = start) }
+        withSession {
+            client.play(it, "PlayNow", ids, startIndex = start)
+            launched(it)
+        }
         return true
     }
 
@@ -833,7 +836,7 @@ class MediaServerController(
     /**
      * Contenu de [parentId]. Une saison déjà rencontrée (série en cours, parcours d'une série,
      * recherche) est listée par `GET /Shows/{seriesId}/Episodes?seasonId=…`, dans l'ordre des
-     * épisodes ; tout autre dossier par la route générique (`ParentId`, tri par nom).
+     * épisodes ; tout autre dossier par la route générique ([contentsOf]).
      */
     override suspend fun browse(parentId: String, offset: Int, limit: Int): List<MediaEntry> {
         val uid = requireUserId()
@@ -858,20 +861,36 @@ class MediaServerController(
                 return learn(sorted).map { it.toEntry(withSeriesName = false) }
             }
         }
-        val query = mapOf("ParentId" to parentId, "SortBy" to "SortName", "SortOrder" to "Ascending") + paging + ITEM_FIELDS
+        val query = contentsOf(parentId) + paging + ITEM_FIELDS
         return learn(withAuth { client.items(uid, query) }.items).map { it.toEntry() }
     }
 
+    private fun contentsOf(parentId: String): Map<String, String> {
+        val byName = mapOf("SortBy" to "SortName", "SortOrder" to "Ascending")
+        return when (specialContainers[parentId]) {
+            // Un artiste issu des étiquettes n'est le dossier parent d'aucun album.
+            "MusicArtist" -> mapOf("ArtistIds" to parentId, "Recursive" to "true", "IncludeItemTypes" to "MusicAlbum") + byName
+            // Le serveur applique l'ordre de la liste ou celui choisi pour la collection.
+            "Playlist", "BoxSet" -> mapOf("ParentId" to parentId)
+            else -> mapOf("ParentId" to parentId) + byName
+        }
+    }
+
+    /** Type des éléments rencontrés que [contentsOf] ne parcourt pas comme un dossier. */
+    private val specialContainers = ConcurrentHashMap<String, String>()
+
     private val seasonSeries = ConcurrentHashMap<String, String>()
 
-    /** Retient type de média (pour [play]) et rattachement des saisons ; ignore les éléments sans id. */
+    /** Retient type de média (pour [play]), rattachement des saisons et [specialContainers] ; ignore les éléments sans id. */
     private fun learn(items: List<ItemDto>): List<ItemDto> {
         val valid = items.filter { it.id.isNotBlank() }
         if (knownMediaTypes.size > MAX_KNOWN_TYPES) knownMediaTypes.clear()
         if (seasonSeries.size > MAX_KNOWN_TYPES) seasonSeries.clear()
+        if (specialContainers.size > MAX_KNOWN_TYPES) specialContainers.clear()
         valid.forEach { item ->
             // « Unknown » : annoncé pour les dossiers (série, album…), que le serveur sait développer.
             item.mediaType?.takeIf { it.isNotBlank() && !it.equals("Unknown", true) }?.let { knownMediaTypes[item.id] = it }
+            item.type?.takeIf { it in SPECIAL_CONTAINER_TYPES }?.let { specialContainers[item.id] = it }
             val series = item.seriesId?.takeIf { it.isNotBlank() }
             if (series != null && item.type == "Season") seasonSeries[item.id] = series
             val season = item.seasonId?.takeIf { it.isNotBlank() }
@@ -1052,6 +1071,8 @@ class MediaServerController(
         private const val MAX_POLL_SLOWDOWN = 4
 
         private const val MAX_KNOWN_TYPES = 2_000
+
+        private val SPECIAL_CONTAINER_TYPES = setOf("MusicArtist", "Playlist", "BoxSet")
 
         internal const val INFO_COMMAND = "ToggleOsdMenu"
 

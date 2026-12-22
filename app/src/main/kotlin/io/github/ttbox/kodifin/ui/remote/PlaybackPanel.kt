@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.ttbox.kodifin.model.MediaDetails
@@ -78,7 +79,7 @@ fun PlaybackDetails(
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (features.tracks) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.remote_tracks_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.remote_tracks_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).semantics { heading() })
                 val refreshLabel = stringResource(R.string.remote_tracks_refresh)
                 WithTooltip(refreshLabel) { IconButton(onClick = actions.refresh) { Icon(Icons.Filled.Refresh, contentDescription = refreshLabel) } }
             }

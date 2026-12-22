@@ -75,11 +75,15 @@ interface SpeechRecognizerPort {
     }
 }
 
-/** Titre identique (hors accents et casse), ou seul résultat lisible qui contient la demande ; sinon la recherche s'ouvre. */
+/**
+ * Seul titre identique (hors accents et casse), à défaut seul résultat lisible qui contient la demande. `null` :
+ * à l'utilisateur de choisir, y compris entre deux homonymes (film et son remake).
+ */
 fun pickPlayable(query: String, results: List<MediaEntry>): MediaEntry? {
     val q = normalizeVoice(query)
     if (q.isEmpty()) return null
     val playable = results.filterNot { it.browsable }
-    playable.firstOrNull { normalizeVoice(it.title) == q }?.let { return it }
+    val exact = playable.filter { normalizeVoice(it.title) == q }
+    if (exact.isNotEmpty()) return exact.singleOrNull()
     return playable.filter { normalizeVoice(it.title).contains(q) }.singleOrNull()
 }

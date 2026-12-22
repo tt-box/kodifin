@@ -97,15 +97,18 @@ fun formatHms(positionMs: Long): String {
     return String.format(Locale.ROOT, "%02d:%02d:%02d", h, m, s)
 }
 
-/** 0 si le format est invalide (composante négative, non numérique ou non finie comprise). */
-fun parseHms(value: String?): Long {
-    if (value.isNullOrBlank()) return 0
+/** 0 si le format est invalide ; voir [parseHmsOrNull] pour distinguer une position nulle d'une position inconnue. */
+fun parseHms(value: String?): Long = parseHmsOrNull(value) ?: 0
+
+/** `null` si le format est invalide (composante négative, non numérique ou non finie comprise). */
+fun parseHmsOrNull(value: String?): Long? {
+    if (value.isNullOrBlank()) return null
     val parts = value.trim().split(":")
-    if (parts.size != 3) return 0
-    val h = parts[0].toLongOrNull() ?: return 0
-    val m = parts[1].toLongOrNull() ?: return 0
-    val s = parts[2].toDoubleOrNull() ?: return 0
-    if (h < 0 || m < 0 || !s.isFinite() || s < 0) return 0
+    if (parts.size != 3) return null
+    val h = parts[0].toLongOrNull() ?: return null
+    val m = parts[1].toLongOrNull() ?: return null
+    val s = parts[2].toDoubleOrNull() ?: return null
+    if (h < 0 || m < 0 || !s.isFinite() || s < 0) return null
     return h * 3_600_000 + m * 60_000 + (s * 1000).toLong()
 }
 

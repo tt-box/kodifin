@@ -391,7 +391,7 @@ private fun DPadArrow(
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         // Flèche indisponible pour cet appareil : grisée (opacité Material des contenus désactivés).
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant.let { if (key in keys) it else it.copy(alpha = DISABLED_CONTENT_ALPHA) },
-        modifier = modifier.size(size),
+        modifier = modifier.size(size).semantics { role = Role.Button },
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = label, modifier = Modifier.size(size * 0.6f))
@@ -435,9 +435,35 @@ fun TransportGrid(
     }
 }
 
+internal data class TransportLayout(
+    val main: Dp,
+    val side: Dp,
+    /** Arrêt et sauts sous précédent / lecture / suivant. */
+    val twoRows: Boolean,
+)
+
+/**
+ * Tailles des touches de lecture pour une largeur [width] : nominales, puis réduites jusqu'à 48 dp,
+ * puis sur deux rangées (la dernière touche, Stop, serait sinon écrasée). [sideButtons] : touches de saut présentes.
+ */
+internal fun transportLayout(width: Dp, sideButtons: Boolean): TransportLayout {
+    val count = if (sideButtons) 5 else 3
+    val main = if (sideButtons) 68.dp else 80.dp
+    val side = if (sideButtons) 52.dp else 64.dp
+    val nominal = main + side * count
+    if (width >= nominal) return TransportLayout(main, side, twoRows = false)
+    val smallSide = (side * (width / nominal)).coerceAtLeast(MIN_TOUCH)
+    val smallMain = width - smallSide * count
+    if (smallMain >= MIN_MAIN_TRANSPORT) return TransportLayout(smallMain, smallSide, twoRows = false)
+    return TransportLayout(68.dp, 52.dp, twoRows = true)
+}
+
+/** En deçà, Lecture ne se distinguerait plus de ses voisines. */
+private val MIN_MAIN_TRANSPORT = 56.dp
+
 /**
  * Sans saut relatif, −30/+30 cèdent la place au retour / à l'avance rapides ; avec les flèches
- * gauche/droite, ils disparaissent ([showsSeekButtons]). Moins de touches, plus grandes.
+ * gauche/droite, ils disparaissent ([showsSeekButtons]). Moins de touches, plus grandes ([transportLayout]).
  */
 @Composable
 fun TransportRow(
@@ -448,32 +474,53 @@ fun TransportRow(
     modifier: Modifier = Modifier,
 ) {
     val seekButtons = showsSeekButtons(seekStep, keys)
-    val sideButtons = seekButtons || !seekStep
-    val size = if (sideButtons) 52.dp else 64.dp
-    Row(
-        modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        KeyButton(Icons.Filled.SkipPrevious, stringResource(R.string.remote_key_previous), RemoteKey.PREVIOUS, keys, actions.press, size = size)
-        if (seekButtons) {
-            RemoteIconButton(Icons.Filled.Replay30, stringResource(R.string.remote_key_back_30), { actions.seekBy(-SEEK_STEP_MS) }, size = size)
-        } else if (!seekStep) {
-            KeyButton(Icons.Filled.FastRewind, stringResource(R.string.remote_key_rewind), RemoteKey.REWIND, keys, actions.press, size = size)
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val layout = transportLayout(maxWidth, sideButtons = seekButtons || !seekStep)
+        val size = layout.side
+        val previous = @Composable {
+            KeyButton(Icons.Filled.SkipPrevious, stringResource(R.string.remote_key_previous), RemoteKey.PREVIOUS, keys, actions.press, size = size)
         }
-        KeyButton(
-            if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            stringResource(if (isPlaying) R.string.remote_key_pause else R.string.remote_key_play),
-            RemoteKey.PLAY_PAUSE, keys, actions.press, size = if (sideButtons) 68.dp else 80.dp, emphasized = true,
-        )
-        if (seekButtons) {
-            RemoteIconButton(Icons.Filled.Forward30, stringResource(R.string.remote_key_forward_30), { actions.seekBy(SEEK_STEP_MS) }, size = size)
-        } else if (!seekStep) {
-            KeyButton(Icons.Filled.FastForward, stringResource(R.string.remote_key_fast_forward), RemoteKey.FAST_FORWARD, keys, actions.press, size = size)
+        val back = @Composable {
+            if (seekButtons) {
+                RemoteIconButton(Icons.Filled.Replay30, stringResource(R.string.remote_key_back_30), { actions.seekBy(-SEEK_STEP_MS) }, size = size)
+            } else if (!seekStep) {
+                KeyButton(Icons.Filled.FastRewind, stringResource(R.string.remote_key_rewind), RemoteKey.REWIND, keys, actions.press, size = size)
+            }
         }
-        KeyButton(Icons.Filled.SkipNext, stringResource(R.string.remote_key_next), RemoteKey.NEXT, keys, actions.press, size = size)
-        KeyButton(Icons.Filled.Stop, stringResource(R.string.remote_key_stop), RemoteKey.STOP, keys, actions.press, size = size)
+        val playPause = @Composable {
+            KeyButton(
+                if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                stringResource(if (isPlaying) R.string.remote_key_pause else R.string.remote_key_play),
+                RemoteKey.PLAY_PAUSE, keys, actions.press, size = layout.main, emphasized = true,
+            )
+        }
+        val forward = @Composable {
+            if (seekButtons) {
+                RemoteIconButton(Icons.Filled.Forward30, stringResource(R.string.remote_key_forward_30), { actions.seekBy(SEEK_STEP_MS) }, size = size)
+            } else if (!seekStep) {
+                KeyButton(Icons.Filled.FastForward, stringResource(R.string.remote_key_fast_forward), RemoteKey.FAST_FORWARD, keys, actions.press, size = size)
+            }
+        }
+        val next = @Composable {
+            KeyButton(Icons.Filled.SkipNext, stringResource(R.string.remote_key_next), RemoteKey.NEXT, keys, actions.press, size = size)
+        }
+        val stop = @Composable {
+            KeyButton(Icons.Filled.Stop, stringResource(R.string.remote_key_stop), RemoteKey.STOP, keys, actions.press, size = size)
+        }
+        if (layout.twoRows) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ButtonsRow { previous(); playPause(); next() }
+                ButtonsRow { back(); stop(); forward() }
+            }
+        } else {
+            ButtonsRow { previous(); back(); playPause(); forward(); next(); stop() }
+        }
     }
+}
+
+@Composable
+private fun ButtonsRow(buttons: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) { buttons() }
 }
 
 /** Curseur si l'appareil publie son volume ; sinon volume − et volume +. */

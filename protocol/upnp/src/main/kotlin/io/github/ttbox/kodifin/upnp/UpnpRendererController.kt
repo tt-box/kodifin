@@ -27,6 +27,7 @@ import io.github.ttbox.kodifin.model.RemoteKey
 import io.github.ttbox.kodifin.model.fetchString
 import io.github.ttbox.kodifin.model.formatHms
 import io.github.ttbox.kodifin.model.parseHms
+import io.github.ttbox.kodifin.model.parseHmsOrNull
 import io.github.ttbox.kodifin.model.requireKey
 import io.github.ttbox.kodifin.model.SsdpResponse
 import io.github.ttbox.kodifin.model.canonicalHost
@@ -196,10 +197,12 @@ class UpnpRendererController(
         avTransport("Seek", "Unit" to "REL_TIME", "Target" to formatHms(positionMs.coerceAtLeast(0)))
     }
 
+    /** Une position illisible lève une erreur plutôt que de sauter depuis le début. */
     override suspend fun seekBy(deltaMs: Long) {
         val position = avTransport("GetPositionInfo")
         val duration = parseHms(position["TrackDuration"])
-        val target = parseHms(position["RelTime"]) + deltaMs
+        val current = parseHmsOrNull(position["RelTime"]) ?: throw RemoteException(RemoteError.UnexpectedResponse("UPnP"))
+        val target = current + deltaMs
         seekTo(if (duration > 0) target.coerceAtMost(duration - 1_000) else target)
     }
 
@@ -248,7 +251,8 @@ class UpnpRendererController(
         val info = avTransport("GetMediaInfo")
         val uri = info["CurrentURI"]?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: return null
         val position = avTransport("GetPositionInfo")
-        val title = (position["TrackMetaData"] ?: info["CurrentURIMetaData"])?.let(::didlInfo)?.title
+        val title = listOf(position["TrackMetaData"], info["CurrentURIMetaData"])
+            .firstNotNullOfOrNull { metadata -> metadata?.let(::didlInfo)?.title }
         return TransferableMedia(uri, title, positionMs = parseHms(position["RelTime"]))
     }
 

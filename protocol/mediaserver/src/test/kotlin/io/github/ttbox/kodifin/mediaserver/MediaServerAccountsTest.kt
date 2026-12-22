@@ -19,12 +19,17 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class MediaServerAccountsTest {
     private lateinit var server: MockWebServer
     private val http = OkHttpClient()
     private val sleeps = mutableListOf<Long>()
+    private val time = TestTimeSource()
 
     @Before
     fun setUp() {
@@ -42,7 +47,16 @@ class MediaServerAccountsTest {
         MediaServerClient(http, server.url(path).toString(), flavor, "dev-1")
 
     private fun quickConnect(client: MediaServerClient, timeoutMs: Long = 9_000) =
-        QuickConnect(client, pollIntervalMs = 3_000, timeoutMs = timeoutMs, sleep = { sleeps += it })
+        QuickConnect(
+            client,
+            pollIntervalMs = 3_000,
+            timeoutMs = timeoutMs,
+            sleep = {
+                sleeps += it
+                time += it.milliseconds
+            },
+            timeSource = time,
+        )
 
     private fun assertNoMoreRequests() = assertNull(server.takeRequest(100, TimeUnit.MILLISECONDS))
 
@@ -227,6 +241,47 @@ class MediaServerAccountsTest {
         assertEquals(1, sleeps.size)
         server.awaitRequest()
         assertNoMoreRequests()
+    }
+
+    @Test
+    fun `transient failures do not lose the request`() = runTest {
+        var calls = 0
+        val flaky = http.newBuilder().addInterceptor { chain ->
+            if (++calls == 1) throw IOException("Wi-Fi perdu") else chain.proceed(chain.request())
+        }.build()
+        val client = MediaServerClient(flaky, server.url("").toString(), MediaServerFlavor.JELLYFIN, "dev-1")
+        server.enqueue(MockResponse.Builder().code(503).build())
+        server.enqueue(json("""{"Secret":"s","Code":"1","Authenticated":true}"""))
+        server.enqueue(MockResponse.Builder().code(502).build()) // échange du secret
+        server.enqueue(json("""{"Secret":"s","Code":"1","Authenticated":true}"""))
+        server.enqueue(json("""{"AccessToken":"tok-qc","User":{"Id":"u9","Name":"Alice"}}"""))
+
+        assertEquals("tok-qc", quickConnect(client, timeoutMs = 60_000).awaitApproval(QuickConnectDto("s", "1")).accessToken)
+        assertEquals(4, sleeps.size)
+    }
+
+    @Test
+    fun `slow failing calls count towards the deadline`() = runTest {
+        var calls = 0
+        val slow = http.newBuilder().addInterceptor {
+            calls++
+            time += 30.seconds
+            throw IOException("délai")
+        }.build()
+        val client = MediaServerClient(slow, server.url("").toString(), MediaServerFlavor.JELLYFIN, "dev-1")
+        expectFailure<QuickConnectExpiredException> { quickConnect(client, timeoutMs = 60_000).awaitApproval(QuickConnectDto("s", "1")) }
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun `unexpected or refused answers stop the wait at once`() = runTest {
+        server.enqueue(MockResponse.Builder().body("<html/>").build())
+        val unexpected = expectFailure<RemoteException> { quickConnect(client()).awaitApproval(QuickConnectDto("s", "1")) }
+        assertEquals(RemoteError.UnexpectedResponse("Jellyfin"), unexpected.reason)
+        server.enqueue(MockResponse.Builder().code(403).build())
+        val refused = expectFailure<HttpStatusException> { quickConnect(client()).awaitApproval(QuickConnectDto("s", "1")) }
+        assertEquals(403, refused.code)
+        assertEquals(2, server.requestCount)
     }
 
     @Test

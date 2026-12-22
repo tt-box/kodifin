@@ -17,7 +17,7 @@ enum class RemoteLayout {
 
 /** Pages de la télécommande. [shortRes] : libellé d'onglet ; [labelRes] : description complète. */
 enum class RemoteTab(@param:StringRes val shortRes: Int, @param:StringRes val labelRes: Int) {
-    REMOTE(R.string.remote_tab_remote, R.string.remote_tab_remote),
+    REMOTE(R.string.remote_tab_remote_short, R.string.remote_tab_remote),
     NOW_PLAYING(R.string.remote_tab_now_playing_short, R.string.remote_tab_now_playing),
     INFO(R.string.remote_tab_info_short, R.string.remote_tab_info),
     QUEUE(R.string.remote_tab_queue_short, R.string.remote_tab_queue),
@@ -75,6 +75,19 @@ object RemoteLayouts {
         if (features.queue || features.series) add(RemoteTab.QUEUE)
         if (features.library) add(RemoteTab.LIBRARY)
     }
+
+    /**
+     * Libellés entiers dans des onglets de largeur égale ([padding] de chaque côté du texte) ; sinon,
+     * icônes seules plutôt que des mots tronqués. Même unité pour toutes les largeurs.
+     */
+    fun labelsFit(rowWidth: Float, labelWidths: List<Float>, padding: Float): Boolean =
+        labelWidths.all { it + 2 * padding <= rowWidth / labelWidths.size }
+
+    /**
+     * Hauteur du pavé dans une page haute de [viewport] : la place laissée par les [others], sans
+     * descendre sous [min] (Retour et Accueil disparaîtraient) ; la page défile alors.
+     */
+    fun padHeight(viewport: Int, others: Int, min: Int): Int = (viewport - others).coerceAtLeast(min)
 
     /** Onglet choisi s'il existe dans cette disposition, sinon le premier. */
     fun selectedTab(tabs: List<RemoteTab>, chosen: RemoteTab?): RemoteTab? = chosen?.takeIf { it in tabs } ?: tabs.firstOrNull()

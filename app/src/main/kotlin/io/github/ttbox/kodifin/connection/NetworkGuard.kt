@@ -15,6 +15,9 @@ interface NetworkInfo {
     fun currentSsid(): String?
 
     fun canReadSsid(): Boolean
+
+    /** Wi-Fi ou Ethernet, y compris sous un VPN ; `null` sans réseau local. */
+    fun link(): NetworkLink? = null
 }
 
 sealed interface NetworkCheck {

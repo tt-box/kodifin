@@ -12,12 +12,16 @@ import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 
 class PlexRobustnessTest {
     private lateinit var server: MockWebServer
@@ -150,6 +154,81 @@ class PlexRobustnessTest {
     }
 
     @Test
+    fun `unreadable timeline is not read again at each volume key`() = runTest {
+        server.enqueue(MockResponse.Builder().code(404).build())
+        repeat(2) { server.enqueue(MockResponse.Builder().build()) }
+        val controller = player()
+        controller.send(RemoteKey.VOLUME_UP)
+        time += PlexController.VOLUME_CACHE * 2
+        controller.send(RemoteKey.VOLUME_UP)
+        assertEquals("/player/timeline/poll", server.awaitRequest().url.encodedPath)
+        assertEquals("60", server.awaitRequest().url.queryParameter("volume"))
+        assertEquals("70", server.awaitRequest().url.queryParameter("volume"))
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun `silent timeline delays a volume key for a short time only`() = runTest {
+        server.enqueue(MockResponse.Builder().headersDelay(8, TimeUnit.SECONDS).build())
+        server.enqueue(MockResponse.Builder().build())
+        val start = TimeSource.Monotonic.markNow()
+        player().send(RemoteKey.VOLUME_UP)
+        assertTrue("touche retardée de ${start.elapsedNow()}", start.elapsedNow() < 6.seconds)
+        server.awaitRequest()
+        assertEquals("60", server.awaitRequest().url.queryParameter("volume"))
+    }
+
+    @Test
+    fun `known player switched off fails to connect`() = runTest {
+        val controller = player()
+        server.close()
+        val e = expectFailure<RemoteException> { controller.connect() }
+        assertTrue("${e.reason}", e.reason is RemoteError.Unreachable)
+    }
+
+    @Test
+    fun `known player is connected as soon as it answers`() = runTest {
+        server.enqueue(MockResponse.Builder().code(404).build())
+        server.enqueue(MockResponse.Builder().body("<MediaContainer/>").build())
+        server.enqueue(MockResponse.Builder().build())
+        val controller = player()
+        repeat(2) { controller.connect() }
+        controller.send(RemoteKey.SELECT)
+        repeat(2) { assertEquals("/resources", server.awaitRequest().url.encodedPath) }
+        assertEquals("abc", server.awaitRequest().headers["X-Plex-Target-Client-Identifier"])
+    }
+
+    @Test
+    fun `unknown player needs a usable identifier`() = runTest {
+        val controller = player(extras = emptyMap(), id = "PLEX:10.0.0.8:32500")
+        for (body in listOf("<MediaContainer/>", """<MediaContainer><Player machineIdentifier="télé"/></MediaContainer>""")) {
+            server.enqueue(MockResponse.Builder().body(body).build())
+            assertEquals(RemoteError.UnexpectedResponse("Plex"), expectFailure<RemoteException> { controller.connect() }.reason)
+        }
+        server.enqueue(MockResponse.Builder().code(404).build())
+        assertEquals(RemoteError.Http(404), expectFailure<RemoteException> { controller.connect() }.reason)
+    }
+
+    @Test
+    fun `identifier or token refused by http headers is a typed error without the token`() = runTest {
+        val identifier = expectFailure<RemoteException> { player(mapOf("clientIdentifier" to "télé")).send(RemoteKey.SELECT) }
+        assertEquals(RemoteError.UnexpectedResponse("Plex"), identifier.reason)
+
+        val account = PlexAccount(OkHttpClient(), identity, server.url("/").toString())
+        val calls = listOf<suspend () -> Unit>(
+            { player(mapOf("clientIdentifier" to "abc", "token" to "jetoné")).send(RemoteKey.SELECT) },
+            { account.homeUsers("jetoné") },
+            { account.switchHomeUser("jetoné", "aa11") },
+        )
+        for (call in calls) {
+            val e = expectFailure<RemoteException> { call() }
+            assertEquals(RemoteError.SessionExpired, e.reason)
+            assertFalse(generateSequence<Throwable>(e) { it.cause }.any { "jeton" in it.toString() })
+        }
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
     fun `negative seek is clamped`() = runTest {
         server.enqueue(timeline(20))
         server.enqueue(MockResponse.Builder().build())
@@ -186,6 +265,7 @@ class PlexRobustnessTest {
     fun `gdm parsing rejects blank identifiers and invalid ports`() {
         val base = "HTTP/1.0 200 OK\r\nContent-Type: plex/media-player\r\nName: TV\r\n"
         assertNull(PlexController.parseGdm(base + "Resource-Identifier: \r\n", "10.0.0.8"))
+        assertNull(PlexController.parseGdm(base + "Resource-Identifier: télé\r\n", "10.0.0.8"))
         val device = PlexController.parseGdm(base + "Resource-Identifier: id1\r\nPort: 99999\r\n", "10.0.0.8")!!
         assertEquals(32500, device.port)
     }

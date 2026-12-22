@@ -46,6 +46,25 @@ class AndroidNetworkInfo(context: Context) : NetworkInfo {
         return NetworkGuard.normalizeSsid(fromCaps) ?: legacySsid()
     }
 
+    override fun link(): NetworkLink? {
+        val manager = connectivity ?: return null
+        // Seule liste synchrone de tous les réseaux : avec un VPN, le réseau actif est le tunnel.
+        @Suppress("DEPRECATION")
+        val networks = listOfNotNull(manager.activeNetwork) + manager.allNetworks
+        val local = networks.firstOrNull { network ->
+            val caps = manager.getNetworkCapabilities(network)
+            caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+                (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+        } ?: return null
+        val link = manager.getLinkProperties(local) ?: return null
+        return NetworkLink(
+            gateways = link.routes.filter { it.isDefaultRoute }.mapNotNull { it.gateway }.filterNot { it.isAnyLocalAddress },
+            addresses = link.linkAddresses.map { it.address to it.prefixLength },
+            dnsServers = link.dnsServers,
+            domains = link.domains,
+        )
+    }
+
     @Suppress("DEPRECATION")
     private fun legacySsid(): String? = NetworkGuard.normalizeSsid(wifi?.connectionInfo?.ssid)
 }

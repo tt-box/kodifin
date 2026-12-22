@@ -41,6 +41,8 @@ data class AppSettings(
     val startScreen: StartScreen = StartScreen.PLAYING,
     /** Dernière télécommande choisie par l'utilisateur. */
     val lastDeviceId: String? = null,
+    /** Empreintes ([io.github.ttbox.kodifin.connection.KnownNetworks]), la plus récente en dernier. */
+    val knownNetworks: List<String> = emptyList(),
 )
 
 interface SettingsStore {
@@ -89,6 +91,9 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
         internal val START_SCREEN = stringPreferencesKey("start_screen")
         internal val LAST_DEVICE_ID = stringPreferencesKey("last_device_id")
 
+        /** Séparées par des virgules : un ensemble de Preferences ne garde pas l'ordre. */
+        internal val KNOWN_NETWORKS = stringPreferencesKey("known_networks")
+
         const val FILE_NAME = "kodifin_settings"
 
         private inline fun <reified E : Enum<E>> Preferences.enumOr(key: Preferences.Key<String>, default: E): E =
@@ -117,6 +122,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
                 assistant = prefs[ASSISTANT_ENABLED] ?: defaults.assistant,
                 startScreen = prefs.enumOr(START_SCREEN, defaults.startScreen),
                 lastDeviceId = prefs[LAST_DEVICE_ID],
+                knownNetworks = prefs[KNOWN_NETWORKS].orEmpty().split(',').filter { it.isNotEmpty() },
             )
         }
 
@@ -135,6 +141,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) : SettingsSt
             prefs[ASSISTANT_ENABLED] = s.assistant
             prefs[START_SCREEN] = s.startScreen.name
             if (s.lastDeviceId == null) prefs.remove(LAST_DEVICE_ID) else prefs[LAST_DEVICE_ID] = s.lastDeviceId
+            prefs[KNOWN_NETWORKS] = s.knownNetworks.joinToString(",")
         }
 
         /** Un seul par processus, fichier corrompu remplacé. */

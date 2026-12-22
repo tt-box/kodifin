@@ -24,6 +24,7 @@ import io.github.ttbox.kodifin.model.RemoteException
 import kotlinx.coroutines.NonCancellable
 import kotlin.coroutines.ContinuationInterceptor
 import kotlinx.coroutines.isActive
+import io.github.ttbox.kodifin.connection.KnownNetworks
 import io.github.ttbox.kodifin.connection.NetworkChanges
 import io.github.ttbox.kodifin.connection.NetworkCheck
 import io.github.ttbox.kodifin.connection.NetworkGuard
@@ -76,6 +77,7 @@ import io.github.ttbox.kodifin.text.AppException
 import io.github.ttbox.kodifin.text.UiText
 import io.github.ttbox.kodifin.text.text
 import io.github.ttbox.kodifin.text.toUiText
+import io.github.ttbox.kodifin.ui.RemoteRoute
 
 data class RemoteUiState(
     val device: Device? = null,
@@ -141,6 +143,12 @@ interface RemoteDependencies {
     /** Changements de réseau : la restriction est revérifiée sans attendre le prochain envoi. */
     val networkChanges: NetworkChanges get() = NetworkChanges.None
 
+    /** Une connexion demandée par l'utilisateur a réussi sur le réseau actuel ([KnownNetworks]). */
+    suspend fun rememberNetwork() {}
+
+    /** Faux : ses identifiants ne partent pas sur le réseau actuel sans geste de l'utilisateur ([KnownNetworks]). */
+    suspend fun mayReconnect(device: Device): Boolean = true
+
     /** Portée qui survit au ViewModel : sert à fermer la connexion après sa destruction. */
     val backgroundScope: CoroutineScope
 
@@ -160,6 +168,9 @@ fun AppContainer.remoteDependencies(
     networkInfo: NetworkInfo? = null,
     changes: NetworkChanges = NetworkChanges.None,
 ): RemoteDependencies = object : RemoteDependencies {
+    private val knownNetworks = KnownNetworks(settings, networkInfo, plexLinked = { devices.plexLinked.first() })
+    override suspend fun rememberNetwork() = knownNetworks.rememberCurrent()
+    override suspend fun mayReconnect(device: Device) = knownNetworks.mayContact(device)
     override val network: NetworkInfo? get() = networkInfo
     override val networkChanges: NetworkChanges get() = changes
     override suspend fun loadDevice(id: String) = devices.get(id)
@@ -258,15 +269,22 @@ class RemoteViewModel(
     init {
         // Partage lancé depuis une autre télécommande ou arrêté depuis la notification.
         viewModelScope.launch { deps.localShare?.sharing?.collect { on -> _state.update { it.copy(sharing = on) } } }
-        connect()
+        connect(asked = openedByUser())
         // Les relevés périodiques des contrôleurs partent sans passer par la vérification.
         viewModelScope.launch { deps.networkChanges.changes().collect { networkStillAllowed() } }
+    }
+
+    /** Faux aussi pour un écran recréé par le système après la mort du processus : l'ouverture demandée a déjà eu lieu. */
+    private fun openedByUser(): Boolean {
+        if (savedState.get<Boolean>(KEY_AUTOMATIC) == true || savedState.get<Boolean>(KEY_OPENED) == true) return false
+        savedState[KEY_OPENED] = true
+        return true
     }
 
     /** Ignoré si une tentative est déjà en cours (double appui). */
     fun retry() {
         if (connectJob?.isActive == true) return
-        connect()
+        connect(asked = true)
     }
 
     /** Wake-on-LAN puis, si déconnecté, plusieurs tentatives le temps que l'appareil démarre. */
@@ -286,7 +304,7 @@ class RemoteViewModel(
             _messages.trySend(UiText.Res(R.string.remote_wake_sent, device.name))
             if (!_state.value.connected) {
                 connectJob?.cancel()
-                connect(afterWake = true)
+                connect(asked = true, awakened = true)
             }
         }
     }
@@ -360,7 +378,11 @@ class RemoteViewModel(
         }
     }
 
-    private fun connect(afterWake: Boolean = false) {
+    /**
+     * [asked] : geste de l'utilisateur, qui seul autorise le réveil automatique et fait retenir le réseau.
+     * [awakened] : signal de réveil déjà envoyé.
+     */
+    private fun connect(asked: Boolean = false, awakened: Boolean = false) {
         reconnectOnForeground = false
         resumedObservation = false
         connectJob = viewModelScope.launch {
@@ -411,9 +433,22 @@ class RemoteViewModel(
                     }
                     is NetworkCheck.Allowed -> check.warning?.let { _messages.trySend(it) }
                 }
-                val autoWake = DeviceOptions.autoWake(device)
+                if (!asked && !withContext(io) { deps.mayReconnect(device) }) {
+                    reconnectOnForeground = true
+                    _state.update {
+                        it.copy(
+                            connecting = false,
+                            connectionError = Diagnosis(
+                                UiText.Res(R.string.remote_unknown_network),
+                                UiText.Res(R.string.remote_unknown_network_hint),
+                            ),
+                        )
+                    }
+                    return@launch
+                }
+                val autoWake = asked && !awakened && DeviceOptions.autoWake(device)
                 if (autoWake) sendWake(device)
-                val attempts = if (autoWake || afterWake) WAKE_ATTEMPTS else 1
+                val attempts = if (autoWake || awakened) WAKE_ATTEMPTS else 1
                 // Déchiffrement des secrets (Keystore) hors du thread principal. Création non
                 // interruptible : un contrôleur obtenu après une annulation (dont le résultat de
                 // withContext serait perdu) est retenu ici puis libéré.
@@ -449,6 +484,7 @@ class RemoteViewModel(
                 loadPowerActions(c)
                 refreshTargets()
                 visiblePanels.forEach(::refreshPanel)
+                if (asked) rememberNetwork()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -485,6 +521,16 @@ class RemoteViewModel(
                 if (attempt == attempts - 1 || isDefinitiveConnectError(e)) throw e
                 delay(wakeRetryDelayMs)
             }
+        }
+    }
+
+    private suspend fun rememberNetwork() {
+        try {
+            withContext(io) { deps.rememberNetwork() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Échec d'écriture locale : le réseau sera retenu à la prochaine connexion demandée.
         }
     }
 
@@ -909,6 +955,10 @@ class RemoteViewModel(
 
     private companion object {
         const val KEY_URL_SENT = "shared_url_sent"
+        const val KEY_OPENED = "opened_by_user"
+
+        /** Argument de navigation, que le [SavedStateHandle] de l'écran contient d'office. */
+        val KEY_AUTOMATIC = RemoteRoute::automatic.name
         const val DISCONNECT_TIMEOUT_MS = 5_000L
         const val PLAYBACK_RETRY_DELAY_MS = 3_000L
 

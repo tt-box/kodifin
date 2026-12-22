@@ -52,6 +52,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
@@ -63,11 +65,14 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.ttbox.kodifin.AppContainer
 import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.container
+import io.github.ttbox.kodifin.model.RemoteError
+import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.plex.PlexAccount
 import io.github.ttbox.kodifin.plex.PlexHomeUser
 import io.github.ttbox.kodifin.text.UiText
 import io.github.ttbox.kodifin.text.toUiText
 import io.github.ttbox.kodifin.ui.text.asString
+import io.github.ttbox.kodifin.ui.text.saveErrorText
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -152,6 +157,11 @@ class PlexLinkViewModel(
     private val _state = MutableStateFlow<PlexLinkState>(PlexLinkState.Idle)
     val state: StateFlow<PlexLinkState> = _state
 
+    private val _unlinkError = MutableStateFlow<UiText?>(null)
+
+    /** Compte toujours lié parce que l'effacement du jeton a échoué ; `null` : rien à signaler. */
+    val unlinkError: StateFlow<UiText?> = _unlinkError
+
     init {
         viewModelScope.launch {
             if (deps.plexLinked.first()) _state.value = PlexLinkState.Linked
@@ -176,7 +186,7 @@ class PlexLinkViewModel(
             _state.value = PlexLinkState.WaitingForCode(pin.code)
             repeat(maxPolls) { // 150 × 2 s : environ 5 minutes
                 delay(pollIntervalMs)
-                val token = withContext(io) { pin.check() }
+                val token = checkTolerant(pin)
                 if (token != null) {
                     // Le compte est lié tout de suite ; le choix d'un profil le remplacera.
                     deps.setPlexToken(token)
@@ -191,6 +201,20 @@ class PlexLinkViewModel(
         } catch (e: Exception) {
             _state.value = PlexLinkState.Failed(errorText(e))
         }
+    }
+
+    /** Coupure passagère : le code reste valable, la vérification suivante la rattrape. */
+    private suspend fun checkTolerant(pin: PlexPinRequest): String? = try {
+        withContext(io) { pin.check() }
+    } catch (e: RemoteException) {
+        if (!isTransient(e.reason)) throw e
+        null
+    }
+
+    private fun isTransient(reason: RemoteError): Boolean = when (reason) {
+        is RemoteError.Unreachable, is RemoteError.Interrupted, RemoteError.Timeout -> true
+        is RemoteError.Http -> reason.code in 500..599
+        else -> false
     }
 
     /** Propose le choix du profil si le compte appartient à un foyer de plusieurs membres. */
@@ -253,8 +277,18 @@ class PlexLinkViewModel(
         linkJob?.let { it.cancel(); it.join() }
         linkJob = null
         accountToken = null
-        deps.setPlexToken(null)
-        _state.value = PlexLinkState.Idle
+        _unlinkError.value = null
+        try {
+            deps.setPlexToken(null)
+            _state.value = PlexLinkState.Idle
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _unlinkError.value = saveErrorText(e)
+            // Attente du code abandonnée plus haut ; un compte déjà enregistré, lui, reste lié.
+            val linked = _state.value.let { it == PlexLinkState.Linked || it is PlexLinkState.ChoosingUser }
+            _state.value = if (linked) PlexLinkState.Linked else PlexLinkState.Idle
+        }
     }
 
     private fun errorText(e: Exception): UiText = e.toUiText(UiText.Res(R.string.plex_unreachable))
@@ -273,6 +307,7 @@ fun PlexLinkScreen(onDone: () -> Unit) {
     val resources = LocalResources.current
     val vm: PlexLinkViewModel = viewModel(factory = viewModelFactory { initializer { PlexLinkViewModel(context.container.plexLinkDependencies()) } })
     val state by vm.state.collectAsStateWithLifecycle()
+    val unlinkError by vm.unlinkError.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -312,6 +347,7 @@ fun PlexLinkScreen(onDone: () -> Unit) {
                 }
                 PlexLinkState.Linked -> {
                     Text(stringResource(R.string.plex_linked), style = MaterialTheme.typography.titleMedium)
+                    unlinkError?.let { Text(it.asString(), color = MaterialTheme.colorScheme.error) }
                     OutlinedButton(onClick = { vm.unlink() }) { Text(stringResource(R.string.plex_unlink)) }
                 }
                 is PlexLinkState.Failed -> {
@@ -334,7 +370,7 @@ private fun PlexUserChooser(
     // Le PIN n'est pas sauvegardé dans l'état d'instance (simple remember).
     var pin by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.plex_choose_user), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.plex_choose_user), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
         Text(
             stringResource(R.string.plex_home_explanation),
             style = MaterialTheme.typography.bodyMedium,

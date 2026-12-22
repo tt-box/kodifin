@@ -56,6 +56,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -97,7 +99,7 @@ private val VARIANT_KEYS = listOf(
 )
 
 /**
- * Essai du pilotage par Bluetooth : la tablette se déclare comme clavier, la TV l'appaire depuis
+ * Essai du pilotage par Bluetooth : le téléphone ou la tablette se déclare comme clavier, la TV l'appaire depuis
  * son menu Bluetooth, puis chaque touche peut être testée.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -136,7 +138,7 @@ fun BluetoothKeyboardScreen(onBack: () -> Unit) {
 
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.bt_keyboard_status_title), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.bt_keyboard_status_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                     Text(statusText(state).asString(), style = MaterialTheme.typography.bodyMedium)
                     state.link.error?.let { Text(it.asString(), color = MaterialTheme.colorScheme.error) }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -164,7 +166,7 @@ fun BluetoothKeyboardScreen(onBack: () -> Unit) {
             }
 
             if (state.availability == HidAvailability.READY && state.hosts.isNotEmpty()) {
-                Text(stringResource(R.string.bt_keyboard_paired_devices), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.bt_keyboard_paired_devices), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                 state.hosts.forEach { host ->
                     val connected = state.link.connected?.address == host.address
                     ListItem(
@@ -177,17 +179,17 @@ fun BluetoothKeyboardScreen(onBack: () -> Unit) {
                 }
             }
 
-            Text(stringResource(R.string.bt_keyboard_section_navigation), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.bt_keyboard_section_navigation), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             DPad(enabled = state.canSend, onKey = press)
             KeyGroup(NAV_KEYS, state.canSend, press)
 
-            Text(stringResource(R.string.bt_keyboard_section_media), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.bt_keyboard_section_media), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             KeyGroup(MEDIA_KEYS, state.canSend, press)
 
-            Text(stringResource(R.string.bt_keyboard_section_variants), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.bt_keyboard_section_variants), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             KeyGroup(VARIANT_KEYS, state.canSend, press)
 
-            Text(stringResource(R.string.bt_keyboard_section_text), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.bt_keyboard_section_text), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             Text(
                 stringResource(R.string.bt_keyboard_layout_hint),
                 style = MaterialTheme.typography.bodySmall,

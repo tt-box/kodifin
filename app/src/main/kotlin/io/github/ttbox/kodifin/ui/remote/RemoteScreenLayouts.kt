@@ -59,6 +59,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ttbox.kodifin.model.Capability
 import io.github.ttbox.kodifin.model.UiCommand
@@ -97,16 +106,7 @@ internal fun PhoneLayout(content: RemoteContent) {
     PanelsEffect(content, RemoteLayout.PHONE, selected)
     Column(Modifier.fillMaxSize()) {
         if (tabs.size > 1) {
-            PrimaryTabRow(selectedTabIndex = pager.currentPage.coerceIn(0, tabs.lastIndex)) {
-                tabs.forEachIndexed { index, tab ->
-                    Tab(
-                        selected = index == pager.currentPage,
-                        onClick = { scope.launch { pager.animateScrollToPage(index) } },
-                        text = { Text(stringResource(tab.shortRes), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        icon = { Icon(tab.icon, contentDescription = null) },
-                    )
-                }
-            }
+            PhoneTabs(tabs, pager.currentPage) { scope.launch { pager.animateScrollToPage(it) } }
         }
         HorizontalPager(pager, modifier = Modifier.weight(1f), key = { tabs.getOrNull(it) ?: it }) { page ->
             when (tabs.getOrNull(page)) {
@@ -126,8 +126,77 @@ internal fun PhoneLayout(content: RemoteContent) {
     }
 }
 
+@Composable
+private fun PhoneTabs(tabs: List<RemoteTab>, current: Int, onSelect: (Int) -> Unit) {
+    val style = MaterialTheme.typography.labelMedium
+    val labels = tabs.map { stringResource(it.shortRes) }
+    val measurer = rememberTextMeasurer()
+    val widths = remember(labels, style, measurer) { labels.map { measurer.measure(it, style, maxLines = 1).size.width.toFloat() } }
+    BoxWithConstraints {
+        val showLabels = RemoteLayouts.labelsFit(constraints.maxWidth.toFloat(), widths, with(LocalDensity.current) { TAB_LABEL_PADDING.toPx() })
+        PrimaryTabRow(selectedTabIndex = current.coerceIn(0, tabs.lastIndex)) {
+            tabs.forEachIndexed { index, tab ->
+                val description = stringResource(tab.labelRes)
+                // Contenu libre : les 16 dp que Tab réserve autour du texte tronqueraient cinq onglets à 360 dp.
+                Tab(selected = index == current, onClick = { onSelect(index) }) {
+                    Column(
+                        Modifier.padding(horizontal = TAB_LABEL_PADDING, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        if (showLabels) {
+                            Icon(tab.icon, contentDescription = null)
+                            Text(labels[index], Modifier.clearAndSetSemantics { contentDescription = description }, style = style, maxLines = 1)
+                        } else {
+                            WithTooltip(description) { Icon(tab.icon, contentDescription = description) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val TAB_LABEL_PADDING = 4.dp
+
+/** Plus petit pavé qui garde ses touches de coin (Menu, Accueil, Retour, Info) à leur taille normale. */
+private val MIN_PAD_HEIGHT = 180.dp
+
 /**
- * Page « Télécommande » du téléphone : sans défilement, le pavé prend toute la place restante.
+ * Pavé entre le bandeau ([above]) et les touches de lecture et de volume : il prend la place restante
+ * d'une zone haute de [viewport] px, et la colonne défile s'il n'y en a pas assez.
+ */
+@Composable
+private fun PadColumn(content: RemoteContent, viewport: Int, gap: Dp, above: @Composable () -> Unit = {}) {
+    Layout(
+        contents = listOf<@Composable () -> Unit>(
+            above,
+            { NavigationFor(content, Modifier.fillMaxSize()) },
+            {
+                if (content.playbackRows) TransportFor(content)
+                VolumeFor(content)
+            },
+        ),
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+    ) { (aboveItems, padItems, belowItems), constraints ->
+        val loose = constraints.copy(minHeight = 0)
+        val spacing = gap.roundToPx()
+        val top = aboveItems.map { it.measure(loose) }
+        val bottom = belowItems.map { it.measure(loose) }
+        val others = (top + bottom).sumOf { it.height + spacing }
+        val padHeight = RemoteLayouts.padHeight(viewport, others, MIN_PAD_HEIGHT.roundToPx())
+        val pad = padItems.map { it.measure(Constraints.fixed(constraints.maxWidth, padHeight)) }
+        layout(constraints.maxWidth, others + padHeight) {
+            var y = 0
+            top.forEach { it.placeRelative(0, y); y += it.height + spacing }
+            pad.forEach { it.placeRelative(0, y) }
+            y += padHeight + spacing
+            bottom.forEach { it.placeRelative(0, y); y += it.height + spacing }
+        }
+    }
+}
+
+/**
+ * Page « Télécommande » du téléphone : le pavé prend toute la place restante ([PadColumn]).
  * En paysage (téléphone couché), bandeau et transport passent à gauche du pavé.
  */
 @Composable
@@ -145,12 +214,7 @@ private fun RemotePage(content: RemoteContent) {
                 }
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                content.state.playback?.let { BannerFor(content) }
-                NavigationFor(content, Modifier.weight(1f).fillMaxWidth())
-                if (content.playbackRows) TransportFor(content)
-                VolumeFor(content)
-            }
+            PadColumn(content, constraints.maxHeight, gap = 8.dp) { BannerFor(content) }
         }
     }
 }
@@ -173,11 +237,7 @@ internal fun TabletPortraitLayout(content: RemoteContent, sideTab: RemoteTab?, o
     }
     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)) {
         val remoteModifier = if (tabs.isEmpty()) Modifier.widthIn(max = 560.dp) else Modifier.weight(1f)
-        Column(remoteModifier.fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            NavigationFor(content, Modifier.weight(1f).fillMaxWidth())
-            if (content.playbackRows) TransportFor(content)
-            VolumeFor(content)
-        }
+        BoxWithConstraints(remoteModifier.fillMaxHeight()) { PadColumn(content, constraints.maxHeight, gap = 12.dp) }
         if (hidden) {
             PaneRail(tabs) { onSideTab(it); PanePreferences.hidden = false }
         } else if (tabs.isNotEmpty()) {
@@ -316,7 +376,7 @@ private fun SidePane(
                     Text(
                         selected?.let { stringResource(it.labelRes) }.orEmpty(),
                         style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f).padding(start = 16.dp),
+                        modifier = Modifier.weight(1f).padding(start = 16.dp).semantics { heading() },
                     )
                 }
                 if (onDetailsBack != null && selected == RemoteTab.NOW_PLAYING) {

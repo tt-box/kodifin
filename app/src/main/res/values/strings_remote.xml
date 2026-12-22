@@ -31,6 +31,7 @@
     <string name="remote_status_paused">En pause</string>
 
     <!-- Onglets et volets -->
+    <string name="remote_tab_remote_short">Pavé</string>
     <string name="remote_tab_remote">Télécommande</string>
     <string name="remote_tab_now_playing_short">Lecture</string>
     <string name="remote_tab_now_playing">Lecture en cours</string>
@@ -181,7 +182,6 @@
     <string name="remote_info_studios">Studio</string>
     <string name="remote_info_video">Vidéo</string>
     <string name="remote_info_play_next">Ensuite</string>
-    <string name="remote_info_enqueue">File</string>
 
     <!-- File d'attente, bibliothèque et série -->
     <string name="remote_queue_title">File d\'attente (%1$d)</string>
@@ -238,6 +238,8 @@
     <string name="remote_wake_sent">Signal de réveil envoyé à %1$s</string>
     <string name="remote_wake_failed">Réveil impossible&#160;: %1$s</string>
     <string name="remote_device_not_found">Appareil introuvable</string>
+    <string name="remote_unknown_network">Réseau inconnu</string>
+    <string name="remote_unknown_network_hint">Les identifiants de cet appareil ne sont pas envoyés sans votre accord sur un réseau où vous ne vous êtes pas encore connecté. Si vous êtes sur votre réseau, reconnectez-vous.</string>
     <string name="remote_connection_failed">Connexion impossible</string>
     <string name="remote_connection_lost">Connexion perdue</string>
     <string name="remote_connection_error_hint">Vérifiez que l\'appareil est allumé et sur le même réseau, puis réessayez.</string>

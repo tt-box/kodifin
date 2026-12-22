@@ -187,6 +187,16 @@ class DeviceRepositoryTest {
     }
 
     @Test
+    fun `saving a device without its account erases the stored password`() = runBlocking {
+        val account = kodi.copy(extras = mapOf("username" to "kodi"))
+        repo.save(account, password = "secret")
+        assertTrue(checkNotNull(raw()).contains(DeviceSecrets.ENCRYPTED_PASSWORD))
+        repo.save(kodi.copy(extras = emptyMap()))
+        assertFalse(checkNotNull(raw()).contains(DeviceSecrets.ENCRYPTED_PASSWORD))
+        assertEquals(emptyMap<String, String>(), repo.get("k")?.extras)
+    }
+
+    @Test
     fun `encryption failure writes nothing`() = runBlocking {
         secrets.failEncrypt = true
         try {

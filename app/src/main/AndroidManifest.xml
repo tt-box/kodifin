@@ -29,6 +29,8 @@
     -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Partage : processeur et Wi-Fi maintenus pendant l'envoi du fichier, écran éteint. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!--
       Clavier Bluetooth (profil standard HID Device) : la tablette se déclare comme clavier

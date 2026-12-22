@@ -12,8 +12,12 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
 import android.provider.OpenableColumns
 import io.github.ttbox.kodifin.KodifinApp
 import io.github.ttbox.kodifin.R
@@ -29,6 +33,7 @@ class AndroidLocalShare(context: Context) : LocalShare by SharedFiles(AndroidSha
 
 internal class AndroidShareBackend(private val context: Context) : ShareBackend {
     private val resolver get() = context.contentResolver
+    private val locks = TransferLocks(context.applicationContext)
 
     override fun takePermission(uri: String): Boolean =
         runCatching { resolver.takePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isSuccess
@@ -84,6 +89,45 @@ internal class AndroidShareBackend(private val context: Context) : ShareBackend 
     override fun startService(name: String) = LocalShareService.start(context, name)
 
     override fun stopService() = LocalShareService.stop(context)
+
+    override fun keepAwake(maxMs: Long) = locks.hold(maxMs)
+
+    override fun allowSleep() = locks.release()
+
+    /** Un verrou Wi-Fi n'expire pas de lui-même : une minuterie rend les deux. */
+    private class TransferLocks(context: Context) {
+        private val wakeLock = context.applicationContext.getSystemService(PowerManager::class.java)
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kodifin:partage")
+            ?.apply { setReferenceCounted(false) }
+
+        // Le mode à faible latence, qui le remplace, ne vaut qu'écran allumé et application visible.
+        @Suppress("DEPRECATION")
+        private val wifiLock = context.applicationContext.getSystemService(WifiManager::class.java)
+            ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "kodifin:partage")
+            ?.apply { setReferenceCounted(false) }
+        private val handler = Handler(Looper.getMainLooper())
+        private val expiry = Runnable { release() }
+
+        @Synchronized
+        fun hold(maxMs: Long) {
+            handler.removeCallbacks(expiry)
+            handler.postDelayed(expiry, maxMs)
+            // Marge : le processeur reste éveillé jusqu'à ce que la minuterie ait rendu le Wi-Fi.
+            wakeLock?.acquire(maxMs + EXPIRY_MARGIN_MS)
+            wifiLock?.acquire()
+        }
+
+        @Synchronized
+        fun release() {
+            handler.removeCallbacks(expiry)
+            if (wifiLock?.isHeld == true) wifiLock.release()
+            if (wakeLock?.isHeld == true) wakeLock.release()
+        }
+
+        private companion object {
+            const val EXPIRY_MARGIN_MS = 5_000L
+        }
+    }
 }
 
 /** Garde le serveur en vie en arrière-plan et propose « Arrêter le partage » dans sa notification. */

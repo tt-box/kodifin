@@ -8,15 +8,20 @@ import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.text.AppException
 import io.github.ttbox.kodifin.text.UiText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import java.io.FilterInputStream
 import java.io.InputStream
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class SharedFile(val url: String, val title: String)
 
@@ -64,6 +69,77 @@ interface ShareBackend {
     fun startService(name: String)
 
     fun stopService()
+
+    /** Garde Wi-Fi et processeur actifs écran éteint ; rendus d'eux-mêmes après [maxMs], un nouvel appel prolonge. */
+    fun keepAwake(maxMs: Long)
+
+    fun allowSleep()
+}
+
+/**
+ * Téléphone gardé éveillé pendant les envois seulement, pas pendant tout le partage. Un lecteur en pause ne fait
+ * plus rien lire : le maintien expire après [HOLD_MS] et reprend à la lecture suivante.
+ */
+internal class SendingGuard(
+    private val backend: ShareBackend,
+    private val clock: () -> Long,
+) {
+    private var sending = 0
+    private var heldAt: Long? = null
+
+    /** L'envoi dure jusqu'à la fermeture du flux rendu. */
+    fun track(source: InputStream): InputStream {
+        started()
+        return object : FilterInputStream(source) {
+            private val closed = AtomicBoolean()
+
+            override fun read(): Int {
+                renew()
+                return super.read()
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                renew()
+                return super.read(b, off, len)
+            }
+
+            override fun close() {
+                try {
+                    super.close()
+                } finally {
+                    if (closed.compareAndSet(false, true)) finished()
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    private fun started() {
+        sending++
+        renew()
+    }
+
+    @Synchronized
+    private fun renew() {
+        val now = clock()
+        if (heldAt?.let { now - it < RENEW_MS } == true) return
+        heldAt = now
+        // Verrou refusé : l'envoi continue, au pire ralenti écran éteint.
+        runCatching { backend.keepAwake(HOLD_MS) }
+    }
+
+    @Synchronized
+    private fun finished() {
+        if (--sending > 0) return
+        heldAt = null
+        runCatching { backend.allowSleep() }
+    }
+
+    companion object {
+        /** Un lecteur qui a rempli son tampon peut ne rien demander pendant plusieurs minutes. */
+        const val HOLD_MS = 10 * 60_000L
+        const val RENEW_MS = 60_000L
+    }
 }
 
 /**
@@ -74,9 +150,12 @@ class SharedFiles(
     private val backend: ShareBackend,
     private val server: LocalMediaServer = LocalMediaServer(),
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val pickAddress: (List<LanCandidate>) -> InetAddress? = ::pickLanAddress,
 ) : LocalShare {
     private class Current(val uri: String, val url: String, val granted: Boolean)
+
+    private val sending = SendingGuard(backend, clock)
 
     private val lock = Any()
     private var current: Current? = null
@@ -84,17 +163,30 @@ class SharedFiles(
     private val _sharing = MutableStateFlow(false)
     override val sharing: StateFlow<Boolean> = _sharing.asStateFlow()
 
-    override suspend fun share(uri: String): SharedFile = withContext(io) {
+    override suspend fun share(uri: String): SharedFile {
+        var published: SharedFile? = null
+        try {
+            return withContext(io) { publish(uri).also { published = it } }
+        } catch (e: CancellationException) {
+            // Publié mais jamais remis à l'appelant : personne d'autre ne le retirerait.
+            published?.let(::unshare)
+            throw e
+        }
+    }
+
+    private suspend fun publish(uri: String): SharedFile {
         // Accès conservé tant que le partage dure, même si l'activité est recréée.
         val granted = backend.takePermission(uri)
         try {
             val info = backend.describe(uri)
+            // Un fournisseur distant peut répondre longtemps après l'abandon : le partage en cours n'est pas remplacé.
+            currentCoroutineContext().ensureActive()
             val name = displayName(info)
             val mime = mimeTypeOf(info.mimeType, name)
             val address = pickAddress(backend.networks()) ?: throw AppException(UiText.Res(R.string.sys_share_no_lan))
             server.start(address)
             val media = LocalMedia(name, mime, info.size ?: -1) { offset ->
-                openFrom(offset, { backend.openAt(uri, it) }, { backend.openStream(uri) })
+                sending.track(openFrom(offset, { backend.openAt(uri, it) }, { backend.openStream(uri) }))
             }
             val url = synchronized(lock) {
                 val previous = current
@@ -107,7 +199,7 @@ class SharedFiles(
                 }
             }
             backend.startService(name)
-            SharedFile(url, name.substringBeforeLast('.').ifBlank { name })
+            return SharedFile(url, name.substringBeforeLast('.').ifBlank { name })
         } catch (e: Throwable) {
             // Changement d'adresse sans redémarrage possible : le fichier précédent n'est plus servi.
             synchronized(lock) { _sharing.value = server.isRunning && server.publishedCount > 0 }
@@ -143,10 +235,10 @@ internal fun displayName(info: DocumentInfo): String =
         ?: info.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
         ?: "media"
 
-/** Type générique ou mal formé du fournisseur : déduit de l'extension. */
+/** Type générique ou mal formé du fournisseur : déduit de l'extension. [name] n'est pas une URL : `#` et `?` y sont permis. */
 internal fun mimeTypeOf(provided: String?, name: String): String =
     provided?.takeIf { '/' in it && it != "application/octet-stream" }
-        ?: MediaTypes.forUrl(name) ?: "application/octet-stream"
+        ?: MediaTypes.forExtension(name.substringAfterLast('.', "")) ?: "application/octet-stream"
 
 /**
  * Jamais l'adresse du réseau mobile ni celle d'un tunnel VPN (inaccessible aux lecteurs) : un

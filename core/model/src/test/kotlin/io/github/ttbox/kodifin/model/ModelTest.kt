@@ -1,6 +1,7 @@
 package io.github.ttbox.kodifin.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ModelTest {
@@ -19,6 +20,8 @@ class ModelTest {
         assertEquals(0, parseHms("-1:00:00"))
         assertEquals(0, parseHms("0:00:Infinity"))
         assertEquals(0, parseHms("0:00:NaN"))
+        assertEquals(0L, parseHmsOrNull("0:00:00"))
+        assertNull(parseHmsOrNull("NOT_IMPLEMENTED"))
     }
 
     @Test

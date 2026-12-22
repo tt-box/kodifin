@@ -6,6 +6,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.runtime.rememberCoroutineScope
 import io.github.ttbox.kodifin.data.VoiceSettings
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.foundation.focusable
@@ -40,13 +41,12 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.withResumed
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -60,8 +60,8 @@ import io.github.ttbox.kodifin.model.PowerAction
 import kotlinx.coroutines.launch
 import androidx.compose.ui.res.stringResource
 import io.github.ttbox.kodifin.R
+import io.github.ttbox.kodifin.ui.components.MessagesEffect
 import io.github.ttbox.kodifin.ui.text.asString
-import io.github.ttbox.kodifin.text.resolve
 import io.github.ttbox.kodifin.text.text
 
 internal enum class RemoteDialog { Url, Text, Notify, ClearQueue, CleanLibrary }
@@ -133,15 +133,7 @@ fun RemoteScreen(
         )
     }
 
-    val resources = LocalResources.current
-    // Messages lus seulement écran visible : ceux émis en arrière-plan restent dans le canal
-    // et s'affichent au retour, au lieu d'être consommés sans être vus.
-    val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(vm, lifecycleOwner) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            vm.messages.collect { snackbar.showSnackbar(it.resolve(resources)) }
-        }
-    }
+    MessagesEffect(vm.messages, snackbar)
     DisposableEffect(vm) { onDispose { vm.setVisiblePanels(emptySet()) } }
 
     val actions = remember(vm) { RemoteActions(vm::press, vm::uiCommand, vm::seekTo, vm::seekBy, vm::setVolume) }
@@ -164,9 +156,13 @@ fun RemoteScreen(
     // Touches de volume du téléphone : elles pilotent l'appareil tant que la télécommande a le focus.
     val keyFocus = remember { FocusRequester() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { runCatching { keyFocus.requestFocus() } }
-    // Retour depuis l'arrière-plan : reconnexion ou reprise du suivi de lecture (état actuel).
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.onForeground() }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.onBackground() }
+    // Un autre écran retire celui-ci de la composition avant ON_STOP : la sortie compte comme un
+    // passage en arrière-plan. À la rotation, le ViewModel reste : rien à interrompre.
+    val activity = LocalActivity.current
+    LifecycleStartEffect(vm) {
+        vm.onForeground()
+        onStopOrDispose { if (activity?.isChangingConfigurations != true) vm.onBackground() }
+    }
     var volumeKeyHandled by remember { mutableStateOf(false) }
     val compactBar = compactTopBar(LocalConfiguration.current.screenWidthDp)
 
@@ -290,6 +286,7 @@ fun RemoteScreen(
     // refuse un écran qui n'est pas RESUMED (transition, dialogue système) : la demande n'est
     // consommée qu'une fois l'écran au premier plan, sinon le suivi serait perdu.
     val follow = state.transfer.followDeviceId
+    val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(follow, lifecycleOwner) {
         if (follow != null) {
             lifecycleOwner.lifecycle.withResumed {
