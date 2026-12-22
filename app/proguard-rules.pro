@@ -14,3 +14,8 @@
 # Widgets Glance : les ActionCallback sont instanciés par réflexion (nom de classe, constructeur
 # sans argument) quand l'utilisateur appuie sur une commande du widget.
 -keep class * implements androidx.glance.appwidget.action.ActionCallback { <init>(); }
+
+# WorkManager 2.7.1 et Room 2.2.5 (tirés par Glance) : leurs règles gardent ces classes sans leur
+# constructeur, que R8 supprime alors qu'il est appelé par réflexion dès le démarrage.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class * extends androidx.work.InputMerger { <init>(); }
