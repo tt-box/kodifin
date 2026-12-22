@@ -14,6 +14,7 @@ import io.github.ttbox.kodifin.model.SupportsLibrary
 import io.github.ttbox.kodifin.model.SupportsSearch
 import io.github.ttbox.kodifin.model.SupportsSeekStep
 import io.github.ttbox.kodifin.model.SupportsTransferOut
+import io.github.ttbox.kodifin.model.TransferableMedia
 import io.github.ttbox.kodifin.model.UnsupportedActionException
 import io.github.ttbox.kodifin.remote.ConnectionFailedException
 import io.github.ttbox.kodifin.remote.NetworkBlockedException
@@ -199,7 +200,8 @@ class AssistantCommands(
                 results.isEmpty() -> throw AssistantException(AssistantException.Kind.NOT_FOUND, "Aucun résultat pour « $title » sur ${device.name}.")
                 else -> invalid(
                     "Plusieurs résultats pour « $title » sur ${device.name} : " +
-                        results.take(CANDIDATES).joinToString { "« ${it.title} »" } + ". Précisez le titre.",
+                        results.take(CANDIDATES).joinToString { e -> "« ${e.title} »" + e.year?.let { " ($it)" }.orEmpty() } +
+                        ". Précisez le titre ou, pour des titres identiques, choisissez dans l'application Kodifin.",
                 )
             }
         }
@@ -233,10 +235,43 @@ class AssistantCommands(
                     "Ce média ne peut être transféré que depuis l'application Kodifin, qui demande d'abord votre accord.",
                 )
             }
-            remote.useUnconnected(target) { _, t -> transferPlayback(media, t, transcode = false) }
-            if (RemoteKey.STOP in c.supportedKeys) runCatching { c.send(RemoteKey.STOP) }
+            sendTo(target, source, media)
             val what = safeTitle(media.title)?.let { " de « $it »" }.orEmpty()
-            "Lecture$what transférée de ${source.name} vers ${target.name}."
+            val done = "Lecture$what transférée de ${source.name} vers ${target.name}."
+            if (stopSource(c)) done else "$done Elle n'a pas pu être arrêtée sur ${source.name}, où elle continue peut-être."
+        }
+    }
+
+    /** Échec attribué à [target] : [withDevice] l'imputerait à la source, seule connexion qu'il connaît. */
+    private suspend fun sendTo(target: Device, source: Device, media: TransferableMedia) {
+        try {
+            remote.useUnconnected(target) { _, t -> transferPlayback(media, t, transcode = false) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: NetworkBlockedException) {
+            throw e
+        } catch (_: UnsupportedActionException) {
+            throw AssistantException(
+                AssistantException.Kind.NOT_SUPPORTED,
+                "${target.name} ne sait pas lire ce média. La lecture n'a pas été arrêtée sur ${source.name}.",
+            )
+        } catch (e: Exception) {
+            throw AssistantException(
+                AssistantException.Kind.DEVICE_ERROR,
+                "Transfert vers ${target.name} impossible (${reasonOf(e)}). La lecture n'a pas été arrêtée sur ${source.name}.",
+            )
+        }
+    }
+
+    private suspend fun stopSource(c: RemoteController): Boolean {
+        if (RemoteKey.STOP !in c.supportedKeys) return false
+        return try {
+            c.send(RemoteKey.STOP)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
         }
     }
 

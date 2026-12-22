@@ -77,6 +77,8 @@ internal fun buildDevice(
     options: AdvancedOptions? = null,
     /** `null` : inchangé ; vide : effacé ; sinon remplacé (chiffré par le dépôt). */
     plexToken: String? = null,
+    /** AirPlay, sans utilisateur à vider : retire le mot de passe enregistré, sauf si un nouveau est saisi. */
+    removePassword: Boolean = false,
 ): DeviceDraft {
     // Changement de type : les extras (jeton Plex/Jellyfin, identifiant de session…) et
     // l'identifiant de l'appareil pré-rempli appartiennent à un autre protocole.
@@ -93,13 +95,16 @@ internal fun buildDevice(
         kind == DeviceKind.AIRPLAY -> password.isNotEmpty()
         else -> false
     }
+    // Utilisateur vidé : l'appareil n'a plus de compte, son mot de passe ou son jeton ne doit pas rester.
+    val accountRemoved = usesCredentials(kind) && username.isBlank() && !base?.extras?.get("username").isNullOrBlank()
     val extras = buildMap {
         base?.extras?.let { putAll(it - DeviceSecrets.PASSWORD) }
         if (kind == DeviceKind.UPNP_RENDERER) put("location", location.trim())
-        if (newCredentials) {
+        if (newCredentials || accountRemoved) {
             STALE_CREDENTIALS.forEach { remove(it) }
-            if (usesCredentials(kind)) put("username", username.trim())
+            if (accountRemoved) remove("username") else if (usesCredentials(kind)) put("username", username.trim())
         }
+        if (removePassword) remove(DeviceSecrets.ENCRYPTED_PASSWORD)
     }.let { if (options != null) DeviceOptions.apply(it, kind, options) else it }
         // Cible changée (hôte, port ou schéma) : mot de passe chiffré et jetons de l'ancienne cible
         // ne la suivent pas, sauf ressaisie (même règle que l'import, DeviceExport.preservedSecrets).

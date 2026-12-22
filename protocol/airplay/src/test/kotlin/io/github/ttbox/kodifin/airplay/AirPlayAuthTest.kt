@@ -10,6 +10,7 @@ import io.github.ttbox.kodifin.testing.release
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.Headers
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Before
@@ -93,6 +94,14 @@ class AirPlayAuthTest {
     }
 
     @Test
+    fun `non ascii realm is refused instead of crashing the interceptor`() = runTest {
+        val headers = Headers.Builder().addUnsafeNonAscii("WWW-Authenticate", "Digest realm=\"Télé\", nonce=\"n1\"").build()
+        server.enqueue(MockResponse.Builder().code(401).headers(headers).build())
+        assertFailsWithReason(RemoteError.PasswordRejected) { controller("pw").connect() }
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun `stale nonce triggers a single new attempt`() = runTest {
         server.enqueue(challenge("n1"))
         server.enqueue(MockResponse.Builder().build())
@@ -142,6 +151,9 @@ class AirPlayAuthTest {
         assertNull(AirPlayDigestAuth.parseChallenge("Digest realm=\"AirPlay\""))
         assertNull(AirPlayDigestAuth.parseChallenge("Digest realm=\"AirPlay\", nonce=\"a\", algorithm=SHA-256"))
         assertNull(AirPlayDigestAuth.parseChallenge("Digest realm=\"Air\\Play\", nonce=\"a\""))
+        assertNull(AirPlayDigestAuth.parseChallenge("Digest realm=\"Télé\", nonce=\"a\""))
+        assertNull(AirPlayDigestAuth.parseChallenge("Digest realm=\"AirPlay\", nonce=\"é\""))
+        assertNull(AirPlayDigestAuth.parseChallenge("Digest realm=\"AirPlay\", nonce=\"a\", opaque=\"${Char(127)}\""))
         assertEquals("AirPlayDigestAuth(password=***)", AirPlayDigestAuth("secret").toString())
     }
 }

@@ -3,6 +3,7 @@ package io.github.ttbox.kodifin.plex
 import io.github.ttbox.kodifin.model.Capability
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
+import io.github.ttbox.kodifin.model.HttpStatusException
 import io.github.ttbox.kodifin.model.RemoteController
 import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
@@ -53,6 +54,10 @@ class PlexController(
     @Volatile
     private var knownVolume: Pair<Int, TimeMark>? = null
 
+    /** Après une frise illisible, aucune relecture avant cet instant. */
+    @Volatile
+    private var timelineRetry: TimeMark? = null
+
     /** Média piloté (`video`, `music`, `photo`) et instant où le relire. */
     @Volatile
     private var knownType: Pair<String, TimeMark>? = null
@@ -73,13 +78,16 @@ class PlexController(
      */
     private suspend fun get(url: HttpUrl, accept: String? = null, timeout: Duration? = null): String {
         val builder = identity.apply(Request.Builder().url(url))
-        targetClientId?.let { builder.header("X-Plex-Target-Client-Identifier", it) }
+        targetClientId?.let {
+            if (!isHeaderValue(it)) throw RemoteException(RemoteError.UnexpectedResponse("Plex"))
+            builder.header("X-Plex-Target-Client-Identifier", it)
+        }
         accept?.let { builder.header("Accept", it) }
         var client = http
         if (token != null) {
             val addresses = withContext(Dispatchers.IO) { tokenAddresses(url.host, dns::lookup) }
             if (addresses != null) {
-                builder.header("X-Plex-Token", token)
+                builder.plexToken(token)
                 client = http.newBuilder().dns(PinnedDns(url.host, addresses)).build()
             }
         }
@@ -99,11 +107,21 @@ class PlexController(
         get(url(path, params))
     }
 
-    /** Via `/resources` s'il manque (appareil saisi à la main). */
+    /**
+     * `/resources` donne l'identifiant d'un appareil saisi à la main. S'il est déjà connu, l'échange vérifie seulement
+     * que le lecteur répond : une erreur HTTP ou une réponse sans `Player` suffit à le prouver.
+     */
     override suspend fun connect() {
-        if (targetClientId != null) return
-        val xml = get(url("/resources", emptyMap()), accept = "application/xml")
-        targetClientId = xmlElements(xml, "Player").firstNotNullOfOrNull { it["machineIdentifier"]?.ifBlank { null } }
+        val known = targetClientId != null
+        val xml = try {
+            get(url("/resources", emptyMap()), accept = "application/xml", timeout = CONNECT_TIMEOUT.takeIf { known })
+        } catch (e: HttpStatusException) {
+            if (known) return
+            throw e
+        }
+        if (known) return
+        targetClientId = xmlElements(xml, "Player")
+            .firstNotNullOfOrNull { player -> player["machineIdentifier"]?.takeIf { it.isNotBlank() && isHeaderValue(it) } }
             ?: throw RemoteException(RemoteError.UnexpectedResponse("Plex"))
     }
 
@@ -131,26 +149,27 @@ class PlexController(
         return readTimeline()?.let(::parseTimelineVolume) ?: known?.first ?: DEFAULT_VOLUME
     }
 
-    /**
-     * Une commande visant une autre frise que celle en lecture peut être ignorée sans erreur. Lecture bornée à
-     * [TIMELINE_TIMEOUT] : un lecteur qui ne publie pas sa frise ne doit pas retarder chaque touche.
-     */
+    /** Une commande visant une autre frise que celle en lecture peut être ignorée sans erreur. */
     private suspend fun mediaType(): String {
         knownType?.takeIf { it.second.hasNotPassedNow() }?.let { return it.first }
-        readTimeline(TIMELINE_TIMEOUT)
+        readTimeline()
         return knownType?.first ?: DEFAULT_MEDIA_TYPE
     }
 
-    /** Frise brute, ou `null` si elle est illisible ; met à jour [knownType] dans tous les cas. */
-    private suspend fun readTimeline(timeout: Duration? = null): String? {
+    /**
+     * Frise brute, ou `null` si elle est illisible. Lecture bornée à [TIMELINE_TIMEOUT] et non retentée avant
+     * [TIMELINE_RETRY] : un lecteur qui ne publie pas sa frise ne doit pas retarder chaque touche.
+     */
+    private suspend fun readTimeline(): String? {
+        if (timelineRetry?.hasNotPassedNow() == true) return null
         val xml = try {
-            get(url("/player/timeline/poll", mapOf("wait" to "0")), accept = "application/xml", timeout = timeout)
+            get(url("/player/timeline/poll", mapOf("wait" to "0")), accept = "application/xml", timeout = TIMELINE_TIMEOUT)
         } catch (_: RemoteException) {
             null
         }
         val type = if (xml == null) knownType?.first else parseTimelineType(xml)
-        val validity = if (xml == null) TIMELINE_RETRY else VOLUME_CACHE
-        knownType = Pair(type ?: DEFAULT_MEDIA_TYPE, timeSource.markNow() + validity)
+        timelineRetry = if (xml == null) timeSource.markNow() + TIMELINE_RETRY else null
+        knownType = Pair(type ?: DEFAULT_MEDIA_TYPE, timeSource.markNow() + VOLUME_CACHE)
         return xml
     }
 
@@ -180,6 +199,7 @@ class PlexController(
         /** Avant relecture sur le lecteur. */
         internal val VOLUME_CACHE = 3.seconds
 
+        private val CONNECT_TIMEOUT = 5.seconds
         private val TIMELINE_TIMEOUT = 2.seconds
 
         /** Nouvel essai après une frise illisible. */
@@ -248,7 +268,7 @@ class PlexController(
                 if (i <= 0) null else it.substring(0, i).trim().lowercase() to it.substring(i + 1).trim()
             }.toMap()
             if (headers["content-type"]?.contains("player") != true) return null
-            val id = headers["resource-identifier"]?.ifBlank { null } ?: return null
+            val id = headers["resource-identifier"]?.takeIf { it.isNotBlank() && isHeaderValue(it) } ?: return null
             return Device(
                 id = "PLEX:$id",
                 name = headers["name"]?.ifBlank { null } ?: "Plex",

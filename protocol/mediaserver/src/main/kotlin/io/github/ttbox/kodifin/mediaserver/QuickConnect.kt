@@ -5,6 +5,8 @@ import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.Setup
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /** Ou absent : Emby, Jellyfin ancien. */
 class QuickConnectUnavailableException : RemoteException(RemoteError.SetupRequired(Setup.QUICK_CONNECT_DISABLED))
@@ -23,6 +25,8 @@ class QuickConnect(
     private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
     /** Remplaçable dans les tests. */
     private val sleep: suspend (Long) -> Unit = { delay(it) },
+    /** Remplaçable dans les tests. */
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     init {
         require(pollIntervalMs > 0) { "pollIntervalMs doit être strictement positif" }
@@ -45,19 +49,30 @@ class QuickConnect(
         }
     }
 
+    /**
+     * Une panne passagère ne perd pas la demande : l'utilisateur est peut-être en train de saisir le code. L'échéance
+     * compte la durée des appels ; elle n'est dépassée que du sondage en cours.
+     */
     suspend fun awaitApproval(request: QuickConnectDto): AuthResult {
-        var waited = 0L
-        while (waited < timeoutMs) {
+        val deadline = timeSource.markNow() + timeoutMs.milliseconds
+        while (deadline.hasNotPassedNow()) {
             sleep(pollIntervalMs)
-            waited += pollIntervalMs
-            val state = try {
-                client.quickConnectState(request.secret)
-            } catch (e: HttpStatusException) {
-                if (e.code == 404) throw QuickConnectExpiredException() else throw e
+            try {
+                if (client.quickConnectState(request.secret).authenticated) {
+                    return client.authenticateWithQuickConnect(request.secret)
+                }
+            } catch (e: RemoteException) {
+                if (e is HttpStatusException && e.code == 404) throw QuickConnectExpiredException()
+                if (!isTransient(e.reason)) throw e
             }
-            if (state.authenticated) return client.authenticateWithQuickConnect(request.secret)
         }
         throw QuickConnectExpiredException()
+    }
+
+    private fun isTransient(reason: RemoteError): Boolean = when (reason) {
+        is RemoteError.Unreachable, is RemoteError.Interrupted, RemoteError.Timeout -> true
+        is RemoteError.Http -> reason.code in 500..599
+        else -> false
     }
 
     companion object {

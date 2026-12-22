@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.ttbox.kodifin.R
+import io.github.ttbox.kodifin.model.HttpStatusException
 import io.github.ttbox.kodifin.model.RemoteError
 import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.plex.PlexHomeUser
@@ -32,6 +33,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlexLinkViewModelTest {
@@ -68,7 +70,10 @@ class PlexLinkViewModelTest {
             return switchAnswer(user, pin)
         }
 
+        var writeFailure: Exception? = null
+
         override suspend fun setPlexToken(token: String?) {
+            writeFailure?.let { throw it }
             tokenWrites += token
             plexToken.value = token
         }
@@ -145,6 +150,61 @@ class PlexLinkViewModelTest {
         assertEquals(3, deps.checks)
         assertEquals(PlexLinkState.Failed(UiText.Res(R.string.plex_code_expired)), vm.state.value)
         assertEquals(emptyList<String?>(), deps.tokenWrites)
+    }
+
+    @Test
+    fun `passing network failures do not abandon a valid code`() = runTest(dispatcher) {
+        val failures = listOf(
+            RemoteError.Unreachable("plex.tv"), RemoteError.Timeout, RemoteError.Interrupted("plex.tv"),
+        ).map { RemoteException(it) } + HttpStatusException(503)
+        val deps = Deps()
+        deps.answer = { failures.getOrNull(deps.checks - 1)?.let { throw it } ?: "tok" }
+        val vm = newVm(deps)
+        vm.start()
+        runCurrent()
+        advanceTimeBy(8_001)
+        assertEquals(4, deps.checks)
+        assertEquals(PlexLinkState.WaitingForCode("ABCD"), vm.state.value)
+        advanceUntilIdle()
+        assertEquals(PlexLinkState.Linked, vm.state.value)
+        assertEquals(listOf<String?>("tok"), deps.tokenWrites)
+    }
+
+    @Test
+    fun `a lasting failure ends with the expiry of the code`() = runTest(dispatcher) {
+        val deps = Deps().apply { answer = { throw RemoteException(RemoteError.Timeout) } }
+        val vm = newVm(deps, maxPolls = 3)
+        vm.start()
+        advanceUntilIdle()
+        assertEquals(3, deps.checks)
+        assertEquals(PlexLinkState.Failed(UiText.Res(R.string.plex_code_expired)), vm.state.value)
+    }
+
+    @Test
+    fun `a refusal by plex tv stops the polling`() = runTest(dispatcher) {
+        val deps = Deps().apply { answer = { throw HttpStatusException(404) } }
+        val vm = newVm(deps)
+        vm.start()
+        advanceUntilIdle()
+        assertEquals(1, deps.checks)
+        assertEquals(PlexLinkState.Failed(UiText.Res(R.string.error_http, 404)), vm.state.value)
+    }
+
+    @Test
+    fun `a failed unlink keeps the account linked and says so`() = runTest(dispatcher) {
+        val deps = Deps().apply { plexToken.value = "t"; writeFailure = IOException("disque plein") }
+        val vm = newVm(deps)
+        advanceUntilIdle()
+        vm.unlink()
+        advanceUntilIdle()
+        assertEquals(PlexLinkState.Linked, vm.state.value)
+        assertEquals(UiText.Res(R.string.config_save_failed, UiText.Res(R.string.transfer_error_io_generic)), vm.unlinkError.value)
+
+        deps.writeFailure = null
+        vm.unlink()
+        advanceUntilIdle()
+        assertEquals(PlexLinkState.Idle, vm.state.value)
+        assertNull(vm.unlinkError.value)
     }
 
     @Test

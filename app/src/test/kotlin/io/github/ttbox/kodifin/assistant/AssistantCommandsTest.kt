@@ -21,6 +21,7 @@ import io.github.ttbox.kodifin.model.TransferableMedia
 import io.github.ttbox.kodifin.model.UnsupportedAction
 import io.github.ttbox.kodifin.model.UnsupportedActionException
 import io.github.ttbox.kodifin.ui.remote.RemoteDependencies
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -281,6 +283,10 @@ class AssistantCommandsTest {
         assertTrue(assertFails(Kind.INVALID_ARGUMENT) { commands(many).playMedia("dark", null) }.contains("Dark Knight"))
         val none = Deps(listOf(serveur)) { Library(it, emptyList()) }
         assertFails(Kind.NOT_FOUND) { commands(none).playMedia("dark", null) }
+        val remakes = Deps(listOf(serveur)) { Library(it, listOf(MediaEntry("1", "Dune", year = 1984), MediaEntry("2", "Dune", year = 2021))) }
+        val choices = assertFails(Kind.INVALID_ARGUMENT) { commands(remakes).playMedia("dune", null) }
+        assertTrue(choices, "« Dune » (1984), « Dune » (2021)" in choices)
+        assertTrue(remakes.created.getValue("j").calls.none { it.startsWith("play:") })
         assertFails(Kind.INVALID_ARGUMENT) { commands(none).playMedia(" ", null) }
         assertFails(Kind.NOT_SUPPORTED) { commands(Deps(listOf(salon)) { Ctrl(it) }).playMedia("dark", null) }
     }
@@ -320,6 +326,34 @@ class AssistantCommandsTest {
         // Chromecast laissé connecté ; source arrêtée puis déconnectée.
         assertTrue("disconnect" !in deps.created.getValue("c").calls)
         assertEquals(listOf("key:STOP", "disconnect"), deps.created.getValue("j").calls)
+    }
+
+    @Test
+    fun `echec de la destination attribue a la destination, source non arretee`() {
+        fun deps(error: Exception) = Deps(listOf(serveur, chambre)) {
+            if (it.id == "j") Library(it, emptyList()) else Ctrl(it).apply { failConnect = error }
+        }
+        val down = deps(java.io.IOException("10.9.8.7 injoignable"))
+        val message = assertFails(Kind.DEVICE_ERROR) { commands(down).transferPlayback("chambre", null) }
+        assertTrue(message, message.startsWith("Transfert vers Chromecast chambre impossible"))
+        assertTrue("10.9.8.7" !in message)
+        assertTrue("key:STOP" !in down.created.getValue("j").calls)
+        val unsupported = deps(UnsupportedActionException(UnsupportedAction.Volume, DeviceKind.CHROMECAST))
+        assertTrue(assertFails(Kind.NOT_SUPPORTED) { commands(unsupported).transferPlayback("chambre", null) }.startsWith("Chromecast chambre"))
+    }
+
+    @Test
+    fun `arret rate de la source signale, annulation propagee`() {
+        fun deps(error: Exception) = Deps(listOf(serveur, chambre)) {
+            if (it.id == "j") Library(it, emptyList()).apply { failSend = error } else Ctrl(it)
+        }
+        val message = runBlocking { commands(deps(java.io.IOException("10.9.8.7"))).transferPlayback("chambre", null) }
+        assertTrue(message, message.contains("transférée de Serveur vers Chromecast chambre"))
+        assertTrue(message, message.contains("n'a pas pu être arrêtée sur Serveur"))
+        assertTrue("10.9.8.7" !in message)
+        assertThrows(CancellationException::class.java) {
+            runBlocking { commands(deps(CancellationException("abandon"))).transferPlayback("chambre", null) }
+        }
     }
 
     @Test

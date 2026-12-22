@@ -46,6 +46,8 @@
     <string name="config_password_reenter_new_target">Adresse modifiée&#160;: le mot de passe enregistré n\'est pas transmis à la nouvelle adresse, ressaisissez-le.</string>
     <string name="config_hide_password">Masquer le mot de passe</string>
     <string name="config_show_password">Afficher le mot de passe</string>
+    <string name="config_delete_password">Supprimer le mot de passe enregistré</string>
+    <string name="config_password_will_be_deleted">Le mot de passe enregistré sera supprimé.</string>
     <string name="config_hint_password_airplay">Facultatif&#160;: mot de passe AirPlay du récepteur. Conservé chiffré (Android Keystore).</string>
     <string name="config_hint_password_kodi">Le mot de passe est conservé chiffré (Android Keystore) sur cet appareil.</string>
     <string name="config_hint_password_media_server">Le mot de passe sert uniquement à obtenir un jeton&#160;; il n\'est pas conservé.</string>

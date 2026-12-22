@@ -80,6 +80,7 @@ class SettingsRepositoryTest {
             assistant = true,
             startScreen = StartScreen.LAST,
             lastDeviceId = "kodi",
+            knownNetworks = listOf("b2", "a1"),
         )
         repo.update { expected }
         assertEquals(expected, repo.settings.first())

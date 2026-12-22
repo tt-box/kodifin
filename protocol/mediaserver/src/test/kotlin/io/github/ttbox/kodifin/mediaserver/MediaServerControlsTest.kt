@@ -49,6 +49,12 @@ class MediaServerControlsTest {
         extras: Map<String, String> = mapOf("token" to "tok", "userId" to "u1", "sessionId" to "s1"),
     ) = MediaServerController.create(Device("srv", "Serveur", kind, server.hostName, server.port, extras), OkHttpClient(), "dev-1")
 
+    private fun controller(time: TestTimeSource) = MediaServerController(
+        Device("srv", "Serveur", DeviceKind.JELLYFIN, server.hostName, server.port, mapOf("userId" to "u1", "sessionId" to "s1")),
+        MediaServerClient(OkHttpClient(), server.url("/").toString(), MediaServerFlavor.JELLYFIN, "dev-1", "tok"),
+        timeSource = time,
+    )
+
     private fun json(body: String) = server.enqueue(MockResponse.Builder().body(body).build())
 
     private fun noContent() = server.enqueue(MockResponse.Builder().code(204).build())
@@ -492,11 +498,7 @@ class MediaServerControlsTest {
     @Test
     fun `previous queue is not relaunched while the requested media starts`() = runTest {
         val time = TestTimeSource()
-        val c = MediaServerController(
-            Device("srv", "Serveur", DeviceKind.JELLYFIN, server.hostName, server.port, mapOf("userId" to "u1", "sessionId" to "s1")),
-            MediaServerClient(OkHttpClient(), server.url("/").toString(), MediaServerFlavor.JELLYFIN, "dev-1", "tok"),
-            timeSource = time,
-        )
+        val c = controller(time)
         json("[" + session(extra = """"NowPlayingQueue":[{"Id":"a","PlaylistItemId":"p1"},{"Id":"b","PlaylistItemId":"p2"}],"PlaylistItemId":"p1"""") + "]")
         c.targets()
         noContent()
@@ -510,6 +512,11 @@ class MediaServerControlsTest {
         noContent()
         c.send(RemoteKey.PLAY_PAUSE)
         assertEquals("a,b", server.awaitRequest().url.queryParameter("itemIds"))
+
+        // Second appui pendant le démarrage de la file relancée.
+        noContent()
+        c.send(RemoteKey.PLAY_PAUSE)
+        assertEquals("/Sessions/s1/Playing/PlayPause", server.awaitRequest().path())
     }
 
     @Test
@@ -547,7 +554,8 @@ class MediaServerControlsTest {
 
     @Test
     fun `stopped player with a queue is relaunched by play next and previous`() = runTest {
-        val c = controller()
+        val time = TestTimeSource()
+        val c = controller(time)
         val queue = """"NowPlayingQueue":[{"Id":"a","PlaylistItemId":"p1"},{"Id":"b","PlaylistItemId":"p2"},{"Id":"c","PlaylistItemId":"p3"}]"""
         // Lecteur arrêté sur « b » : plus de NowPlayingItem, file et position conservées.
         json("[" + session(extra = """$queue,"PlaylistItemId":"p2"""") + "]")
@@ -562,6 +570,7 @@ class MediaServerControlsTest {
             assertEquals("PlayNow", play.url.queryParameter("playCommand"))
             assertEquals("a,b,c", play.url.queryParameter("itemIds"))
             assertEquals(index, play.url.queryParameter("startIndex"))
+            time += MediaServerController.LAUNCH_GRACE
         }
 
         // Dernier élément : « suivant » reste une commande NextTrack ordinaire.

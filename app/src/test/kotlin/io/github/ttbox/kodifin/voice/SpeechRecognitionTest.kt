@@ -58,4 +58,11 @@ class SpeechRecognitionTest {
         assertNull(pickPlayable("  ", listOf(dark)))
         assertNull(pickPlayable("dark", emptyList()))
     }
+
+    @Test
+    fun `pickPlayable, deux homonymes exacts, aucun choix`() {
+        val remakes = listOf(MediaEntry("1", "Dune", year = 1984), MediaEntry("2", "Dune", year = 2021))
+        assertNull(pickPlayable("dune", remakes))
+        assertNull(pickPlayable("dune", remakes + MediaEntry("3", "Dune Drifter")))
+    }
 }

@@ -78,7 +78,7 @@ class AppContainer(context: Context) {
     }
 
     val launchDevice: LaunchDevice by lazy {
-        LaunchDevice(settings, backgroundRemoteDeps, OneShotRemote(backgroundRemoteDeps))
+        LaunchDevice(settings, backgroundRemoteDeps, plexLinked = { devices.plexLinked.first() })
     }
 
     /** MainActivity n'accepte rien d'autre. */

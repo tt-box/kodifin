@@ -83,7 +83,7 @@ class MediaServerAccountsUiTest {
         )
         val client = mediaServerClient(DeviceKind.JELLYFIN, "http://10.0.0.2:8096", http(server), "dev")
         val states = mutableListOf<QuickConnectState>()
-        val login = runQuickConnect(client, QuickConnect(client, pollIntervalMs = 1, timeoutMs = 10, sleep = {}), Dispatchers.Unconfined) {
+        val login = runQuickConnect(client, QuickConnect(client, pollIntervalMs = 1, timeoutMs = 10_000, sleep = {}), Dispatchers.Unconfined) {
             states += it
         }
 

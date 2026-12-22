@@ -1,41 +1,39 @@
 package io.github.ttbox.kodifin.discovery
 
-import io.github.ttbox.kodifin.model.Device
-
 /**
  * Les rappels NSD arrivent sur des threads du système : chaque transition est atomique. Une résolution
  * tardive ne ressuscite pas un service disparu ; un observateur rattaché à un service perdu ou après
  * [closeAll] est fermé immédiatement.
  */
-internal class NsdTracker {
+internal class NsdTracker<T : Any> {
     private val present = HashSet<String>()
-    private val devices = LinkedHashMap<String, Device>()
+    private val items = LinkedHashMap<String, T>()
     private val watchers = HashMap<String, AutoCloseable>()
     private var closed = false
 
     @get:Synchronized
-    val snapshot: List<Device> get() = devices.values.toList()
+    val snapshot: List<T> get() = items.values.toList()
 
     /** `true` si le service est nouveau (à résoudre). */
     @Synchronized
     fun found(name: String): Boolean = !closed && present.add(name)
 
-    /** [device] `null` retire le service. `null` si le service n'est plus annoncé. */
+    /** [item] `null` retire le service. `null` si le service n'est plus annoncé. */
     @Synchronized
-    fun resolved(name: String, device: Device?): List<Device>? {
+    fun resolved(name: String, item: T?): List<T>? {
         if (name !in present) return null
-        if (device != null) devices[name] = device else devices.remove(name)
+        if (item != null) items[name] = item else items.remove(name)
         return snapshot
     }
 
     /** `null` si le service était inconnu. */
-    fun lost(name: String): List<Device>? {
+    fun lost(name: String): List<T>? {
         val watcher: AutoCloseable?
         val result = synchronized(this) {
             val known = present.remove(name)
-            val hadDevice = devices.remove(name) != null
+            val hadItem = items.remove(name) != null
             watcher = watchers.remove(name)
-            if (known || hadDevice) snapshot else null
+            if (known || hadItem) snapshot else null
         }
         watcher?.closeQuietly()
         return result

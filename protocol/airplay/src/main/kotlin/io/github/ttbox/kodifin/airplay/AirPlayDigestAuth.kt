@@ -85,8 +85,9 @@ internal class AirPlayDigestAuth(private val password: String) : Interceptor {
             val algorithm = params["algorithm"]
             if (algorithm != null && !algorithm.equals("MD5", ignoreCase = true)) return null
             val nonce = params["nonce"]?.ifEmpty { null } ?: return null
-            // Valeurs recopiées entre guillemets dans l'en-tête Authorization : refus des caractères qui le casseraient.
-            if (listOf(nonce, params["realm"], params["opaque"]).any { v -> v != null && v.any { it == '"' || it == '\\' || it.isISOControl() } }) {
+            // Valeurs recopiées entre guillemets dans Authorization : un guillemet le casserait, et hors ASCII OkHttp lève
+            // dans l'intercepteur une IllegalArgumentException, fatale au processus.
+            if (listOf(nonce, params["realm"], params["opaque"]).any { v -> v != null && v.any { it !in ' '..'~' || it == '"' || it == '\\' } }) {
                 return null
             }
             return Challenge(

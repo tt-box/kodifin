@@ -47,6 +47,7 @@ import io.github.ttbox.kodifin.connection.ConnectionMode
 import io.github.ttbox.kodifin.connection.ConnectionTestResult
 import io.github.ttbox.kodifin.text.UiText
 import io.github.ttbox.kodifin.ui.text.asString
+import io.github.ttbox.kodifin.ui.text.saveErrorText
 import io.github.ttbox.kodifin.text.resolve
 import io.github.ttbox.kodifin.text.toUiText
 import io.github.ttbox.kodifin.connection.DeviceOptions
@@ -90,6 +91,8 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.ttbox.kodifin.R
 import io.github.ttbox.kodifin.container
@@ -201,6 +204,7 @@ private fun DeviceConfigForm(
     // Mot de passe en clair : `remember` et non `rememberSaveable`, pour qu'il ne soit jamais
     // écrit dans l'état sauvegardé de l'activité (Bundle, conservé hors du processus).
     var password by remember { mutableStateOf("") }
+    var passwordCleared by rememberSaveable { mutableStateOf(false) }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -286,7 +290,10 @@ private fun DeviceConfigForm(
     fun draftOrNull(): DeviceDraft? {
         error = (ConfigValidation.error(kind, host, port, location, username, password) ?: DeviceOptions.error(kind, options))
             ?.resolve(resources)
-        return if (error == null) buildDevice(prefill, kind, name, host, port, location, username, password, options, plexToken) else null
+        return if (error == null) buildDevice(
+            prefill, kind, name, host, port, location, username, password, options, plexToken,
+            removePassword = passwordCleared && password.isEmpty(),
+        ) else null
     }
 
     fun test() {
@@ -316,7 +323,16 @@ private fun DeviceConfigForm(
 
     // Identifiant d'installation (en-tête MediaBrowser DeviceId) pour les appels de compte.
     var installationId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { installationId = context.container.devices.installationId() }
+    var installationError by remember { mutableStateOf<UiText?>(null) }
+    LaunchedEffect(Unit) {
+        try {
+            installationId = context.container.devices.installationId()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            installationError = saveErrorText(e)
+        }
+    }
 
     /** Quick Connect : enregistré avec le jeton, sans mot de passe. */
     fun saveWithToken(token: String, userId: String, userName: String) {
@@ -437,9 +453,9 @@ private fun DeviceConfigForm(
                     OutlinedTextField(username, { username = it }, label = { Text(stringResource(R.string.config_username)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
                 OutlinedTextField(
-                    password, { password = it },
+                    password, { password = it; if (it.isNotEmpty()) passwordCleared = false },
                     label = { Text(stringResource(R.string.config_password)) },
-                    placeholder = if (hasStoredPassword) ({ Text(stringResource(R.string.config_unchanged_if_empty)) }) else null,
+                    placeholder = if (hasStoredPassword && !passwordCleared) ({ Text(stringResource(R.string.config_unchanged_if_empty)) }) else null,
                     singleLine = true,
                     visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
@@ -477,6 +493,14 @@ private fun DeviceConfigForm(
                         )
                     }
                 }
+                // Kodi et Jellyfin/Emby : changer ou vider l'utilisateur suffit ; AirPlay n'en a pas.
+                if (kind == DeviceKind.AIRPLAY && hasStoredPassword && password.isEmpty()) {
+                    if (passwordCleared) {
+                        Hint(stringResource(R.string.config_password_will_be_deleted))
+                    } else {
+                        TextButton(onClick = { passwordCleared = true }) { Text(stringResource(R.string.config_delete_password)) }
+                    }
+                }
                 val portNumber = port.toIntOrNull()
                 val serverUrl = portNumber?.let {
                     DeviceOptions.formBaseUrl(mode, host, it, if (DeviceOptions.supportsBasePath(kind)) basePath else "")
@@ -485,7 +509,11 @@ private fun DeviceConfigForm(
                     accountExtras(kind, host.trim(), portNumber, serverUrl)
                 }
                 val id = installationId
-                if ((kind == DeviceKind.JELLYFIN || kind == DeviceKind.EMBY) && serverUrl != null && id != null &&
+                val mediaServer = kind == DeviceKind.JELLYFIN || kind == DeviceKind.EMBY
+                installationError?.takeIf { mediaServer }?.let {
+                    Text(it.asString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                if (mediaServer && serverUrl != null && id != null &&
                     DeviceOptions.error(kind, options) == null
                 ) {
                     // Client de l'appareil : même délai et même mode TLS (auto-signé) que la connexion.
@@ -560,7 +588,7 @@ private fun DeviceConfigForm(
             }
         }
         if (DeviceOptions.supportsPlexOptions(kind)) {
-            Text("Plex", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+            Text("Plex", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
             OutlinedTextField(
                 plexClientId, { plexClientId = it.trim() },
                 label = { Text(stringResource(R.string.config_plex_client_id)) },
@@ -598,7 +626,7 @@ private fun DeviceConfigForm(
             )
         }
         if (DeviceOptions.supportsNetworkRestriction(kind)) {
-            Text(stringResource(R.string.config_network), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+            Text(stringResource(R.string.config_network), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
             SwitchRow(
                 title = stringResource(R.string.config_wifi_only),
                 subtitle = stringResource(R.string.config_wifi_only_help),
@@ -627,7 +655,7 @@ private fun DeviceConfigForm(
             ssidNotice?.let { Hint(it.asString()) }
         }
         if (DeviceOptions.supportsWakeOnLan(kind)) {
-            Text(stringResource(R.string.config_wake_on_lan), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+            Text(stringResource(R.string.config_wake_on_lan), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
             OutlinedTextField(
                 wolMac, { wolMac = it },
                 label = { Text(stringResource(R.string.config_wol_mac)) },
@@ -779,7 +807,7 @@ private fun FormSection(
                 Modifier.fillMaxWidth().then(if (onToggle != null) Modifier.clickable(onClick = onToggle) else Modifier),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).semantics { heading() })
                 if (onToggle != null) {
                     Icon(
                         if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
@@ -794,7 +822,7 @@ private fun FormSection(
 
 @Composable
 private fun ConnectionModeChooser(mode: ConnectionMode, onChange: (ConnectionMode) -> Unit) {
-    Text(stringResource(R.string.config_connection_mode), style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.config_connection_mode), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
     Column(Modifier.selectableGroup()) {
         ConnectionMode.entries.forEach { m ->
             Row(

@@ -45,6 +45,15 @@ private data class PlexHomeUsersDto(val users: List<PlexHomeUser> = emptyList())
 @Serializable
 private data class PlexSwitchDto(val authToken: String? = null, val authenticationToken: String? = null)
 
+/** ASCII imprimable : au-delà, OkHttp lève une IllegalArgumentException dont le message cite la valeur. */
+internal fun isHeaderValue(value: String): Boolean = value.all { it in ' '..'~' }
+
+/** Un jeton inutilisable en en-tête est à renouveler ; il n'apparaît pas dans l'erreur. */
+internal fun Request.Builder.plexToken(token: String): Request.Builder {
+    if (!isHeaderValue(token)) throw RemoteException(RemoteError.SessionExpired)
+    return header("X-Plex-Token", token)
+}
+
 class PlexPinRefusedException : RemoteException(RemoteError.CodeRejected)
 
 /**
@@ -136,7 +145,7 @@ class PlexAccount(
     /** `GET /api/v2/home/users` ; vide hors foyer, entrées sans identifiant ignorées. */
     suspend fun homeUsers(token: String): List<PlexHomeUser> {
         val request = identity.apply(Request.Builder().url(url("api", "v2", "home", "users").build()))
-            .header("X-Plex-Token", token).get().build()
+            .plexToken(token).get().build()
         val text = http.fetchString(request)
         val element = decode(JsonElement.serializer(), text)
         val users = if (element is JsonArray) {
@@ -154,7 +163,7 @@ class PlexAccount(
         val target = url("api", "v2", "home", "users", uuid, "switch")
             .apply { pin?.takeIf { it.isNotEmpty() }?.let { addQueryParameter("pin", it) } }
             .build()
-        val request = identity.apply(Request.Builder().url(target)).header("X-Plex-Token", token).post(EMPTY_BODY).build()
+        val request = identity.apply(Request.Builder().url(target)).plexToken(token).post(EMPTY_BODY).build()
         val text = try {
             http.fetchString(request)
         } catch (e: HttpStatusException) {

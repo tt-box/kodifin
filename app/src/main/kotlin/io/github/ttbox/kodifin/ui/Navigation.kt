@@ -27,6 +27,7 @@ import io.github.ttbox.kodifin.ui.devices.DevicesScreen
 import io.github.ttbox.kodifin.ui.plex.PlexLinkScreen
 import io.github.ttbox.kodifin.ui.remote.AppMenuActions
 import io.github.ttbox.kodifin.ui.remote.RemoteScreen
+import io.github.ttbox.kodifin.ui.remote.RemoteViewModel
 import io.github.ttbox.kodifin.ui.settings.SettingsLinks
 import io.github.ttbox.kodifin.ui.settings.SettingsScreen
 import io.github.ttbox.kodifin.ui.transfer.TransferScreen
@@ -47,7 +48,7 @@ data class ConfigRoute(val deviceJson: String? = null)
 @Serializable
 data class EditRoute(val deviceId: String)
 
-/** [automatic] : ouverte au lancement, sans choix de l'utilisateur. */
+/** [automatic] : ouverte au lancement, sans choix de l'utilisateur ; lu aussi par [RemoteViewModel] (ni réveil, ni réseau retenu). */
 @Serializable
 data class RemoteRoute(val deviceId: String, val sharedUrl: String? = null, val automatic: Boolean = false)
 

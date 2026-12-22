@@ -58,6 +58,8 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -162,7 +164,7 @@ fun TransferScreen(deviceId: String? = null, onBack: () -> Unit) {
                 Text(it.asString(), color = if (state.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
             }
 
-            Text(stringResource(R.string.transfer_section_file), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.transfer_section_file), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { createDocument.launch(exportFileName) }, enabled = state.devices.isNotEmpty() && !state.busy) {
                     Icon(Icons.Filled.FileUpload, contentDescription = null)
@@ -191,7 +193,7 @@ fun TransferScreen(deviceId: String? = null, onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
             )
 
-            Text(stringResource(R.string.transfer_section_text), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.transfer_section_text), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = { vm.shareWith { share(context, it) } },
@@ -207,7 +209,7 @@ fun TransferScreen(deviceId: String? = null, onBack: () -> Unit) {
             }
 
             HorizontalDivider()
-            Text(stringResource(R.string.transfer_section_qr), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.transfer_section_qr), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
             if (hasCamera) {
                 OutlinedButton(
                     onClick = {

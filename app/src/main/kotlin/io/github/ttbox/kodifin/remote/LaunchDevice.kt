@@ -1,33 +1,46 @@
 package io.github.ttbox.kodifin.remote
 
+import io.github.ttbox.kodifin.connection.DeviceOptions
+import io.github.ttbox.kodifin.connection.KnownNetworks
 import io.github.ttbox.kodifin.data.SettingsStore
 import io.github.ttbox.kodifin.data.StartScreen
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.ui.remote.RemoteDependencies
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
-/** Télécommande ouverte au lancement de l'application. */
+/**
+ * Télécommande ouverte au lancement de l'application. Hors d'un réseau connu ([KnownNetworks]), un appareil qui
+ * recevrait un mot de passe ou un jeton n'est ni interrogé ni ouvert : à cette adresse peut répondre n'importe qui.
+ */
 class LaunchDevice(
     private val settings: SettingsStore,
     private val deps: RemoteDependencies,
-    private val remote: OneShotRemote,
+    plexLinked: suspend () -> Boolean = { false },
+    io: CoroutineDispatcher = Dispatchers.IO,
     private val probeTimeoutMs: Long = PROBE_TIMEOUT_MS,
 ) {
+    private val remote = OneShotRemote(ProbeDependencies(deps), io)
+    private val networks = KnownNetworks(settings, deps.network, plexLinked)
+
     /** `null` : liste des appareils. */
     suspend fun resolve(): String? {
         val current = settings.settings.first()
         if (current.startScreen == StartScreen.DEVICES) return null
         val saved = deps.allDevices()
-        val last = saved.firstOrNull { it.id == current.lastDeviceId } ?: saved.firstOrNull() ?: return null
-        if (current.startScreen == StartScreen.LAST || saved.size == 1) return last.id
+        val allowed = saved.filter { networks.mayContact(it) }
+        // Sans choix antérieur, seul un appareil unique s'impose : en ouvrir un autre pourrait lancer une session Chromecast.
+        val preferred = (saved.firstOrNull { it.id == current.lastDeviceId } ?: saved.singleOrNull())?.takeIf { it in allowed }
+        if (current.startScreen == StartScreen.LAST || saved.size == 1) return preferred?.id
         // Le dernier choisi passe en premier : il l'emporte si plusieurs appareils lisent.
-        return (playing(listOf(last) + saved.filter { it.id != last.id }) ?: last).id
+        return (playing(listOfNotNull(preferred) + allowed.filter { it.id != preferred?.id }) ?: preferred)?.id
     }
 
     /** Retient le choix de l'utilisateur. */
@@ -65,6 +78,12 @@ class LaunchDevice(
         throw e
     } catch (_: Exception) {
         false
+    }
+
+    /** L'Event Server de Kodi affiche une notification sur la TV à chaque connexion : la sonde s'en passe. */
+    private class ProbeDependencies(private val deps: RemoteDependencies) : RemoteDependencies by deps {
+        override suspend fun loadDevice(id: String): Device? =
+            deps.loadDevice(id)?.let { it.copy(extras = it.extras - DeviceOptions.KODI_EVENTSERVER) }
     }
 
     companion object {

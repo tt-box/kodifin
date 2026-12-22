@@ -55,12 +55,21 @@ internal class RemoteSession(
 
     /** [after] n'est appelé qu'en cas de succès. */
     fun run(after: (() -> Unit)? = null, action: suspend (RemoteController) -> Unit) {
+        run(after, {}, action)
+    }
+
+    /** [ended] est appelé dans tous les cas : succès, échec, annulation ou commande non envoyée. */
+    fun run(after: (() -> Unit)?, ended: () -> Unit, action: suspend (RemoteController) -> Unit) {
         val c = controller
         if (c == null || !value.connected) {
             message(UiText.Res(R.string.remote_not_connected))
+            ended()
             return
         }
-        if (!networkAllowed()) return
+        if (!networkAllowed()) {
+            ended()
+            return
+        }
         scope.launch {
             try {
                 withContext(io) { action(c) }
@@ -71,6 +80,8 @@ internal class RemoteSession(
                 // Contrôleur remplacé entre-temps (reconnexion) : l'échec de la commande lancée sur
                 // l'ancienne connexion, fermée, ne concerne plus l'appareil piloté.
                 if (current() === c) message(errorMessage(e))
+            } finally {
+                ended()
             }
         }
     }

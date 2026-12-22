@@ -88,12 +88,17 @@ d'être ajoutée. L'éditeur n'exploite aucun serveur recevant des données de l
     présenter aux services Plex (voir section 4) ;</li>
   <li><strong>Les widgets</strong> que vous ajoutez à l'écran d'accueil : appareil associé et dernier
     état affiché (par exemple le titre en cours de lecture) ;</li>
-  <li><strong>Vos préférences</strong> d'affichage et d'utilisation.</li>
+  <li><strong>Les réseaux où vous vous êtes connecté à un appareil</strong> (16 au plus) : une
+    empreinte hachée de la configuration du réseau, sans son nom et sans accès à votre position
+    (voir section 3) ;</li>
+  <li><strong>Vos préférences</strong> d'affichage et d'utilisation, et le dernier appareil choisi.</li>
 </ul>
 <p>Ces données ne quittent pas votre appareil, sauf dans les cas décrits aux sections 3 et 4.
 La sauvegarde Android (sauvegarde cloud et transfert d'appareil à appareil) est désactivée pour
-l'application. Toutes ces données sont effacées lorsque vous supprimez un appareil dans
-l'application, videz les données de l'application ou la désinstallez.</p>
+l'application. Supprimer un appareil dans l'application efface sa description et ses identifiants de
+connexion, mais pas ce qui n'est pas propre à cet appareil : l'identifiant d'installation, le jeton du
+compte Plex, la clé ADB, les empreintes de réseaux, le dernier choix et vos préférences. Toutes ces
+données sont effacées lorsque vous videz les données de l'application ou la désinstallez.</p>
 
 <h2>3. Échanges avec les appareils de votre réseau local</h2>
 <p>Kodifin envoie vos commandes directement aux appareils que vous contrôlez, sans passer par un
@@ -101,6 +106,13 @@ intermédiaire :</p>
 <ul>
   <li><strong>Découverte</strong> : l'application diffuse des requêtes de découverte standard
     (mDNS, SSDP, GDM, UDP) sur le réseau local pour trouver les appareils compatibles ;</li>
+  <li><strong>Ouverture de l'application</strong> : au lancement, Kodifin interroge brièvement les
+    appareils Kodi, Jellyfin, Emby et UPnP que vous avez enregistrés pour ouvrir la télécommande de
+    celui qui est en lecture, puis se connecte à l'appareil ouvert. Au lancement comme au retour dans
+    l'application après une longue absence, un appareil protégé par un identifiant n'est contacté
+    automatiquement que sur un réseau où vous vous êtes déjà connecté à un appareil. Deux réseaux
+    configurés à l'identique ne peuvent pas être distingués. Le réglage de l'écran de démarrage permet d'ouvrir plutôt la liste des appareils, sans
+    cette interrogation ;</li>
   <li><strong>Commandes</strong> : touches, volume, lecture, texte saisi au clavier, recherches ;</li>
   <li><strong>Liens partagés</strong> : lorsque vous partagez un lien vers Kodifin depuis une autre
     application, ce lien est envoyé à l'appareil sélectionné pour y être lu ;</li>
@@ -266,16 +278,27 @@ that receives data from the app.</p>
     services (see section 4);</li>
   <li><strong>Widgets</strong> you add to the home screen: the associated device and the last state
     shown (for example the title being played);</li>
-  <li><strong>Your display and usage preferences</strong>.</li>
+  <li><strong>Networks on which you connected to a device</strong> (16 at most): a hashed fingerprint
+    of the network configuration, without its name and without access to your location (see
+    section 3);</li>
+  <li><strong>Your display and usage preferences</strong>, and the last device you chose.</li>
 </ul>
 <p>This data does not leave your device except as described in sections 3 and 4. Android backup
-(cloud backup and device-to-device transfer) is disabled for the app. All of it is erased when you
-delete a device in the app, clear the app's data or uninstall it.</p>
+(cloud backup and device-to-device transfer) is disabled for the app. Deleting a device in the app
+erases its description and credentials, but not what is not specific to that device: the installation
+identifier, the Plex account token, the ADB key, the network fingerprints, the last choice and your
+preferences. All of this data is erased when you clear the app's data or uninstall it.</p>
 
 <h3>3. Communication with devices on your local network</h3>
 <ul>
   <li><strong>Discovery</strong>: standard discovery requests (mDNS, SSDP, GDM, UDP) are broadcast
     on the local network to find compatible devices;</li>
+  <li><strong>Opening the app</strong>: at launch, Kodifin briefly queries the Kodi, Jellyfin, Emby and
+    UPnP devices you saved, to open the remote of the one that is playing, then connects to the device
+    it opens. At launch, and when you return to the app after a long absence, a device protected by
+    credentials is contacted automatically only on a network where you have already connected to a
+    device. Two networks with identical settings cannot be told apart. The start screen setting lets you open the device list instead,
+    without these queries;</li>
   <li><strong>Commands</strong>: keys, volume, playback, typed text, searches;</li>
   <li><strong>Shared links</strong>: a link you share to Kodifin from another app is sent to the
     selected device for playback;</li>

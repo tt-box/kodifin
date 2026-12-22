@@ -2,6 +2,8 @@ package io.github.ttbox.kodifin.upnp
 
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
+import io.github.ttbox.kodifin.model.RemoteError
+import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.UnsupportedAction
 import io.github.ttbox.kodifin.model.UnsupportedActionException
 import io.github.ttbox.kodifin.model.RepeatMode
@@ -36,6 +38,8 @@ class UpnpMediaTest {
     @Volatile private var playMode: String? = "REPEAT_ALL"
     @Volatile private var rejectPlayMode = false
     @Volatile private var trackMeta: String = ""
+    @Volatile private var uriMeta: String = ""
+    @Volatile private var relTime: String? = "00:00:50"
     @Volatile private var currentUri: String = "http://nas/film.mkv"
 
     private fun soap(action: String, body: String) =
@@ -81,9 +85,11 @@ class UpnpMediaTest {
                     "SetPlayMode" -> if (rejectPlayMode) MockResponse.Builder().code(500).body(fault).build()
                     else MockResponse.Builder().body(soap(action, "")).build()
                     "GetPositionInfo" -> MockResponse.Builder().body(
-                        soap(action, "<RelTime>00:00:50</RelTime><TrackDuration>00:01:00</TrackDuration><TrackMetaData>${xmlEscape(trackMeta)}</TrackMetaData>"),
+                        soap(action, relTime?.let { "<RelTime>$it</RelTime>" }.orEmpty() + "<TrackDuration>00:01:00</TrackDuration><TrackMetaData>${xmlEscape(trackMeta)}</TrackMetaData>"),
                     ).build()
-                    "GetMediaInfo" -> MockResponse.Builder().body(soap(action, "<CurrentURI>${xmlEscape(currentUri)}</CurrentURI>")).build()
+                    "GetMediaInfo" -> MockResponse.Builder().body(
+                        soap(action, "<CurrentURI>${xmlEscape(currentUri)}</CurrentURI><CurrentURIMetaData>${xmlEscape(uriMeta)}</CurrentURIMetaData>"),
+                    ).build()
                     "GetVolume" ->MockResponse.Builder().body(soap(action, "<CurrentVolume>20</CurrentVolume>")).build()
                     "GetMute" -> MockResponse.Builder().body(soap(action, "<CurrentMute>0</CurrentMute>")).build()
                     else -> MockResponse.Builder().body(soap(action, "")).build()
@@ -219,6 +225,18 @@ class UpnpMediaTest {
     }
 
     @Test
+    fun `current media title falls back to the uri metadata`() = runTest {
+        uriMeta = didl("")
+        val untitled = didl("").replace("<dc:title>Chanson</dc:title>", "")
+        for (meta in listOf("", "NOT_IMPLEMENTED", untitled)) {
+            trackMeta = meta
+            assertEquals("TrackMetaData « $meta »", "Chanson", controller().currentMedia()!!.title)
+        }
+        trackMeta = didl("").replace("Chanson", "Piste")
+        assertEquals("Piste", controller().currentMedia()!!.title)
+    }
+
+    @Test
     fun `bubbleupnp renderers are recognised by manufacturer, model or name`() {
         fun dev(name: String, extras: Map<String, String> = emptyMap(), kind: DeviceKind = DeviceKind.UPNP_RENDERER) =
             Device("u", name, kind, "h", extras = extras)
@@ -235,5 +253,15 @@ class UpnpMediaTest {
         c.seekBy(30_000)
         c.seekBy(-120_000)
         assertEquals(listOf("Seek:00:00:59", "Seek:00:00:00"), calls.filter { it.startsWith("Seek") })
+    }
+
+    @Test
+    fun `seek by never jumps from an unreadable position`() = runTest {
+        for (value in listOf("NOT_IMPLEMENTED", "", null)) {
+            relTime = value
+            val e = expectFailure<RemoteException> { controller().seekBy(30_000) }
+            assertEquals(RemoteError.UnexpectedResponse("UPnP"), e.reason)
+        }
+        assertTrue(calls.none { it.startsWith("Seek") })
     }
 }

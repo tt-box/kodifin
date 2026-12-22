@@ -1,6 +1,11 @@
 package io.github.ttbox.kodifin.remote
 
+import io.github.ttbox.kodifin.connection.DeviceOptions
+import io.github.ttbox.kodifin.connection.NetworkInfo
+import io.github.ttbox.kodifin.connection.NetworkLink
+import io.github.ttbox.kodifin.connection.fingerprint
 import io.github.ttbox.kodifin.data.AppSettings
+import io.github.ttbox.kodifin.data.DeviceSecrets
 import io.github.ttbox.kodifin.data.SettingsStore
 import io.github.ttbox.kodifin.data.StartScreen
 import io.github.ttbox.kodifin.model.Capability
@@ -22,6 +27,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.net.InetAddress
 import java.util.concurrent.CopyOnWriteArrayList
 
 class LaunchDeviceTest {
@@ -55,6 +61,7 @@ class LaunchDeviceTest {
         private val playing: Set<Device> = emptySet(),
         private val hanging: Set<Device> = emptySet(),
         private val failing: Set<Device> = emptySet(),
+        override val network: NetworkInfo? = null,
     ) : RemoteDependencies {
         val contacted = CopyOnWriteArrayList<Device>()
         override suspend fun loadDevice(id: String) = saved.firstOrNull { it.id == id }
@@ -69,7 +76,72 @@ class LaunchDeviceTest {
     }
 
     private fun resolve(deps: Deps, start: StartScreen = StartScreen.PLAYING, last: Device? = null, timeoutMs: Long = 5_000) = runBlocking {
-        LaunchDevice(Store(AppSettings(startScreen = start, lastDeviceId = last?.id)), deps, OneShotRemote(deps, Dispatchers.Default), timeoutMs).resolve()
+        LaunchDevice(
+            Store(AppSettings(startScreen = start, lastDeviceId = last?.id, knownNetworks = listOf(home.fingerprint()!!))),
+            deps, { plexLinked }, Dispatchers.Default, timeoutMs,
+        ).resolve()
+    }
+
+    private val home = NetworkLink(addresses = listOf(InetAddress.getByName("10.0.0.42") to 24))
+    private var plexLinked = false
+
+    private class Net(private val link: NetworkLink?) : NetworkInfo {
+        override fun isWifiConnected() = true
+        override fun currentSsid(): String? = null
+        override fun canReadSsid() = false
+        override fun link() = link
+    }
+
+    @Test
+    fun `reseau inconnu, aucun appareil porteur d'un secret n'est contacte ni ouvert`() {
+        val secrets = listOf(
+            salon.copy(extras = mapOf("username" to "kodi", DeviceSecrets.ENCRYPTED_PASSWORD to "enc:x")),
+            salon.copy(extras = mapOf("username" to "kodi")),
+            serveur.copy(extras = mapOf(DeviceSecrets.ENCRYPTED_TOKEN to "enc:t")),
+            Device("airplay", "AirPlay", DeviceKind.AIRPLAY, "10.0.0.6", extras = mapOf(DeviceSecrets.ENCRYPTED_PASSWORD to "enc:x")),
+            Device("plex", "Plex", DeviceKind.PLEX, "10.0.0.7", extras = mapOf(DeviceSecrets.ENCRYPTED_TOKEN to "enc:t")),
+        )
+        val abroad = Net(home.copy(domains = "hotel"))
+        for (device in secrets) for (net in listOf(abroad, Net(null), null)) {
+            val deps = Deps(listOf(device, chambre), playing = setOf(device), network = net)
+            assertNull(resolve(deps, last = device))
+            assertNull(resolve(deps, StartScreen.LAST, last = device))
+            assertNull(resolve(Deps(listOf(device), network = net)))
+            assertTrue(deps.contacted.none { it.id == device.id })
+        }
+    }
+
+    @Test
+    fun `reseau connu, un appareil porteur d'un secret est interroge et ouvert`() {
+        val secret = salon.copy(extras = mapOf("username" to "kodi", DeviceSecrets.ENCRYPTED_PASSWORD to "enc:x"))
+        val deps = Deps(listOf(secret, chambre), playing = setOf(secret), network = Net(home))
+        assertEquals("salon", resolve(deps, last = chambre))
+        assertEquals("salon", resolve(Deps(listOf(secret), network = Net(home))))
+    }
+
+    @Test
+    fun `reseau inconnu, un appareil sans secret reste interroge et ouvert`() {
+        val secret = serveur.copy(extras = mapOf(DeviceSecrets.ENCRYPTED_TOKEN to "enc:t"))
+        assertEquals("chambre", resolve(Deps(listOf(secret, chambre), playing = setOf(chambre)), last = secret))
+        assertEquals("salon", resolve(Deps(listOf(salon, secret)), last = salon))
+    }
+
+    @Test
+    fun `compte Plex lie, son jeton partirait vers tout serveur Plex`() {
+        val plex = Device("plex", "Plex", DeviceKind.PLEX, "10.0.0.7")
+        assertEquals("plex", resolve(Deps(listOf(plex))))
+        plexLinked = true
+        assertNull(resolve(Deps(listOf(plex))))
+        assertEquals("plex", resolve(Deps(listOf(plex), network = Net(home))))
+    }
+
+    @Test
+    fun `la sonde n'ouvre pas l'Event Server de Kodi`() {
+        val withEvents = salon.copy(extras = mapOf(DeviceOptions.KODI_EVENTSERVER to "true", DeviceOptions.KODI_EVENTSERVER_PORT to "9777"))
+        val deps = Deps(listOf(withEvents, chambre))
+        assertEquals("salon", resolve(deps, last = withEvents))
+        val probed = deps.contacted.first { it.id == "salon" }
+        assertTrue(DeviceOptions.KODI_EVENTSERVER !in probed.extras)
     }
 
     @Test
@@ -83,11 +155,13 @@ class LaunchDeviceTest {
     }
 
     @Test
-    fun `aucune lecture, dernier choisi, a defaut le premier enregistre`() {
+    fun `aucune lecture, dernier choisi, a defaut la liste`() {
         assertEquals("chambre", resolve(Deps(listOf(salon, chambre)), last = chambre))
-        assertEquals("salon", resolve(Deps(listOf(salon, chambre))))
+        assertNull(resolve(Deps(listOf(cast, chambre))))
+        assertNull(resolve(Deps(listOf(cast, chambre)), StartScreen.LAST))
         // Dernier choisi supprimé depuis.
-        assertEquals("salon", resolve(Deps(listOf(salon, chambre)), last = serveur))
+        assertNull(resolve(Deps(listOf(salon, chambre)), last = serveur))
+        assertEquals("chambre", resolve(Deps(listOf(salon, chambre), playing = setOf(chambre))))
     }
 
     @Test
@@ -118,8 +192,8 @@ class LaunchDeviceTest {
     fun `choix de l'utilisateur retenu, stockage indisponible sans effet`() = runBlocking {
         val deps = Deps(listOf(salon))
         val store = Store(AppSettings())
-        LaunchDevice(store, deps, OneShotRemote(deps)).selected("salon")
+        LaunchDevice(store, deps).selected("salon")
         assertEquals("salon", store.settings.value.lastDeviceId)
-        LaunchDevice(Store(AppSettings(), failing = true), deps, OneShotRemote(deps)).selected("salon")
+        LaunchDevice(Store(AppSettings(), failing = true), deps).selected("salon")
     }
 }

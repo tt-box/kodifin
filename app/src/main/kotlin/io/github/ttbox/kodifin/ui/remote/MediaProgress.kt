@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -194,7 +195,7 @@ fun MediaProgress(
                             modifier = Modifier
                                 .width(usable * weight)
                                 .fillMaxHeight()
-                                .clickable(enabled = canSeek, onClickLabel = goTo) {
+                                .clickable(enabled = canSeek, onClickLabel = goTo, role = Role.Button) {
                                     haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
                                     seek(c.startMs)
                                 }

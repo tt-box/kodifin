@@ -144,7 +144,7 @@ private fun InfoLine(label: String, value: String?) {
 }
 
 /** Ouverte dépliée d'emblée (pas d'état intermédiaire qui se recale au chargement). */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ItemInfoSheet(
     state: ItemInfoState,
@@ -177,7 +177,7 @@ fun ItemInfoSheet(
                 val overview = entry.overview ?: stringResource(R.string.remote_info_none).takeIf { state.error == null }
                 overview?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = { onDismiss(); onPlay(entry) }) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null)
                     Text(stringResource(R.string.remote_play), Modifier.padding(start = 6.dp))
@@ -189,7 +189,7 @@ fun ItemInfoSheet(
                     }
                     OutlinedButton(onClick = { onDismiss(); onEnqueue(entry, false) }) {
                         Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null)
-                        Text(stringResource(R.string.remote_info_enqueue), Modifier.padding(start = 6.dp))
+                        Text(stringResource(R.string.remote_add_to_queue_short), Modifier.padding(start = 6.dp))
                     }
                 }
             }

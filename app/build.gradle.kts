@@ -180,6 +180,9 @@ dependencies {
         // AppFunctions tire guava 32.0.1-android, livré dans l'APK et vulnérable
         // (désérialisation : allocation mémoire non bornée, corrigée en 33.7.2) : version corrigée imposée.
         implementation(libs.guava) { because("correctif de sécurité (guava ≤ 33.7.1)") }
+        // Glance 1.2.0 tire WorkManager 2.7.1 et Room 2.2.5, dont les règles R8 laissent supprimer
+        // des constructeurs appelés par réflexion : plantage de la version optimisée au démarrage.
+        implementation(libs.androidx.work.runtime) { because("règles R8 de WorkManager 2.7.1 et Room 2.2.5 incomplètes") }
     }
     // Widgets d'écran d'accueil (Glance, Apache 2.0) : rendu en RemoteViews, aucun envoi de données.
     implementation(libs.androidx.glance.appwidget)

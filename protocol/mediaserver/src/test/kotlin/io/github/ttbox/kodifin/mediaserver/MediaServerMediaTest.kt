@@ -248,6 +248,43 @@ class MediaServerMediaTest {
     }
 
     @Test
+    fun `artist found by search lists its albums`() = runTest {
+        val c = controller()
+        json("""{"Items":[{"Id":"ar1","Name":"Alice","Type":"MusicArtist"}]}""")
+        c.search("alice", setOf(MediaKind.ARTIST))
+        server.awaitRequest()
+        json("""{"Items":[{"Id":"al1","Name":"Live","Type":"MusicAlbum"}]}""")
+        assertEquals(listOf("al1"), c.browse("ar1", offset = 0, limit = 50).map { it.id })
+        val albums = server.awaitRequest().url
+        assertEquals("ar1", albums.queryParameter("ArtistIds"))
+        assertEquals("true", albums.queryParameter("Recursive"))
+        assertEquals("MusicAlbum", albums.queryParameter("IncludeItemTypes"))
+        assertEquals("50", albums.queryParameter("Limit"))
+        assertNull(albums.queryParameter("ParentId"))
+
+        // L'album reste un dossier ordinaire.
+        json("""{"Items":[]}""")
+        c.browse("al1")
+        assertEquals("al1", server.awaitRequest().url.queryParameter("ParentId"))
+    }
+
+    @Test
+    fun `playlists and collections keep the server order`() = runTest {
+        val c = controller()
+        json("""{"Items":[{"Id":"pl1","Name":"Fête","Type":"Playlist"},{"Id":"bs1","Name":"Saga","Type":"BoxSet"}]}""")
+        c.browse("vue")
+        assertEquals("SortName", server.awaitRequest().url.queryParameter("SortBy"))
+        for (id in listOf("pl1", "bs1")) {
+            json("""{"Items":[{"Id":"z","Name":"Z"},{"Id":"a","Name":"A"}]}""")
+            assertEquals(listOf("z", "a"), c.browse(id).map { it.id })
+            val request = server.awaitRequest().url
+            assertEquals(id, request.queryParameter("ParentId"))
+            assertNull(request.queryParameter("SortBy"))
+            assertNull(request.queryParameter("SortOrder"))
+        }
+    }
+
+    @Test
     fun `emby search uses the user items route`() = runTest {
         val c = controller(DeviceKind.EMBY)
         json("""{"Items":[]}""")

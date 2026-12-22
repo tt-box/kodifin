@@ -49,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ttbox.kodifin.connection.DeviceOptions
 import io.github.ttbox.kodifin.model.Capability
@@ -156,7 +161,17 @@ internal fun RemoteTopBar(
                 IconButton(onClick = onMore) { Icon(Icons.Filled.MoreVert, contentDescription = more) }
             }
         },
+        expandedHeight = topBarHeight(),
     )
+}
+
+/** Nom et statut entiers en grande police ; hauteur Material sinon. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun topBarHeight(): Dp {
+    val type = MaterialTheme.typography
+    val text = with(LocalDensity.current) { type.titleLarge.lineHeight.toDp() + type.labelMedium.lineHeight.toDp() }
+    return (text + 8.dp).coerceAtLeast(TopAppBarDefaults.TopAppBarExpandedHeight)
 }
 
 /**
@@ -172,7 +187,7 @@ private fun RemoteTitle(name: String, status: String?) {
     Column {
         Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
         status?.let {
-            Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -208,7 +223,7 @@ private fun MainMenu(
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 16.dp + 20.dp * item.depth, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                        modifier = Modifier.padding(start = 16.dp + 20.dp * item.depth, end = 16.dp, top = 8.dp, bottom = 4.dp).semantics { heading() },
                     )
                     is SwitchItem.Remote -> DropdownMenuItem(
                         modifier = Modifier.widthIn(min = MENU_MIN_WIDTH),
@@ -343,7 +358,7 @@ internal fun MoreSheet(
                 Text(
                     stringResource(R.string.remote_device_commands),
                     style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
                 )
                 UiCommandChips(
                     state.features.uiCommands, onCommand, Modifier.padding(horizontal = 16.dp),

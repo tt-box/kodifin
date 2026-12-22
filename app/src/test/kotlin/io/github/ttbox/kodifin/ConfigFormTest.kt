@@ -47,10 +47,42 @@ class BuildDeviceTest {
             "KODI:10.0.0.2:8080", "Kodi", DeviceKind.KODI, "10.0.0.2", 8080,
             mapOf("username" to "kodi", DeviceSecrets.ENCRYPTED_PASSWORD to "enc:x"),
         )
-        val draft = form(prefill = saved)
+        val draft = form(prefill = saved, username = "kodi")
         assertEquals(saved.extras, draft.device.extras)
         assertEquals(saved.id, draft.device.id)
         assertNull(draft.password)
+    }
+
+    @Test
+    fun `clearing the username drops the account and its secrets`() {
+        val kodi = Device(
+            "k", "Kodi", DeviceKind.KODI, "10.0.0.2", 8080,
+            mapOf("username" to "kodi", DeviceSecrets.ENCRYPTED_PASSWORD to "enc:x", "wol_mac" to "AA:BB:CC:DD:EE:FF"),
+        )
+        val draft = form(prefill = kodi, username = " ")
+        assertEquals(mapOf("wol_mac" to "AA:BB:CC:DD:EE:FF"), draft.device.extras)
+        assertNull(draft.password)
+        val jelly = Device(
+            "j", "Jelly", DeviceKind.JELLYFIN, "10.0.0.2", 8096,
+            mapOf("username" to "u", DeviceSecrets.ENCRYPTED_TOKEN to "enc:t", "userId" to "42", "sessionId" to "s"),
+        )
+        assertEquals(emptyMap<String, String>(), form(prefill = jelly, kind = DeviceKind.JELLYFIN).device.extras)
+        // Jeton sans nom d'utilisateur : rien n'a été vidé, il reste.
+        val tokenOnly = jelly.copy(extras = mapOf(DeviceSecrets.ENCRYPTED_TOKEN to "enc:t"))
+        assertEquals(tokenOnly.extras, form(prefill = tokenOnly, kind = DeviceKind.JELLYFIN).device.extras)
+    }
+
+    @Test
+    fun `airplay password can be removed`() {
+        val saved = Device(
+            "a", "AirPlay", DeviceKind.AIRPLAY, "10.0.0.2", 7000,
+            mapOf(DeviceSecrets.ENCRYPTED_PASSWORD to "enc:x", "wifi_only" to "true"),
+        )
+        fun remove(password: String) =
+            buildDevice(saved, DeviceKind.AIRPLAY, "", "10.0.0.2", "7000", "", "", password, removePassword = true)
+        assertEquals(mapOf("wifi_only" to "true"), remove("").device.extras)
+        assertNull(remove("").password)
+        assertEquals("nouveau", remove("nouveau").password)
     }
 
     @Test

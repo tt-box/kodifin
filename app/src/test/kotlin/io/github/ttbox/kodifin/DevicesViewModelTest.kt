@@ -1,5 +1,6 @@
 package io.github.ttbox.kodifin
 
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -7,9 +8,12 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.cash.turbine.test
 import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
+import io.github.ttbox.kodifin.text.UiText
+import io.github.ttbox.kodifin.ui.devices.Adoption
 import io.github.ttbox.kodifin.ui.devices.DevicesDependencies
 import io.github.ttbox.kodifin.ui.devices.DevicesUiState
 import io.github.ttbox.kodifin.ui.devices.DevicesViewModel
+import io.github.ttbox.kodifin.ui.devices.compactDeviceRow
 import io.github.ttbox.kodifin.ui.devices.devicesUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -106,7 +110,9 @@ class DevicesViewModelTest {
         override val saved = MutableStateFlow(emptyList<Device>())
         val found = MutableStateFlow(emptyList<Device>())
         override fun scan(): Flow<List<Device>> = found
+        var writeFailure: Exception? = null
         override suspend fun save(device: Device) {
+            writeFailure?.let { throw it }
             saved.value = saved.value.filterNot { it.id == device.id } + device
         }
         val followed = mutableListOf<List<Device>>()
@@ -118,6 +124,7 @@ class DevicesViewModelTest {
         var relocates = false
         override suspend fun relocate(found: Device) = relocates
         override suspend fun delete(id: String) {
+            writeFailure?.let { throw it }
             saved.value = saved.value.filterNot { it.id == id }
         }
     }
@@ -167,8 +174,29 @@ class DevicesViewModelTest {
     @Test
     fun `adopting a moved device does not overwrite its settings`() = runTest(dispatcher) {
         val deps = Deps().apply { relocates = true }
-        assertTrue(newVm(deps).adopt(roku))
+        assertEquals(Adoption.SAVED, newVm(deps).adopt(roku))
         assertTrue(deps.saved.value.isEmpty())
+    }
+
+    @Test
+    fun `a failed write is reported and neither opens nor deletes the device`() = runTest(dispatcher) {
+        val deps = Deps().apply { saved.value = listOf(jelly); writeFailure = IOException("disque plein") }
+        val vm = newVm(deps)
+        val message = UiText.Res(R.string.config_save_failed, UiText.Res(R.string.transfer_error_io_generic))
+        vm.messages.test {
+            assertEquals(Adoption.FAILED, vm.adopt(roku))
+            assertEquals(message, awaitItem())
+            vm.delete(jelly)
+            assertEquals(message, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertEquals(listOf(jelly), deps.saved.value)
+    }
+
+    @Test
+    fun `row actions move to a menu on phones`() {
+        assertTrue(compactDeviceRow(360.dp))
+        assertFalse(compactDeviceRow(600.dp))
     }
 
     @Test
@@ -178,13 +206,13 @@ class DevicesViewModelTest {
         vm.state.test {
             var state = awaitItem()
             while (state.discovered.size != 2) state = awaitItem()
-            assertTrue(vm.adopt(roku))
+            assertEquals(Adoption.SAVED, vm.adopt(roku))
             state = awaitItem()
             assertEquals(listOf(roku), state.saved)
             assertEquals(listOf(jelly), state.discovered)
 
             // Jellyfin sans identifiants : configuration requise, rien n'est enregistré.
-            assertFalse(vm.adopt(jelly))
+            assertEquals(Adoption.SETUP_REQUIRED, vm.adopt(jelly))
             vm.delete(roku)
             state = awaitItem()
             assertEquals(emptyList<Device>(), state.saved)
