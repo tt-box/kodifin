@@ -88,6 +88,8 @@ private suspend fun initCastContext(context: Context): CastContext =
         }
     }
 
+private const val DISCOVERY_FLAGS = MediaRouter.CALLBACK_FLAG_REQUEST_DISCOVERY or MediaRouter.CALLBACK_FLAG_PERFORM_ACTIVE_SCAN
+
 private val castSelector: MediaRouteSelector = MediaRouteSelector.Builder()
     .addControlCategory(CastMediaControlIntent.categoryForCast(CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID))
     .build()
@@ -116,11 +118,7 @@ fun castDevices(context: Context): Flow<List<Device>> = callbackFlow {
         override fun onRouteRemoved(router: MediaRouter, route: MediaRouter.RouteInfo) = publish()
         override fun onRouteChanged(router: MediaRouter, route: MediaRouter.RouteInfo) = publish()
     }
-    router.addCallback(
-        castSelector,
-        callback,
-        MediaRouter.CALLBACK_FLAG_REQUEST_DISCOVERY or MediaRouter.CALLBACK_FLAG_PERFORM_ACTIVE_SCAN,
-    )
+    router.addCallback(castSelector, callback, DISCOVERY_FLAGS)
     publish()
     // awaitClose s'exécute sur le thread principal (flowOn) : retrait du callback autorisé.
     awaitClose { router.removeCallback(callback) }
@@ -174,6 +172,16 @@ internal class SdkCastPlatform(private val context: Context) : CastPlatform {
             val cast = CastDevice.getFromBundle(route.extras)
             CastRoute(route.id, cast?.inetAddress?.hostAddress, cast?.deviceId)
         }
+
+    override fun discover(onChange: () -> Unit): AutoCloseable {
+        val scanned = router
+        val callback = object : MediaRouter.Callback() {
+            override fun onRouteAdded(router: MediaRouter, route: MediaRouter.RouteInfo) = onChange()
+            override fun onRouteChanged(router: MediaRouter, route: MediaRouter.RouteInfo) = onChange()
+        }
+        scanned.addCallback(castSelector, callback, DISCOVERY_FLAGS)
+        return AutoCloseable { scanned.removeCallback(callback) }
+    }
 
     override fun currentSession(): CastSessionPort? = manager.currentCastSession?.let(::SdkCastSession)
 

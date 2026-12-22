@@ -70,8 +70,8 @@ import kotlin.math.abs
  * `services.esallinterfaces`), ou s'il est injoignable, il ignorerait les touches en silence : JSON-RPC
  * pour toute la session.
  * 
- * Images : `imageFetcher`, sinon [KodiHttpTransport.images] ; avec le WebSocket, l'appelant fournit un
- * [KodiImageFetcher] vers le serveur web de l'appareil. Sans source, [image] renvoie `null`.
+ * Images et `Files.PrepareDownload` n'existent que sur le serveur web HTTP de Kodi : avec le WebSocket, l'appelant
+ * fournit [webClient]. Sans transport HTTP, [image] renvoie `null`.
  */
 class KodiController(
     override val device: Device,
@@ -79,7 +79,7 @@ class KodiController(
     private val pollIntervalMs: Long = 1_000,
     private val eventServer: KodiEventServer? = null,
     private val fallbackPollIntervalMs: Long = 10_000,
-    imageFetcher: (suspend (String) -> ByteArray?)? = null,
+    private val webClient: KodiClient = client,
     /** Joignable par un autre lecteur (identifiants inclus s'il en faut) ; `null` : transfert impossible. */
     private val webBaseUrl: String? = null,
     /** [Dispatchers.Default] par défaut : délais mesurés en temps réel même sous horloge virtuelle. */
@@ -150,8 +150,10 @@ class KodiController(
             webBaseUrl == null -> return null
             else -> {
                 val path = try {
-                    client.prepareDownload(file)
+                    webClient.prepareDownload(file)
                 } catch (_: KodiRpcException) {
+                    null
+                } catch (_: UnsupportedActionException) {
                     null
                 } ?: return null
                 webBaseUrl.trimEnd('/') + "/" + path.trimStart('/')
@@ -160,7 +162,7 @@ class KodiController(
         return TransferableMedia(url = url, title = state.title, positionMs = state.positionMs)
     }
 
-    private val images: (suspend (String) -> ByteArray?)? = imageFetcher ?: client.httpImages?.let { it::fetch }
+    private val images: (suspend (String) -> ByteArray?)? = webClient.httpImages?.let { it::fetch }
 
     /** Ajoute les chaînes à la recherche. */
     @Volatile
@@ -541,14 +543,18 @@ class KodiController(
         } else {
             client.playlistAdd(playlist, item)
         }
+        lastPlaylist = playlist
     }
 
-    /** Vidéo par défaut sans lecteur. */
+    /** Dernière playlist lue ou complétée : celle qu'on montre et qu'on relance sans lecteur actif. */
+    @Volatile
+    private var lastPlaylist = KodiLibrary.VIDEO_PLAYLIST
+
     private data class ActivePlaylist(val playerId: Int?, val playlistId: Int, val position: Int?)
 
     private suspend fun activePlaylist(): ActivePlaylist {
         val player = client.activePlayers().firstOrNull()
-            ?: return ActivePlaylist(null, KodiLibrary.VIDEO_PLAYLIST, null)
+            ?: return ActivePlaylist(null, lastPlaylist, null)
         val byType = if (player.type == "audio") KodiLibrary.AUDIO_PLAYLIST else KodiLibrary.VIDEO_PLAYLIST
         val o = try {
             client.playerPropertiesOf(player.id, listOf("playlistid", "position"))
@@ -559,7 +565,7 @@ class KodiController(
             player.id,
             o["playlistid"].primitive()?.intOrNull?.takeIf { it >= 0 } ?: byType,
             o["position"].primitive()?.intOrNull?.takeIf { it >= 0 },
-        )
+        ).also { lastPlaylist = it.playlistId }
     }
 
     override suspend fun queue(): List<MediaEntry> {

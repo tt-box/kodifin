@@ -19,6 +19,9 @@ class SearchFeature internal constructor(
     private var searchJob: Job? = null
     private var pathJob: Job? = null
 
+    /** Positions dans les dossiers ouverts, gardées ici pour survivre à la rotation. */
+    internal val scroll = LevelScrollMemory()
+
     fun open() {
         if (!session.value.features.search) return
         session.update { it.copy(search = it.search.copy(open = true)) }
@@ -28,7 +31,7 @@ class SearchFeature internal constructor(
     fun close() {
         pathJob?.cancel()
         session.update {
-            it.copy(search = it.search.copy(open = false, path = emptyList(), pathLoading = false, pathError = null))
+            it.copy(search = it.search.copy(open = false, path = emptyList(), pathLoading = false))
         }
     }
 
@@ -94,9 +97,10 @@ class SearchFeature internal constructor(
         if (!entry.browsable) return
         session.connectedAs<SupportsLibrary>() ?: return
         pathJob?.cancel()
+        scroll.forgetFrom(session.value.search.path.size + 1)
         session.update {
             it.copy(
-                search = it.search.copy(path = it.search.path + LibraryLevel(entry.id, entry.titleText()), pathLoading = false, pathError = null),
+                search = it.search.copy(path = it.search.path + LibraryLevel(entry.id, entry.titleText()), pathLoading = false),
             )
         }
         loadPage()
@@ -105,7 +109,13 @@ class SearchFeature internal constructor(
     fun loadMore() {
         val s = session.value.search
         val level = s.current ?: return
-        if (s.pathLoading || level.endReached) return
+        if (s.pathLoading || level.endReached || level.error != null) return
+        loadPage()
+    }
+
+    fun retryPage() {
+        val s = session.value.search
+        if (s.pathLoading || s.current?.error == null) return
         loadPage()
     }
 
@@ -114,7 +124,7 @@ class SearchFeature internal constructor(
         if (session.value.search.path.isEmpty()) return false
         pathJob?.cancel()
         session.update {
-            it.copy(search = it.search.copy(path = it.search.path.dropLast(1), pathLoading = false, pathError = null))
+            it.copy(search = it.search.copy(path = it.search.path.dropLast(1), pathLoading = false))
         }
         return true
     }
@@ -124,11 +134,11 @@ class SearchFeature internal constructor(
         val search = session.value.search
         val level = search.current ?: return
         val depth = search.path.size
-        session.update { it.copy(search = it.search.copy(pathLoading = true, pathError = null)) }
+        session.update { it.copy(search = it.search.copy(pathLoading = true)) }
         pathJob = session.scope.launch {
             var error: UiText? = null
             val page = try {
-                withContext(session.io) { c.browse(level.id, level.entries.size, LIBRARY_PAGE_SIZE) }
+                withContext(session.io) { c.browse(level.id, level.offset, LIBRARY_PAGE_SIZE) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -141,12 +151,8 @@ class SearchFeature internal constructor(
                 if (path.size != depth || path.last().id != level.id) {
                     return@update s.copy(search = s.search.copy(pathLoading = false))
                 }
-                val updated = if (page == null) {
-                    path.last().copy(endReached = true)
-                } else {
-                    path.last().copy(entries = path.last().entries + page, endReached = page.size < LIBRARY_PAGE_SIZE)
-                }
-                s.copy(search = s.search.copy(path = path.dropLast(1) + updated, pathLoading = false, pathError = error))
+                val updated = if (page == null) path.last().copy(error = error) else path.last().withPage(page)
+                s.copy(search = s.search.copy(path = path.dropLast(1) + updated, pathLoading = false))
             }
         }
     }

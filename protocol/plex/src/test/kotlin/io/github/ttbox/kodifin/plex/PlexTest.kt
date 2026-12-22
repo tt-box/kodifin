@@ -30,7 +30,7 @@ class PlexTest {
 
     @Test
     fun `player commands carry target and incrementing command id`() = runTest {
-        repeat(2) { server.enqueue(MockResponse.Builder().build()) }
+        repeat(3) { server.enqueue(MockResponse.Builder().build()) }
         val device = Device("PLEX:abc", "HTPC", DeviceKind.PLEX, server.hostName, server.port, mapOf("clientIdentifier" to "abc", "token" to "tk"))
         val controller = PlexController(device, OkHttpClient(), identity)
         controller.send(RemoteKey.UP)
@@ -42,9 +42,12 @@ class PlexTest {
         assertEquals("abc", first.headers["X-Plex-Target-Client-Identifier"])
         assertEquals("tk", first.headers["X-Plex-Token"])
         assertEquals("kodifin-test", first.headers["X-Plex-Client-Identifier"])
-        val second = server.awaitRequest()
-        assertEquals("/player/playback/playPause", second.url.encodedPath)
-        assertEquals("2", second.url.queryParameter("commandID"))
+        val timeline = server.awaitRequest()
+        assertEquals("/player/timeline/poll", timeline.url.encodedPath)
+        assertEquals("2", timeline.url.queryParameter("commandID"))
+        val third = server.awaitRequest()
+        assertEquals("/player/playback/playPause", third.url.encodedPath)
+        assertEquals("3", third.url.queryParameter("commandID"))
     }
 
     @Test

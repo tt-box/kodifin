@@ -15,6 +15,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okio.Buffer
+import okio.BufferedSource
+import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.NoRouteToHostException
 import java.net.PortUnreachableException
@@ -292,13 +295,13 @@ class DadbShell internal constructor(
             val t = timeouts(timeoutMs, tls = false)
             val handshake = if (awaitKeyApproval) t.handshake else t.read
             val keys = AdbKeys.load(storage)
-            return DadbLink(AdbClassicConnection.open(host, port, keys, t.connect, handshake, t.read) { closeOnAbort(it) })
+            return DadbLink(AdbClassicConnection.open(host, port, keys, t.connect, handshake, t.read) { closeOnAbort(it) }, host)
         }
 
         private fun AdbOpening.tlsLink(host: String, port: Int, storage: AdbKeyStorage, timeoutMs: Int): AdbLink {
             val t = timeouts(timeoutMs, tls = true)
             val identity = AdbIdentity.load(storage)
-            return DadbLink(AdbTlsConnection.open(host, port, identity, t.connect, t.read) { closeOnAbort(it) })
+            return DadbLink(AdbTlsConnection.open(host, port, identity, t.connect, t.read) { closeOnAbort(it) }, host)
         }
     }
 }
@@ -307,21 +310,56 @@ class DadbShell internal constructor(
  * `Dadb.shell` ouvre toujours `shell,v2,raw:`, que refusent les appareils sans `shell_v2` (Fire OS 5,
  * Android 5.1) : ceux-ci passent par le protocole `shell:` d'origine, sans code de sortie, que
  * [LEGACY_EXIT_MARKER] fait écrire à la suite de la sortie.
+ *
+ * Sortie lue ici, bornée à [MAX_OUTPUT_BYTES] : `Dadb.shell` l'accumule sans limite.
  */
-internal class DadbLink(private val dadb: Dadb) : AdbLink {
+internal class DadbLink(private val dadb: Dadb, private val host: String) : AdbLink {
     override fun shell(command: String): ShellResult =
         if (dadb.supportsFeature(SHELL_V2)) {
-            dadb.shell(command).let { ShellResult(it.allOutput, it.exitCode) }
+            dadb.open("shell,v2,raw:$command").use { readShellV2(it.source) }
         } else {
-            val raw = dadb.open("shell:$command; echo $LEGACY_EXIT_MARKER$?").use { it.source.readUtf8() }
+            val raw = dadb.open("shell:$command; echo $LEGACY_EXIT_MARKER$?").use {
+                if (it.source.request(MAX_OUTPUT_BYTES + 1)) throw tooLarge()
+                it.source.readUtf8()
+            }
             parseLegacyShell(raw)
         }
+
+    /** Trames d'AOSP `shell_protocol.h` : type (1 octet), taille (32 bits petit-boutiste), données. */
+    private fun readShellV2(source: BufferedSource): ShellResult {
+        val output = Buffer()
+        val errors = Buffer()
+        while (true) {
+            val type = source.readByte().toInt()
+            val length = source.readIntLe().toLong()
+            if (length < 0) throw IOException("Trame shell invalide")
+            if (output.size + errors.size + length > MAX_OUTPUT_BYTES) throw tooLarge()
+            when (type) {
+                STDOUT -> source.readFully(output, length)
+                STDERR -> source.readFully(errors, length)
+                EXIT -> {
+                    if (length != 1L) throw IOException("Trame shell invalide")
+                    return ShellResult(output.readUtf8() + errors.readUtf8(), source.readByte().toInt() and 0xFF)
+                }
+                else -> throw IOException("Trame shell inattendue (type $type)")
+            }
+        }
+    }
+
+    private fun tooLarge() = RemoteException(RemoteError.ResponseTooLarge(host, MAX_OUTPUT_BYTES))
 
     override fun close() = dadb.close()
 
     companion object {
         const val SHELL_V2 = "shell_v2"
         const val LEGACY_EXIT_MARKER = "__kodifin_exit="
+
+        /** Très au-delà de la sortie des commandes envoyées (`input`, `am start`, `getprop`). */
+        const val MAX_OUTPUT_BYTES = 1024L * 1024
+
+        private const val STDOUT = 1
+        private const val STDERR = 2
+        private const val EXIT = 3
 
         /** Sans marqueur (sortie tronquée), la commande est réputée réussie : on ne peut rien en dire de plus. */
         fun parseLegacyShell(raw: String): ShellResult {

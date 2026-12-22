@@ -26,6 +26,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -63,9 +64,18 @@ class DevicesUiStateTest {
             assertEquals(1_000L, testScheduler.currentTime)
             // Les passages suivants mettent la liste à jour sans relancer l'indicateur.
             discovered.value = listOf(tv)
-            assertEquals(DevicesUiState(discovered = listOf(tv), scanning = false), awaitItem())
+            assertEquals(DevicesUiState(saved = emptyList(), discovered = listOf(tv), scanning = false), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `a saved renderer announced at another ip is offered again, not at another port`() = runTest {
+        val renderer = Device("UPNP:uuid:1", "Salon", DeviceKind.UPNP_RENDERER, "10.0.0.5", 1400)
+        val moved = renderer.copy(host = "10.0.0.9")
+        val states = devicesUiState(flowOf(listOf(renderer)), flowOf(listOf(renderer.copy(port = 1500)), listOf(moved))).toList()
+        assertEquals(listOf(moved), states.last().discovered)
+        assertTrue(states.none { state -> state.discovered.any { it.port == 1500 } })
     }
 
     @Test
@@ -99,6 +109,14 @@ class DevicesViewModelTest {
         override suspend fun save(device: Device) {
             saved.value = saved.value.filterNot { it.id == device.id } + device
         }
+        val followed = mutableListOf<List<Device>>()
+        var followFailure: Exception? = null
+        override suspend fun followPorts(found: List<Device>) {
+            followed += found
+            followFailure?.let { throw it }
+        }
+        var relocates = false
+        override suspend fun relocate(found: Device) = relocates
         override suspend fun delete(id: String) {
             saved.value = saved.value.filterNot { it.id == id }
         }
@@ -119,6 +137,41 @@ class DevicesViewModelTest {
     )[DevicesViewModel::class]
 
     @Test
+    fun `saved devices are unknown until they are read`() = runTest(dispatcher) {
+        val vm = newVm(Deps())
+        assertNull(vm.state.value.saved)
+        vm.state.test {
+            var state = awaitItem()
+            while (state.saved == null) state = awaitItem()
+            assertEquals(emptyList<Device>(), state.saved)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `ports are followed at each result and a failed write keeps the discovery running`() = runTest(dispatcher) {
+        val deps = Deps().apply {
+            found.value = listOf(roku)
+            followFailure = IOException("disque plein")
+        }
+        newVm(deps).state.test {
+            var state = awaitItem()
+            while (state.discovered.isEmpty()) state = awaitItem()
+            assertEquals(listOf(roku), state.discovered)
+            assertTrue(state.scanning)
+            assertEquals(listOf(listOf(roku)), deps.followed)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `adopting a moved device does not overwrite its settings`() = runTest(dispatcher) {
+        val deps = Deps().apply { relocates = true }
+        assertTrue(newVm(deps).adopt(roku))
+        assertTrue(deps.saved.value.isEmpty())
+    }
+
+    @Test
     fun `adopting a device moves it to saved devices`() = runTest(dispatcher) {
         val deps = Deps().apply { found.value = listOf(roku, jelly) }
         val vm = newVm(deps)
@@ -134,7 +187,7 @@ class DevicesViewModelTest {
             assertFalse(vm.adopt(jelly))
             vm.delete(roku)
             state = awaitItem()
-            assertTrue(state.saved.isEmpty())
+            assertEquals(emptyList<Device>(), state.saved)
             assertEquals(listOf(roku, jelly), state.discovered)
             cancelAndIgnoreRemainingEvents()
         }

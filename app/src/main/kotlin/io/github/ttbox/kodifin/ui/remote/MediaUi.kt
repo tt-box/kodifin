@@ -269,6 +269,8 @@ fun MediaGrid(
     grouped: Boolean = false,
     state: LazyGridState = remember { LazyGridState() },
     onLoadMore: (() -> Unit)? = null,
+    /** Éléments reçus du serveur : une page de seuls doublons ne change pas [entries] mais doit enchaîner. */
+    loadedCount: Int = entries.size,
     header: (@Composable () -> Unit)? = null,
 ) {
     BoxWithConstraints(modifier) {
@@ -281,7 +283,7 @@ fun MediaGrid(
                     info.totalItemsCount > 0 && last >= info.totalItemsCount - GRID_LOAD_MORE_THRESHOLD
                 }
             }
-            LaunchedEffect(nearEnd, entries.size) { if (nearEnd) onLoadMore() }
+            LaunchedEffect(nearEnd, loadedCount) { if (nearEnd) onLoadMore() }
         }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minWidth),

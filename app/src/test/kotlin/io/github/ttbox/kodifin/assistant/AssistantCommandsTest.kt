@@ -40,7 +40,7 @@ class AssistantCommandsTest {
     private open class Ctrl(
         override val device: Device,
         override val supportedKeys: Set<RemoteKey> = RemoteKey.entries.toSet(),
-        override val capabilities: Set<Capability> = setOf(Capability.VOLUME, Capability.SEEK),
+        override val capabilities: Set<Capability> = setOf(Capability.VOLUME, Capability.SEEK, Capability.NOW_PLAYING),
         var state: PlaybackState? = PlaybackState(title = "Film", isPlaying = true, positionMs = 30_000, durationMs = 60_000, volumePercent = 40),
     ) : RemoteController {
         val calls = mutableListOf<String>()
@@ -148,6 +148,33 @@ class AssistantCommandsTest {
     }
 
     @Test
+    fun `adresse retiree des noms par defaut, doublons numerotes`() = runBlocking<Unit> {
+        val roku1 = Device("r1", "Roku 192.168.1.20", DeviceKind.ROKU, "192.168.1.20")
+        val roku2 = Device("r2", "Roku 192.168.1.21", DeviceKind.ROKU, "192.168.1.21")
+        val tv = Device("t", "Android TV (fe80::1)", DeviceKind.FIRE_TV, "fe80::1")
+        val renumbered = Device("k", "Kodi 10.0.0.9", DeviceKind.KODI, "bragi.lan")
+        val bare = Device("u", "10.0.0.8", DeviceKind.CHROMECAST, "10.0.0.8")
+        val named = Device("n", "Salon", DeviceKind.KODI, "salon")
+        val deps = Deps(listOf(roku1, roku2, tv, renumbered, bare, named)) { Ctrl(it) }
+        val c = commands(deps)
+        assertEquals(listOf("Roku 1", "Roku 2", "Android TV", "Kodi", "Chromecast", "Salon"), c.devices().map { it.name })
+        // Le nom donné à l'assistant désigne le bon appareil, et les réponses le reprennent.
+        assertEquals("Lecture arrêtée sur Roku 2.", c.playback("STOP", "Roku 2"))
+        assertEquals(setOf("r2"), deps.created.keys)
+        assertTrue("192.168" !in assertFails(Kind.INVALID_ARGUMENT) { c.playback("STOP", null) })
+        val taken = withAssistantNames(listOf(roku1, roku2, roku1.copy(id = "r3", name = "Roku 1")))
+        assertEquals(listOf("Roku 2", "Roku 3", "Roku 1"), taken.map { it.name })
+    }
+
+    @Test
+    fun `refus reseau de la destination sans adresse`() {
+        val target = Device("r", "Roku 10.0.0.7", DeviceKind.ROKU, "10.0.0.7", extras = mapOf(DeviceOptions.WIFI_SSIDS to "Maison"))
+        val deps = Deps(listOf(serveur, target), network = Wifi(true, "Bureau")) { if (it.id == "j") Library(it, emptyList()) else Ctrl(it) }
+        val message = assertFails(Kind.DEVICE_ERROR) { commands(deps).transferPlayback("roku", null) }
+        assertTrue(message, message.startsWith("Roku n'est pilotable"))
+    }
+
+    @Test
     fun `choix de l'appareil par nom, nature ou unicite`() {
         val all = listOf(salon, chambre, serveur)
         assertEquals(salon, AssistantCommands.resolve(all, "tv du salon"))
@@ -175,9 +202,15 @@ class AssistantCommandsTest {
         assertEquals("Élément suivant sur TV du salon.", c.playback("NEXT", null))
         assertEquals("Élément précédent sur TV du salon.", c.playback("PREVIOUS", null))
         assertFails(Kind.INVALID_ARGUMENT) { c.playback("REWIND", null) }
-        // État inconnu : bascule envoyée.
-        val unknown = Deps(listOf(salon)) { Ctrl(it, state = null) }
-        assertEquals("Lecture reprise sur TV du salon.", commands(unknown).playback("RESUME", null))
+        // État illisible : aucune bascule à l'aveugle.
+        val unreadable = Deps(listOf(salon)) { Ctrl(it, state = null) }
+        assertFails(Kind.DEVICE_ERROR) { commands(unreadable).playback("RESUME", null) }
+        assertFails(Kind.DEVICE_ERROR) { commands(unreadable).playback("PAUSE", null) }
+        assertEquals(listOf("disconnect"), unreadable.created.getValue("s").calls)
+        // Appareil qui ne publie jamais son état : la bascule est envoyée, sans affirmer son effet.
+        val stateless = Deps(listOf(salon)) { Ctrl(it, capabilities = emptySet(), state = null) }
+        assertTrue(commands(stateless).playback("PAUSE", null).contains("ne publie pas son état"))
+        assertTrue("key:PLAY_PAUSE" in stateless.created.getValue("s").calls)
         val paused = Deps(listOf(salon)) { Ctrl(it, state = PlaybackState(isPlaying = false)) }
         assertTrue(commands(paused).playback("PAUSE", null).contains("déjà en pause"))
         val noKey = Deps(listOf(salon)) { Ctrl(it, supportedKeys = emptySet()) }
@@ -256,8 +289,26 @@ class AssistantCommandsTest {
     fun `etat de lecture`() = runBlocking<Unit> {
         val c = commands(Deps(listOf(salon)) { Ctrl(it) })
         assertEquals(AssistantNowPlaying("TV du salon", "Film", true, 30, 60, 40), c.nowPlaying(null))
-        val silent = commands(Deps(listOf(salon)) { Ctrl(it, state = null) })
-        assertEquals(AssistantNowPlaying("TV du salon", null, false, 0, 0, null), silent.nowPlaying("salon"))
+        val idle = commands(Deps(listOf(salon)) { Ctrl(it, state = PlaybackState()) })
+        assertEquals(AssistantNowPlaying("TV du salon", null, false, 0, 0, null), idle.nowPlaying("salon"))
+        val unreadable = commands(Deps(listOf(salon)) { Ctrl(it, state = null) })
+        assertFails(Kind.DEVICE_ERROR) { unreadable.nowPlaying("salon") }
+        val stateless = commands(Deps(listOf(salon)) { Ctrl(it, capabilities = emptySet(), state = null) })
+        assertFails(Kind.NOT_SUPPORTED) { stateless.nowPlaying("salon") }
+    }
+
+    @Test
+    fun `titre qui ressemble a une adresse jamais transmis`() = runBlocking<Unit> {
+        val leaking = "stream.mkv?static=true&ApiKey=SECRET"
+        val c = commands(Deps(listOf(salon)) { Ctrl(it, state = PlaybackState(title = leaking, isPlaying = true)) })
+        assertEquals(null, c.nowPlaying(null).title)
+        val deps = Deps(listOf(serveur, chambre)) {
+            if (it.id == "j") Library(it, emptyList()).apply { media = TransferableMedia("http://srv/film.mkv", leaking) } else Ctrl(it)
+        }
+        assertEquals("Lecture transférée de Serveur vers Chromecast chambre.", commands(deps).transferPlayback("chambre", null))
+        listOf("http://nas/film.mkv", "vfs/smb%3a%2f%2fnas%2ffilm.mkv", "192.168.1.20:8096/film", "film.mkv#token=x")
+            .forEach { assertEquals(it, null, safeTitle(it)) }
+        listOf("Film", "Qui a tué Harry ?", "Fast & Furious", "9.1.1 : épisode 2", "Vol. #3").forEach { assertEquals(it, safeTitle(it)) }
     }
 
     @Test

@@ -53,6 +53,9 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * Pilote une session cliente d'un serveur Jellyfin/Emby ; la cible est `extras[sessionId]` ou la session
@@ -68,6 +71,8 @@ class MediaServerController(
     private val client: MediaServerClient,
     private val pollIntervalMs: Long = 2_000,
     private val ownDeviceId: String? = null,
+    /** Remplaçable dans les tests. */
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : RemoteController, PersistsCredentials, DescribesServer,
     SupportsTargets, SupportsTracks, SupportsSeekStep, SupportsPlayMode, SupportsChapters,
     SupportsUiCommands, SupportsNotify, SupportsLibraryMaintenance, SupportsLibrary, SupportsQueue,
@@ -150,6 +155,7 @@ class MediaServerController(
         withAuth { client.sessions(userId) }.firstOrNull { it.id == targetId && it.isControllable() }
             ?: throw RemoteException(RemoteError.NoControllableClient)
         withAuth { client.play(targetId, "PlayNow", listOf(itemId), startPositionTicks = media.positionMs * TICKS_PER_MS) }
+        launched(targetId)
     }
 
     override fun persistableExtras(): Map<String, String> = buildMap {
@@ -481,6 +487,17 @@ class MediaServerController(
         }
     }
 
+    /** Session et instant du dernier lancement demandé. */
+    @Volatile private var lastLaunch: Pair<String, TimeMark>? = null
+
+    private fun launched(session: String) {
+        lastLaunch = session to timeSource.markNow()
+    }
+
+    /** Le serveur publie encore l'arrêt et l'ancienne file tant que le client n'a pas démarré le média demandé. */
+    private fun isStarting(session: String): Boolean =
+        lastLaunch?.let { (id, at) -> id == session && at.elapsedNow() < LAUNCH_GRACE } == true
+
     /**
      * Lecteur arrêté mais file conservée : le client ignore alors `PlayPause`/`NextTrack`/`PreviousTrack`,
      * la file est relancée (`PlayNow` + `startIndex`). `true` si la commande a été traitée ainsi.
@@ -492,14 +509,15 @@ class MediaServerController(
             RemoteKey.PREVIOUS -> -1
             else -> return false
         }
-        val s = lastSession?.takeIf { it.id == sessionId && it.nowPlaying == null } ?: return false
+        val s = lastSession?.takeIf { it.id == sessionId && it.nowPlaying == null && !isStarting(it.id) } ?: return false
         val queue = s.nowPlayingQueue.orEmpty().filter { it.id.isNotBlank() }
         val current = s.playlistItemId?.let { pid -> queue.indexOfFirst { it.playlistItemId == pid } }?.takeIf { it >= 0 }
             ?: return false
         val index = (current + offset).coerceIn(0, queue.lastIndex)
         // Après le dernier élément, « suivant » ne relance pas la fin de la file.
         if (offset > 0 && current == queue.lastIndex) return false
-        withSession { client.play(it, "PlayNow", queue.map { q -> q.id }, startIndex = index) }
+        val (ids, start) = queueWindow(queue.map { it.id }, index)
+        withSession { client.play(it, "PlayNow", ids, startIndex = start) }
         return true
     }
 
@@ -542,9 +560,13 @@ class MediaServerController(
                     muted = s?.playState?.isMuted ?: false,
                 ),
             )
-            delay(pollIntervalMs)
+            delay(pollDelayMs(s?.nowPlayingQueue.orEmpty().size))
         }
     }
+
+    /** Une longue file alourdit chaque réponse (voir [MediaServerClient.sessions]) : relevés plus espacés. */
+    internal fun pollDelayMs(queueSize: Int): Long =
+        pollIntervalMs * (1 + queueSize / LONG_QUEUE).coerceAtMost(MAX_POLL_SLOWDOWN)
 
     /** Identifiant → clé, interrogé une fois par élément. */
     private var backdropCache: Pair<String, String?>? = null
@@ -561,6 +583,10 @@ class MediaServerController(
             lookupBackdrop(id, playing.seriesId?.takeIf { playing.isEpisode && it.isNotBlank() })
         } catch (e: CancellationException) {
             throw e
+        } catch (e: HttpStatusException) {
+            // Fiche absente ou interdite à ce compte : inutile de la redemander à chaque relevé.
+            if (e.code != 403 && e.code != 404) return playing.backdropKey
+            playing.backdropKey
         } catch (_: Exception) {
             // Fiche illisible : estimation d'après la session, sans mémoriser (nouvel essai au tour suivant).
             return playing.backdropKey
@@ -844,7 +870,8 @@ class MediaServerController(
         if (knownMediaTypes.size > MAX_KNOWN_TYPES) knownMediaTypes.clear()
         if (seasonSeries.size > MAX_KNOWN_TYPES) seasonSeries.clear()
         valid.forEach { item ->
-            item.mediaType?.takeIf { it.isNotBlank() }?.let { knownMediaTypes[item.id] = it }
+            // « Unknown » : annoncé pour les dossiers (série, album…), que le serveur sait développer.
+            item.mediaType?.takeIf { it.isNotBlank() && !it.equals("Unknown", true) }?.let { knownMediaTypes[item.id] = it }
             val series = item.seriesId?.takeIf { it.isNotBlank() }
             if (series != null && item.type == "Season") seasonSeries[item.id] = series
             val season = item.seasonId?.takeIf { it.isNotBlank() }
@@ -923,12 +950,18 @@ class MediaServerController(
 
     override suspend fun play(entryId: String) {
         requirePlayable(entryId)
-        withSession { client.play(it, "PlayNow", listOf(entryId)) }
+        withSession {
+            client.play(it, "PlayNow", listOf(entryId))
+            launched(it)
+        }
     }
 
     override suspend fun enqueue(entryId: String, next: Boolean) {
         requirePlayable(entryId)
-        withSession { client.play(it, if (next) "PlayNext" else "PlayLast", listOf(entryId)) }
+        withSession {
+            client.play(it, if (next) "PlayNext" else "PlayLast", listOf(entryId))
+            launched(it)
+        }
     }
 
     /** Refuse un média dont le type est connu et absent des `PlayableMediaTypes` de la session. */
@@ -947,9 +980,10 @@ class MediaServerController(
         val titles = if (uid == null) {
             emptyMap()
         } else {
-            val ids = queue.map { it.id }.distinct().joinToString(",")
             try {
-                learn(client.items(uid, mapOf("Ids" to ids) + ITEM_FIELDS).items).associateBy { it.id }
+                queue.map { it.id }.distinct().chunked(IDS_PER_REQUEST)
+                    .flatMap { ids -> learn(client.items(uid, mapOf("Ids" to ids.joinToString(",")) + ITEM_FIELDS).items) }
+                    .associateBy { it.id }
             } catch (e: HttpStatusException) {
                 // 404 de la route de bibliothèque : il concerne les éléments, pas la session (qui
                 // ne doit pas être oubliée) ; la file est alors présentée sans titres.
@@ -966,12 +1000,14 @@ class MediaServerController(
             ?: s.nowPlaying?.id?.let { id -> queue.indexOfFirst { it.id == id } }?.takeIf { it >= 0 }
     }
 
-    /** `PlayNow` + `startIndex`, sans modifier la file. */
+    /** `PlayNow` + `startIndex` ; une très longue file est réduite aux éléments voisins ([queueWindow]). */
     override suspend fun playQueueItem(index: Int) {
         withCurrent { s ->
             val ids = s.nowPlayingQueue.orEmpty().map { it.id }.filter { it.isNotBlank() }
             if (index !in ids.indices) throw RemoteException(RemoteError.ItemNotFound)
-            client.play(s.id, "PlayNow", ids, startIndex = index)
+            val (window, start) = queueWindow(ids, index)
+            client.play(s.id, "PlayNow", window, startIndex = start)
+            launched(s.id)
         }
     }
 
@@ -1003,6 +1039,18 @@ class MediaServerController(
         const val CHAPTER_GRACE_MS = 3_000L
 
         private const val MAX_PAGE = 500
+
+        /** Les identifiants passent dans l'URL, dont la ligne est limitée à 8 Kio par défaut côté serveur. */
+        private const val IDS_PER_REQUEST = 100
+        internal const val MAX_PLAY_IDS = 200
+        private const val PLAY_IDS_BEFORE = 20
+
+        /** Délai laissé au client pour démarrer le média demandé (chargement, conversion). */
+        internal val LAUNCH_GRACE = 30.seconds
+
+        private const val LONG_QUEUE = 200
+        private const val MAX_POLL_SLOWDOWN = 4
+
         private const val MAX_KNOWN_TYPES = 2_000
 
         internal const val INFO_COMMAND = "ToggleOsdMenu"
@@ -1047,6 +1095,13 @@ class MediaServerController(
             "Series", "Season", "MusicAlbum", "MusicArtist", "BoxSet", "Folder", "CollectionFolder",
             "UserView", "Playlist", "PhotoAlbum",
         )
+
+        /** Au plus [MAX_PLAY_IDS] éléments autour de [index], avec la position de celui-ci dans la fenêtre. */
+        internal fun queueWindow(ids: List<String>, index: Int): Pair<List<String>, Int> {
+            if (ids.size <= MAX_PLAY_IDS) return ids to index
+            val from = (index - PLAY_IDS_BEFORE).coerceIn(0, ids.size - MAX_PLAY_IDS)
+            return ids.subList(from, from + MAX_PLAY_IDS) to index - from
+        }
 
         internal fun repeatMode(raw: String?): RepeatMode? = when (raw) {
             "RepeatNone" -> RepeatMode.OFF

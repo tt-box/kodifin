@@ -148,6 +148,58 @@ class LocalMediaServerTest {
 
     private fun portOf(url: String) = url.substringAfter("127.0.0.1:").substringBefore('/').toInt()
 
+    /** Plus gros que tous les tampons réseau : l'envoi ne peut pas être fini quand le test l'interrompt. */
+    private fun endlessMedia() = LocalMedia("long.mkv", "video/x-matroska", 4L shl 30) {
+        object : java.io.InputStream() {
+            override fun read(): Int = 0
+            override fun read(b: ByteArray, off: Int, len: Int): Int = len
+        }
+    }
+
+    private fun startReading(url: String): Socket {
+        val client = Socket(InetAddress.getLoopbackAddress(), portOf(url))
+        client.soTimeout = 5_000
+        client.getOutputStream().write("GET /m/${url.substringAfter("/m/")} HTTP/1.1\r\n\r\n".toByteArray())
+        assertEquals('H'.code, client.getInputStream().read())
+        return client
+    }
+
+    @Test
+    fun `stop cuts a transfer in progress`() {
+        server.start(InetAddress.getLoopbackAddress())
+        startReading(server.publish(endlessMedia())).use { server.stopAndAwaitThreads() }
+    }
+
+    @Test
+    fun `unpublish cuts only the transfers of that file`() {
+        server.start(InetAddress.getLoopbackAddress())
+        val removed = server.publish(endlessMedia())
+        val kept = server.publish(endlessMedia())
+        startReading(removed).use { cut ->
+            startReading(kept).use { other ->
+                server.unpublish(removed)
+                assertTrue(drain(cut, 256L shl 20) < 256L shl 20)
+                assertEquals(64L shl 20, drain(other, 64L shl 20))
+            }
+        }
+    }
+
+    /** Octets reçus avant la coupure, [limit] au plus. */
+    private fun drain(client: Socket, limit: Long): Long {
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (total < limit) {
+            val read = try {
+                client.getInputStream().read(buffer, 0, minOf(buffer.size.toLong(), limit - total).toInt())
+            } catch (_: java.net.SocketException) {
+                -1
+            }
+            if (read < 0) break
+            total += read
+        }
+        return total
+    }
+
     /** [maxMs] ne sert qu'à ne pas bloquer le test ; un RST vaut fermeture. */
     private fun Socket.awaitClosedByServer(maxMs: Int) {
         soTimeout = maxMs

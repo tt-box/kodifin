@@ -57,7 +57,7 @@ Key design points (spread across several files):
 
 - Root `build.gradle.kts` pins patched versions of build-tool transitive deps (bouncycastle, guava, jackson…) for CVE alerts; CycloneDX inventory only includes runtime classpaths.
 - GitHub Actions are pinned by commit SHA; Dependabot PRs are auto-merged when CI is green.
-- Release: push a `vX.Y.Z` tag → `.github/workflows/release.yml` runs the tests, lint, `koverVerify`, the tracker and dead-code checks and an OSV scan that blocks on any known vulnerability, builds signed + unsigned APK/AAB, checks the pinned signing-cert SHA-256. Version name comes from the tag (`KODIFIN_VERSION_NAME`), versionCode from commit count (`KODIFIN_VERSION_CODE`). Local signing reads `keystore.properties` (git-ignored; RSA 4096 upload key, alias `kodifin-upload`; Google Play re-signs with its own key); without it `assembleRelease` yields an unsigned APK.
+- Release: push a `vX.Y.Z` tag → `.github/workflows/release.yml` runs the tests, lint, `koverVerify`, the tracker and dead-code checks and an OSV scan that blocks on any known vulnerability, builds signed + unsigned APK/AAB, checks the pinned signing-cert SHA-256. Version name comes from the tag (`KODIFIN_VERSION_NAME`), versionCode from commit count (`KODIFIN_VERSION_CODE`), so a commit may carry only one version tag. Pre-releases always go to the Play `internal` track. Local signing reads `keystore.properties` (git-ignored; RSA 4096 upload key, alias `kodifin-upload`; Google Play re-signs with its own key); without it `assembleRelease` yields an unsigned APK.
 
 ## Pending follow-ups
 

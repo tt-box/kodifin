@@ -152,6 +152,26 @@ class MediaServerRobustnessTest {
     }
 
     @Test
+    fun `full items of a long queue do not prevent reading the sessions`() = runTest {
+        val details = List(1_200) { """{"Id":"i$it","Overview":"${"x".repeat(5_000)}"}""" }.joinToString(",")
+        server.enqueue(ok("""[{"Id":"tv","SupportsRemoteControl":true,"NowPlayingQueueFullItems":[$details],"NowPlayingQueue":[{"Id":"i1"}]}]"""))
+        val client = MediaServerClient(OkHttpClient(), server.url("/").toString(), MediaServerFlavor.JELLYFIN, "dev", "t")
+        val session = client.sessions().single()
+        assertEquals("tv", session.id)
+        assertEquals(listOf("i1"), session.nowPlayingQueue!!.map { it.id })
+    }
+
+    @Test
+    fun `sessions beyond the limit are refused`() = runTest {
+        server.enqueue(ok("""[{"Id":"tv","Client":"${"x".repeat(500)}"}]"""))
+        val client = MediaServerClient(
+            OkHttpClient(), server.url("/").toString(), MediaServerFlavor.JELLYFIN, "dev", "t", maxSessionsBytes = 100,
+        )
+        val e = expectFailure<RemoteException> { client.sessions() }
+        assertEquals(RemoteError.ResponseTooLarge(server.hostName, 100), e.reason)
+    }
+
+    @Test
     fun `null fields in sessions fall back to defaults`() = runTest {
         val body = """[{"Id":"tv","DeviceName":null,"SupportsRemoteControl":true,"PlayState":{"PositionTicks":null}}]"""
         server.enqueue(ok(body))

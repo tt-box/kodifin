@@ -16,6 +16,7 @@ import io.github.ttbox.kodifin.model.PowerAction
 import io.github.ttbox.kodifin.model.MediaTrack
 import io.github.ttbox.kodifin.model.MediaEntry
 import io.github.ttbox.kodifin.model.MediaDetails
+import io.github.ttbox.kodifin.model.MediaTypes
 import android.content.Context
 import io.github.ttbox.kodifin.model.Capability
 import io.github.ttbox.kodifin.model.DetachableController
@@ -31,7 +32,9 @@ import io.github.ttbox.kodifin.model.SYSTEM_HOST_RESOLVER
 import io.github.ttbox.kodifin.model.fetchImage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
@@ -45,6 +48,7 @@ import okhttp3.OkHttpClient
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.roundToInt
 
 /**
  * Chromecast / Google TV via le récepteur multimédia par défaut. Tous les appels SDK passent par
@@ -133,10 +137,30 @@ class CastController internal constructor(
     private suspend fun openSession(): CastSessionPort {
         val current = platform.currentSession()
         // Une session vers cet appareil déjà en cours d'ouverture : on l'attend sans resélectionner.
-        val waitCurrent = current != null && current.isConnecting && isOurs(current)
-        val target = if (waitCurrent) null else route() ?: throw RemoteException(RemoteError.Unreachable(device.host.ifBlank { null }))
-        val expectedId = target?.deviceId ?: current?.deviceId
+        if (current != null && current.isConnecting && isOurs(current)) return startSession(null, current.deviceId)
+        val routesChanged = Channel<Unit>(Channel.CONFLATED)
+        // Gardée jusqu'à l'ouverture : sans demande de découverte, MediaRouter peut retirer la route trouvée.
+        val discovery = platform.discover { routesChanged.trySend(Unit) }
+        try {
+            val target = awaitRoute(routesChanged) ?: throw RemoteException(RemoteError.Unreachable(device.host.ifBlank { null }))
+            return startSession(target, target.deviceId ?: current?.deviceId)
+        } finally {
+            runCatching { discovery.close() }
+        }
+    }
 
+    /** Processus tout juste lancé (widget) : MediaRouter ne connaît encore aucune route. */
+    private suspend fun awaitRoute(routesChanged: Channel<Unit>): CastRoute? = withTimeoutOrNull(ROUTE_TIMEOUT_MS) {
+        var found = route()
+        while (found == null) {
+            routesChanged.receive()
+            found = route()
+        }
+        found
+    }
+
+    /** [target] `null` : la session est déjà en cours d'ouverture. */
+    private suspend fun startSession(target: CastRoute?, expectedId: String?): CastSessionPort {
         val started = CompletableDeferred<CastSessionPort>()
         val listening = platform.listen(object : CastSessionEvents {
             override fun started(session: CastSessionPort) {
@@ -174,6 +198,9 @@ class CastController internal constructor(
 
     private inline fun <T> translating(block: () -> T): T = try {
         block()
+    } catch (e: CancellationException) {
+        // Sous-classe d'IllegalStateException : à relancer avant la traduction ci-dessous.
+        throw e
     } catch (e: IOException) {
         throw RemoteException(RemoteError.Interrupted(device.host.ifBlank { null }), e)
     } catch (e: IllegalStateException) {
@@ -228,7 +255,7 @@ class CastController internal constructor(
 
     override suspend fun playUrl(url: String, title: String?) {
         val options = CastLoadOptions.from(currentSettings())
-        onMain { s -> s.media().load(url, CastMedia.contentType(url), title ?: url.substringAfterLast('/'), options) }
+        onMain { s -> s.media().load(url, CastMedia.contentType(url), title ?: MediaTypes.titleOf(url), options) }
     }
 
     override suspend fun setVolume(percent: Int) {
@@ -260,7 +287,8 @@ class CastController internal constructor(
         try {
             pollPlayback(s, ended)
         } finally {
-            withContext(main) { runCatching { listening.close() } }
+            // Collecte annulée : sans NonCancellable, withContext lèverait avant de retirer l'écouteur.
+            withContext(NonCancellable + main) { runCatching { listening.close() } }
         }
     }.flowOn(main)
 
@@ -280,7 +308,7 @@ class CastController internal constructor(
                         isPlaying = media?.isPlaying == true,
                         positionMs = media?.positionMs ?: 0,
                         durationMs = media?.durationMs ?: 0,
-                        volumePercent = (s.volume * 100).toInt(),
+                        volumePercent = (s.volume * 100).roundToInt(),
                         muted = s.isMute,
                         seriesTitle = meta?.seriesTitle,
                         season = meta?.season,
@@ -510,6 +538,7 @@ class CastController internal constructor(
         private const val SEEK_STEP_MS = 10_000L
         private const val VOLUME_STEP = 0.05
         private const val SESSION_TIMEOUT_MS = 15_000L
+        private const val ROUTE_TIMEOUT_MS = 5_000L
 
         /** Un peu plus que le délai propre de [castContext] : c'est lui qui répond d'ordinaire. */
         private const val READY_TIMEOUT_MS = CAST_INIT_TIMEOUT_MS + 5_000L

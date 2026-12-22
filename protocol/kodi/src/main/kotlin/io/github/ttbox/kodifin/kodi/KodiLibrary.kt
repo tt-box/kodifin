@@ -113,6 +113,7 @@ internal class KodiLibrary(private val client: KodiClient) {
                     put("season", season)
                     properties(EPISODE_PROPERTIES)
                     limits(start, end)
+                    sortBy("episode")
                 },
             ).obj(KodiMethod.VIDEO_GET_EPISODES)
             objects(o["episodes"]).mapNotNull { episode(it, withShow = false) }
@@ -122,7 +123,7 @@ internal class KodiLibrary(private val client: KodiClient) {
             KodiMethod.AUDIO_GET_SONGS, "songs", "songid", MediaKind.SONG, start, end, SONG_PROPERTIES,
             extra = {
                 putJsonObject("filter") { put("albumid", id.intValue()) }
-                putJsonObject("sort") { put("method", "track") }
+                sortBy("track")
             },
             trackNumber = { it["track"].primitive()?.intOrNull?.takeIf { t -> t > 0 } },
         )
@@ -141,6 +142,7 @@ internal class KodiLibrary(private val client: KodiClient) {
                 put("tvshowid", show)
                 properties(SEASON_PROPERTIES)
                 limits(start, end)
+                sortBy("season")
             },
         ).obj(KodiMethod.VIDEO_GET_SEASONS)
         return objects(o["seasons"]).mapNotNull {
@@ -408,6 +410,7 @@ internal class KodiLibrary(private val client: KodiClient) {
                 } else {
                     put("tvshowid", id.intValue())
                 }
+                sortBy("episode")
             },
         ).obj(KodiMethod.VIDEO_GET_EPISODES)
         val ids = objects(o["episodes"]).mapNotNull { it["episodeid"].primitive()?.intOrNull }
@@ -531,6 +534,11 @@ internal class KodiLibrary(private val client: KodiClient) {
 
         private fun JsonObjectBuilder.properties(names: List<String>) {
             putJsonArray("properties") { names.forEach { add(JsonPrimitive(it)) } }
+        }
+
+        /** Sans tri demandé, Kodi rend l'ordre d'ajout à la base ; `episode` classe aussi par saison. */
+        private fun JsonObjectBuilder.sortBy(method: String) {
+            putJsonObject("sort") { put("method", method) }
         }
 
         private fun JsonObjectBuilder.sortByLabel() {

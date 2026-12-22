@@ -14,7 +14,9 @@ name: Release
 #
 # Un tag poussé puis une release publiée sur ce tag déclenchent deux exécutions : le groupe de
 # concurrence (clé = tag) les sérialise, et le job `gate` de la seconde la saute si une
-# exécution réussie existe déjà pour ce tag. La reprise manuelle reconstruit toujours.
+# exécution réussie existe déjà pour ce tag et ce commit (un tag déplacé est reconstruit).
+# La reprise manuelle reconstruit toujours. Un tag antérieur aux scripts utilisés ici se
+# reprend avec son propre workflow : `gh workflow run release.yml --ref <tag> -f version=<tag>`.
 on:
   push:
     tags:
@@ -64,7 +66,7 @@ jobs:
           fi
           # Fichier du workflow (.github/workflows/release.yml) tiré de github.workflow_ref.
           workflow="$(basename "${WORKFLOW_REF%%@*}")"
-          done_runs="$(gh run list --workflow "$workflow" --status success --limit 100               --json databaseId,headBranch             | jq --arg tag "$TAG" --argjson self "$GITHUB_RUN_ID"               '[.[] | select(.headBranch == $tag and .databaseId != $self)] | length')"
+          done_runs="$(gh run list --workflow "$workflow" --status success --limit 100               --json databaseId,headBranch,headSha             | jq --arg tag "$TAG" --arg sha "$GITHUB_SHA" --argjson self "$GITHUB_RUN_ID"               '[.[] | select(.headBranch == $tag and .headSha == $sha and .databaseId != $self)] | length')"
           if [ "$done_runs" -gt 0 ]; then
             echo "::notice::Tag $TAG déjà construit et publié par une autre exécution : rien à refaire."
             echo "build=false" >> "$GITHUB_OUTPUT"
@@ -88,6 +90,16 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.event.release.tag_name || github.ref }}
+
+      # Les scripts sont ceux du tag, le workflow celui de la branche choisie à la reprise.
+      - name: Vérifier que le tag contient les scripts de contrôle
+        run: |
+          for s in osv-scan check-no-trackers check-dead-code play-upload; do
+            if [ ! -f "scripts/$s.sh" ]; then
+              echo "::error::scripts/$s.sh absent de ce tag : relancer avec le workflow du tag (gh workflow run release.yml --ref <tag> -f version=<tag>)"
+              exit 1
+            fi
+          done
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -201,6 +213,12 @@ jobs:
           fi
           # versionCode monotone : le nombre de commits ne peut que croître.
           VERSION_CODE="$(git rev-list --count HEAD)"
+          # Deux versions sur un même commit auraient le même versionCode, que Google Play n'accepte qu'une fois.
+          same_commit="$(git tag --points-at HEAD | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+' | grep -vxF -- "$TAG" || true)"
+          if [ -n "$same_commit" ]; then
+            echo "::error::Commit déjà étiqueté ${same_commit//$'\n'/, } (même versionCode $VERSION_CODE) : étiqueter un nouveau commit, ou supprimer l'autre tag s'il n'a pas été publié"
+            exit 1
+          fi
           {
             echo "tag=$TAG"
             echo "name=$VERSION"
@@ -376,6 +394,7 @@ jobs:
   # - PLAY_TRACK : internal (défaut), alpha, beta ou production ;
   # - PLAY_RELEASE_STATUS : draft (défaut, seul accepté tant que l'appli n'est pas publiée)
   #   ou completed (déploiement immédiat sur la piste).
+  # Une pré-version va toujours sur la piste internal, quelle que soit PLAY_TRACK.
   play:
     name: Envoyer sur Google Play
     needs: release
@@ -421,13 +440,32 @@ jobs:
             -p "kodifin-$VERSION.aab" -p "kodifin-$VERSION-mapping.txt" -p "kodifin-$VERSION.sha256"
           grep -E " kodifin-$VERSION(\.aab|-mapping\.txt)$" "kodifin-$VERSION.sha256" | sha256sum -c -
 
+      # La release GitHub fait foi (case « pré-version » comprise) ; un suffixe suffit aussi.
+      - name: Choisir la piste Google Play
+        id: track
+        if: steps.secret.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release.outputs.tag }}
+          VERSION: ${{ needs.release.outputs.name }}
+          TRACK: ${{ vars.PLAY_TRACK || 'internal' }}
+        run: |
+          set -euo pipefail
+          prerelease="$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)"
+          if [ "$prerelease" != false ] || [[ "$VERSION" == *-* ]]; then
+            TRACK=internal
+            echo "::notice::Pré-version : envoi sur la piste internal."
+          fi
+          echo "track=$TRACK" >> "$GITHUB_OUTPUT"
+
       - name: Envoyer sur Google Play
         if: steps.secret.outputs.enabled == 'true'
         env:
           SERVICE_ACCOUNT: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           VERSION: ${{ needs.release.outputs.name }}
           PLAY_PACKAGE: io.github.ttbox.kodifin
-          PLAY_TRACK: ${{ vars.PLAY_TRACK || 'internal' }}
+          PLAY_TRACK: ${{ steps.track.outputs.track }}
           PLAY_STATUS: ${{ vars.PLAY_RELEASE_STATUS || 'draft' }}
         run: |
           set -euo pipefail

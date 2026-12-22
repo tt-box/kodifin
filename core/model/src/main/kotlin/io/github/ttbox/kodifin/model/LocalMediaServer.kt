@@ -32,9 +32,10 @@ class LocalMedia(
  * requêtes partielles (`Range`) pour le saut dans le média, en-têtes DLNA de diffusion.
  * Aucune donnée ne sort ailleurs que vers le lecteur qui demande le fichier.
  *
- * [socketTimeoutMs] borne chaque attente de lecture ou d'écriture ; [headerTimeoutMs] borne la
- * réception complète de la requête (ligne et en-têtes), pour qu'un client qui envoie un octet de
- * temps en temps (« Slowloris ») ne garde pas indéfiniment une des [maxConnections] places.
+ * [socketTimeoutMs] borne chaque attente de lecture, pas l'envoi (un lecteur en pause le suspend) ;
+ * [headerTimeoutMs] borne la réception complète de la requête (ligne et en-têtes), pour qu'un client
+ * qui envoie un octet de temps en temps (« Slowloris ») ne garde pas indéfiniment une des
+ * [maxConnections] places.
  */
 class LocalMediaServer(
     private val maxConnections: Int = 8,
@@ -45,6 +46,9 @@ class LocalMediaServer(
     private val random = SecureRandom()
     private val media = ConcurrentHashMap<String, LocalMedia>()
     private val active = AtomicInteger()
+
+    /** Envois en cours, avec le jeton du fichier demandé. */
+    private val transfers = ConcurrentHashMap<Socket, String>()
 
     @Volatile private var socket: ServerSocket? = null
     @Volatile private var pool: ExecutorService? = null
@@ -77,10 +81,12 @@ class LocalMediaServer(
         executor.execute { acceptLoop(server, executor) }
     }
 
+    /** Coupe aussi les envois en cours. */
     @Synchronized
     fun stop() {
         media.clear()
         runCatching { socket?.close() }
+        closeTransfers { true }
         pool?.shutdownNow()
         socket = null
         pool = null
@@ -101,8 +107,16 @@ class LocalMediaServer(
         return "http://$address:${server.localPort}/m/$token/${encodeName(item.name)}"
     }
 
+    /** Coupe aussi les envois en cours de ce fichier. */
     fun unpublish(url: String) {
-        tokenOf(url)?.let(media::remove)
+        val token = tokenOf(url) ?: return
+        media.remove(token)
+        closeTransfers { it == token }
+    }
+
+    /** L'interruption d'un fil ne débloque pas une écriture sur un socket : seule sa fermeture le fait. */
+    private fun closeTransfers(matches: (token: String) -> Boolean) {
+        transfers.forEach { (client, token) -> if (matches(token)) runCatching { client.close() } }
     }
 
     private fun acceptLoop(server: ServerSocket, executor: ExecutorService) {
@@ -164,10 +178,17 @@ class LocalMediaServer(
         if (parts.size != 3) return respond(out, 400, "Bad Request")
         val (method, path) = parts
         if (method != "GET" && method != "HEAD") return respond(out, 405, "Method Not Allowed", "Allow: GET, HEAD")
-        val item = tokenOf(path)?.let(media::get) ?: return respond(out, 404, "Not Found")
-        // En-têtes reçus : pour l'envoi, seul le délai par opération s'applique.
-        deadline.finish()
-        send(out, item, method == "HEAD", headers["range"])
+        val token = tokenOf(path) ?: return respond(out, 404, "Not Found")
+        // Inscrit avant de chercher le fichier : un retrait simultané le rend introuvable ou ferme le socket.
+        transfers[client] = token
+        try {
+            val item = media[token] ?: return respond(out, 404, "Not Found")
+            // En-têtes reçus : leur échéance ne s'applique pas à l'envoi.
+            deadline.finish()
+            send(out, item, method == "HEAD", headers["range"])
+        } finally {
+            transfers.remove(client)
+        }
     }
 
     private fun send(out: OutputStream, item: LocalMedia, headOnly: Boolean, rangeHeader: String?) {

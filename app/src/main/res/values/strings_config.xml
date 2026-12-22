@@ -92,7 +92,7 @@
     <!-- Configuration d'un appareil : mode de connexion et certificats -->
     <string name="config_connection_mode">Mode de connexion</string>
     <string name="config_insecure_mode_warning">Le certificat du serveur n\'est pas vérifié par une autorité&#160;: à réserver à un serveur domestique au certificat auto-signé. Testez la connexion, comparez l\'empreinte affichée avec celle du serveur, puis faites confiance à ce certificat&#160;: seul lui sera ensuite accepté.</string>
-    <string name="config_no_trusted_certificate">Aucun certificat de confiance enregistré&#160;: tout certificat est accepté, une interception reste possible. Testez la connexion puis choisissez «&#160;Faire confiance à ce certificat&#160;».</string>
+    <string name="config_no_trusted_certificate">Aucun certificat de confiance enregistré&#160;: la connexion sera refusée. Testez la connexion puis choisissez «&#160;Faire confiance à ce certificat&#160;».</string>
     <string name="config_trusted_certificate">Certificat de confiance (SHA-256)&#160;: %1$s</string>
     <string name="config_forget_certificate">Oublier ce certificat</string>
     <string name="config_certificate_fingerprint">Empreinte SHA-256 du certificat&#160;: %1$s</string>

@@ -82,10 +82,15 @@ class RokuController(
     override suspend fun playUrl(url: String, title: String?) {
         val ext = extension(url)
         val query = buildMap {
-            put("t", if (MediaTypes.isAudio(MediaTypes.forExtension(ext))) "a" else "v")
+            val audio = MediaTypes.isAudio(MediaTypes.forExtension(ext))
+            put("t", if (audio) "a" else "v")
             put("u", url)
-            title?.let { put("videoName", it) }
-            VIDEO_FORMATS[ext]?.let { put("videoFormat", it) }
+            title?.let { put(if (audio) "songName" else "videoName", it) }
+            if (audio) {
+                if (ext in SONG_FORMATS) put("songFormat", ext)
+            } else {
+                VIDEO_FORMATS[ext]?.let { put("videoFormat", it) }
+            }
         }
         post(listOf("input", PLAY_ON_ROKU), query)
     }
@@ -121,6 +126,9 @@ class RokuController(
             "mp4" to "mp4", "m4v" to "mp4", "mov" to "mp4", "mkv" to "mkv",
             "m3u8" to "hls", "mpd" to "dash", "ism" to "ism",
         )
+
+        /** Valeurs `songFormat` connues ; pour les autres extensions, au Roku de reconnaître le fichier. */
+        private val SONG_FORMATS = setOf("mp3", "m4a")
 
         internal fun extension(url: String): String = MediaTypes.extension(url).orEmpty()
 

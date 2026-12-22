@@ -61,6 +61,24 @@ class MediaTypesTest {
     }
 
     @Test
+    fun `fallback title never shows the query, the fragment nor the credentials`() {
+        val cases = listOf(
+            "http://nas/films/vacances.mkv" to "vacances.mkv",
+            "http://nas/Videos/1/stream.mkv?ApiKey=SECRET" to "stream.mkv",
+            "http://nas/Videos/1/stream?path=/a/b&api_key=SECRET/x" to "stream",
+            "http://nas/a.mp3#token=SECRET/x" to "a.mp3",
+            "http://user:SECRET@nas/vfs/a.mp3" to "a.mp3",
+            "http://user:SECRET@nas/?token=SECRET" to "nas",
+            "http://user:SECRET@nas" to "nas",
+            "http://nas/live/" to "live",
+            "http://nas/Mon%20film%0A.mkv" to "Mon film.mkv",
+            "rtsp://user:SECRET@nas/flux?token=SECRET" to "flux",
+            "rtsp://user:SECRET@nas" to "",
+        )
+        cases.forEach { (url, expected) -> assertEquals(expected, MediaTypes.titleOf(url), "URL « $url »") }
+    }
+
+    @Test
     fun `family predicates`() {
         assertTrue(MediaTypes.isAudio("audio/flac"))
         assertTrue(MediaTypes.isImage("image/png"))

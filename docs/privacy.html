@@ -40,7 +40,7 @@
 <!-- ============================== FRANÇAIS ============================== -->
 <article id="fr" lang="fr">
 <h1>Règles de confidentialité de Kodifin</h1>
-<p class="meta">Dernière mise à jour : 7 novembre 2026</p>
+<p class="meta">Dernière mise à jour : 22 décembre 2026</p>
 <p class="lang"><a href="#en">English version below</a></p>
 
 <p>Kodifin est une télécommande Android pour media centers et lecteurs réseau (Kodi, Jellyfin,
@@ -59,6 +59,9 @@ Elles s'appliquent uniquement à l'application Kodifin (identifiant
   <li>L'application communique avec les appareils de <strong>votre réseau local</strong>. Le seul
     service Internet contacté par Kodifin elle-même est <strong>plex.tv</strong>, et uniquement si
     vous liez un compte Plex.</li>
+  <li>Deux options, <strong>désactivées par défaut</strong>, font intervenir un service de votre
+    téléphone qui peut fonctionner en ligne : la reconnaissance vocale en ligne et le pilotage
+    par l'assistant d'Android (voir section 4).</li>
   <li>Aucune donnée n'est vendue ni partagée à des fins publicitaires.</li>
 </ul>
 </div>
@@ -83,6 +86,8 @@ d'être ajoutée. L'éditeur n'exploite aucun serveur recevant des données de l
     sont pas conservés : ils sont échangés contre un jeton puis supprimés ;</li>
   <li><strong>Un identifiant d'installation</strong> aléatoire, utilisé uniquement pour se
     présenter aux services Plex (voir section 4) ;</li>
+  <li><strong>Les widgets</strong> que vous ajoutez à l'écran d'accueil : appareil associé et dernier
+    état affiché (par exemple le titre en cours de lecture) ;</li>
   <li><strong>Vos préférences</strong> d'affichage et d'utilisation.</li>
 </ul>
 <p>Ces données ne quittent pas votre appareil, sauf dans les cas décrits aux sections 3 et 4.
@@ -103,7 +108,10 @@ intermédiaire :</p>
     la télévision, Kodifin le met temporairement à disposition sur votre réseau local, le temps
     de la lecture. Une notification permanente l'indique et permet d'arrêter le partage ;</li>
   <li><strong>Clavier Bluetooth</strong> : si vous l'activez, votre téléphone se déclare comme
-    clavier Bluetooth auprès de la télévision et lui transmet les touches saisies.</li>
+    clavier Bluetooth auprès de la télévision et lui transmet les touches saisies ;</li>
+  <li><strong>Commande vocale</strong> : si vous l'activez, la commande reconnue (touche, volume,
+    titre à chercher ou à lancer) est envoyée à l'appareil comme si vous l'aviez saisie. L'audio
+    ne lui est jamais transmis (voir section 4).</li>
 </ul>
 <p>Plusieurs protocoles (Kodi, UPnP/DLNA, Roku, AirPlay) ne proposent pas de chiffrement : ces
 échanges circulent en clair sur votre réseau local, comme avec les télécommandes officielles de
@@ -128,8 +136,38 @@ transmet elle-même aucune donnée à Google. Les services Google Play sont un c
 Android, régi par les <a href="https://policies.google.com/privacy" rel="noopener">règles de
 confidentialité de Google</a>.</p>
 
+<h3>Reconnaissance vocale (désactivée par défaut)</h3>
+<p>La commande vocale n'existe que si vous activez le bouton micro dans les réglages. Le micro n'est
+ouvert que pendant une écoute que vous lancez avec ce bouton. Kodifin n'enregistre et ne conserve
+aucun audio : elle reçoit le texte reconnu, qui sert uniquement à exécuter la commande.</p>
+<ul>
+  <li><strong>Sur l'appareil</strong> : la reconnaissance est faite par le moteur vocal d'Android, sur
+    votre téléphone (Android 13 ou plus récent, langue française installée). Si le français manque,
+    Kodifin demande au système de le télécharger.</li>
+  <li><strong>En ligne</strong> : uniquement si vous activez aussi l'option « Autoriser la
+    reconnaissance en ligne », <strong>désactivée par défaut</strong>, et seulement quand la
+    reconnaissance sur l'appareil est indisponible. L'audio de la commande est alors confié au
+    service vocal de votre téléphone (par exemple celui de Google), qui peut l'envoyer sur ses
+    serveurs et le traite selon ses propres règles.</li>
+</ul>
+
+<h3>Assistant d'Android (désactivé par défaut)</h3>
+<p>Avec Android 16 ou plus récent, l'option « Pilotage par l'assistant », <strong>désactivée par
+défaut</strong>, permet à l'assistant autorisé par Android (par exemple Gemini) de commander vos
+appareils par Kodifin. Tant qu'elle est désactivée, Kodifin refuse toute demande de l'assistant.
+Une fois activée, l'assistant peut recevoir de Kodifin, en réponse à ses demandes :</p>
+<ul>
+  <li>le nom et le type de vos appareils enregistrés ;</li>
+  <li>l'état de lecture d'un appareil : titre, lecture ou pause, position, durée et volume ;</li>
+  <li>le résultat d'une commande ou la raison générale de son échec, avec, si un titre demandé est
+    ambigu, les titres correspondants trouvés sur l'appareil.</li>
+</ul>
+<p>Kodifin ne lui transmet ni adresse d'appareil, ni nom de réseau Wi-Fi, ni mot de passe, ni jeton.
+Vos demandes et ces réponses sont traitées par l'assistant, souvent en ligne, selon les règles de son
+éditeur.</p>
+
 <h3>Aucun autre tiers</h3>
-<p>Kodifin ne partage aucune donnée avec des annonceurs, courtiers en données, fournisseurs
+<p>En dehors des cas ci-dessus, Kodifin ne partage aucune donnée avec des annonceurs, courtiers en données, fournisseurs
 d'analyse ou autres tiers.</p>
 
 <h2>5. Export et import d'appareils</h2>
@@ -149,6 +187,7 @@ utilisée.</p>
     <tr><td>Internet, état du réseau et du Wi-Fi, multicast</td><td>Découvrir et contrôler les appareils du réseau local ; joindre plex.tv si un compte est lié.</td></tr>
     <tr><td>Position (précise et approximative)</td><td>Android l'exige pour lire le nom du réseau Wi-Fi (SSID), utilisé par l'option « réseaux autorisés ». Demandée seulement si vous utilisez cette option. <strong>Votre position n'est jamais lue.</strong></td></tr>
     <tr><td>Caméra</td><td>Scanner un QR code d'import d'appareils. Aucune image n'est enregistrée ni transmise.</td></tr>
+    <tr><td>Micro</td><td>Commande vocale, si vous l'activez : écoute lancée par le bouton micro. Aucun audio n'est enregistré par Kodifin ; il n'est confié à un service en ligne que si vous l'autorisez (voir section 4).</td></tr>
     <tr><td>Bluetooth (connexion, visibilité)</td><td>Fonction clavier Bluetooth pour la télévision. Aucune recherche d'appareils Bluetooth environnants.</td></tr>
     <tr><td>Notifications, service au premier plan</td><td>Indiquer qu'un fichier est en cours de partage vers la télévision et permettre de l'arrêter.</td></tr>
   </tbody>
@@ -169,8 +208,8 @@ les concernant.</p>
 <p>L'éditeur ne détenant aucune donnée vous concernant, il n'a rien à vous communiquer, rectifier
 ou supprimer. Vous gardez la maîtrise complète des données conservées sur votre téléphone : vous
 pouvez les modifier ou les supprimer dans l'application, ou les effacer en vidant les données de
-l'application ou en la désinstallant. Pour les données transmises à Plex ou Google, adressez-vous
-à ces services.</p>
+l'application ou en la désinstallant. Pour les données transmises à Plex, à Google, au service
+vocal ou à l'assistant de votre téléphone, adressez-vous à ces services.</p>
 
 <h2>10. Modifications</h2>
 <p>Toute modification de ces règles sera publiée sur cette page, avec une nouvelle date de mise
@@ -184,7 +223,7 @@ seraient mises à jour avant sa publication.</p>
 <!-- ============================== ENGLISH ============================== -->
 <article id="en" lang="en">
 <h2 style="font-size:1.9rem;border-top:2px solid var(--line);margin-top:64px;padding-top:24px">Kodifin Privacy Policy</h2>
-<p class="meta">Last updated: November 7, 2026</p>
+<p class="meta">Last updated: December 22, 2026</p>
 
 <p>Kodifin is an Android remote control for media centers and network players (Kodi, Jellyfin,
 Emby, Plex, UPnP/DLNA, Chromecast, AirPlay, Roku, Fire TV / Android TV). This policy describes the
@@ -201,6 +240,8 @@ version above prevails in case of discrepancy.</p>
     app's private storage, and are excluded from backups.</li>
   <li>The app talks to devices on <strong>your local network</strong>. The only Internet service
     Kodifin itself contacts is <strong>plex.tv</strong>, and only if you link a Plex account.</li>
+  <li>Two options, <strong>off by default</strong>, involve a service on your phone that may work
+    online: online speech recognition and control by the Android assistant (see section 4).</li>
   <li>No data is sold or shared for advertising.</li>
 </ul>
 </div>
@@ -223,6 +264,8 @@ that receives data from the app.</p>
     kept: they are exchanged for a token and then deleted;</li>
   <li><strong>A random installation identifier</strong>, used only to identify the app to Plex
     services (see section 4);</li>
+  <li><strong>Widgets</strong> you add to the home screen: the associated device and the last state
+    shown (for example the title being played);</li>
   <li><strong>Your display and usage preferences</strong>.</li>
 </ul>
 <p>This data does not leave your device except as described in sections 3 and 4. Android backup
@@ -240,7 +283,10 @@ delete a device in the app, clear the app's data or uninstall it.</p>
     it temporarily available on your local network for playback. A persistent notification shows
     this and lets you stop sharing;</li>
   <li><strong>Bluetooth keyboard</strong>: if enabled, your phone registers as a Bluetooth keyboard
-    with the TV and sends it the keys you type.</li>
+    with the TV and sends it the keys you type;</li>
+  <li><strong>Voice commands</strong>: if enabled, the recognized command (key, volume, title to search
+    for or play) is sent to the device as if you had entered it. Audio is never sent to the device
+    (see section 4).</li>
 </ul>
 <p>Several protocols (Kodi, UPnP/DLNA, Roku, AirPlay) do not support encryption, so these
 exchanges travel unencrypted over your local network, as with those devices' official remotes. The
@@ -259,7 +305,33 @@ which relies on the Google Play services installed on your phone. Kodifin remove
 bundled with this SDK and does not itself send any data to Google. Google Play services are an
 Android system component governed by the <a href="https://policies.google.com/privacy"
 rel="noopener">Google Privacy Policy</a>.</p>
-<p><strong>No other third parties.</strong> Kodifin shares no data with advertisers, data brokers,
+<p><strong>Speech recognition (off by default).</strong> Voice commands exist only if you enable the
+microphone button in the settings. The microphone is open only while you are using a listening
+session started with that button. Kodifin records and keeps no audio: it receives the recognized
+text, used only to carry out the command.</p>
+<ul>
+  <li><strong>On the device</strong>: recognition is done by Android's speech engine, on your phone
+    (Android 13 or later, with French installed). If French is missing, Kodifin asks the system to
+    download it.</li>
+  <li><strong>Online</strong>: only if you also enable the "Autoriser la reconnaissance en ligne" (allow
+    online recognition) option, <strong>off by default</strong>, and only when on-device recognition is
+    unavailable. The audio of the command is then handed to your phone's speech service (for example
+    Google's), which may send it to its servers and processes it under its own rules.</li>
+</ul>
+<p><strong>Android assistant (off by default).</strong> On Android 16 or later, the "Pilotage par
+l'assistant" (assistant control) option, <strong>off by default</strong>, lets the assistant authorized
+by Android (for example Gemini) control your devices through Kodifin. While it is off, Kodifin refuses
+every request from the assistant. Once enabled, the assistant can receive from Kodifin, in response to
+its requests:</p>
+<ul>
+  <li>the name and type of your saved devices;</li>
+  <li>the playback state of a device: title, playing or paused, position, duration and volume;</li>
+  <li>the result of a command or the general reason it failed and, if a requested title is ambiguous,
+    the matching titles found on the device.</li>
+</ul>
+<p>Kodifin never gives it device addresses, Wi-Fi network names, passwords or tokens. Your requests and
+these responses are processed by the assistant, often online, under its publisher's rules.</p>
+<p><strong>No other third parties.</strong> Apart from the cases above, Kodifin shares no data with advertisers, data brokers,
 analytics providers or any other third party.</p>
 
 <h3>5. Exporting and importing devices</h3>
@@ -277,6 +349,7 @@ during the scan, and the image is analyzed entirely on the device.</p>
     <tr><td>Internet, network and Wi-Fi state, multicast</td><td>Discover and control devices on the local network; reach plex.tv if an account is linked.</td></tr>
     <tr><td>Location (precise and approximate)</td><td>Required by Android to read the Wi-Fi network name (SSID), used by the "allowed networks" option. Requested only if you use that option. <strong>Your location is never read.</strong></td></tr>
     <tr><td>Camera</td><td>Scan a device import QR code. No image is stored or transmitted.</td></tr>
+    <tr><td>Microphone</td><td>Voice commands, if you enable them: listening started with the microphone button. Kodifin records no audio; it is handed to an online service only if you allow it (see section 4).</td></tr>
     <tr><td>Bluetooth (connect, advertise)</td><td>Bluetooth keyboard feature for the TV. No scanning for nearby Bluetooth devices.</td></tr>
     <tr><td>Notifications, foreground service</td><td>Show that a file is being shared to the TV and let you stop it.</td></tr>
   </tbody>
@@ -295,8 +368,8 @@ them.</p>
 <h3>9. Your rights</h3>
 <p>As the publisher holds no data about you, there is nothing to disclose, correct or delete on its
 side. You remain in full control of the data stored on your phone: you can edit or delete it in the
-app, or erase it by clearing the app's data or uninstalling it. For data sent to Plex or Google,
-contact those services.</p>
+app, or erase it by clearing the app's data or uninstalling it. For data sent to Plex, Google, or your
+phone's speech service or assistant, contact those services.</p>
 
 <h3>10. Changes</h3>
 <p>Any change to this policy will be published on this page with a new update date. If a future

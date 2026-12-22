@@ -37,10 +37,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -88,13 +88,6 @@ fun RemoteScreen(
             }
         },
     )
-    // Écran maintenu allumé tant que la télécommande est affichée (drapeau de la vue, aucune permission).
-    val view = LocalView.current
-    DisposableEffect(view, keepScreenOn) {
-        val previous = view.keepScreenOn
-        if (keepScreenOn) view.keepScreenOn = true
-        onDispose { view.keepScreenOn = previous }
-    }
     val stateHolder = vm.state.collectAsStateWithLifecycle()
     val state by stateHolder
     val saved by context.container.devices.saved.collectAsStateWithLifecycle(emptyList())
@@ -107,6 +100,8 @@ fun RemoteScreen(
     var dialog by rememberSaveable { mutableStateOf<RemoteDialog?>(null) }
     var powerConfirm by rememberSaveable { mutableStateOf<PowerAction?>(null) }
     var sheet by rememberSaveable { mutableStateOf(false) }
+    // Commun aux deux dispositions tablette, pour garder l'onglet à la rotation.
+    var sideTab by rememberSaveable { mutableStateOf<RemoteTab?>(null) }
     var voiceDisclosure by rememberSaveable { mutableStateOf(false) }
     val micDenied = stringResource(R.string.voice_error_permission)
     val voiceScope = rememberCoroutineScope()
@@ -177,6 +172,8 @@ fun RemoteScreen(
 
     Scaffold(
         modifier = Modifier
+            // Compté par Compose : deux télécommandes coexistent pendant la transition de l'une à l'autre.
+            .then(if (keepScreenOn) Modifier.keepScreenOn() else Modifier)
             .focusRequester(keyFocus)
             .focusable()
             .onPreviewKeyEvent { event ->
@@ -225,8 +222,8 @@ fun RemoteScreen(
                 RemoteBackdrop(state.playback?.backdropKey, state.playback?.artworkKey, state.connected)
                 when (layout) {
                     RemoteLayout.PHONE -> PhoneLayout(content)
-                    RemoteLayout.TABLET_PORTRAIT -> TabletPortraitLayout(content)
-                    RemoteLayout.TABLET_LANDSCAPE -> TabletLandscapeLayout(content)
+                    RemoteLayout.TABLET_PORTRAIT -> TabletPortraitLayout(content, sideTab) { sideTab = it }
+                    RemoteLayout.TABLET_LANDSCAPE -> TabletLandscapeLayout(content, sideTab) { sideTab = it }
                 }
             }
             }
@@ -239,12 +236,13 @@ fun RemoteScreen(
             SearchActions(
                 close = vm.search::close, query = vm.search::setQuery, submit = vm.search::submit,
                 toggleKind = vm.search::toggleKind, clearKinds = vm.search::clearKinds, open = vm.search::openEntry,
-                back = vm.search::back, loadMore = vm.search::loadMore, play = vm::playEntry,
+                back = vm.search::back, loadMore = vm.search::loadMore, retryPage = vm.search::retryPage, play = vm::playEntry,
                 enqueue = { entry, next -> vm.enqueue(entry, next) },
             )
         }
         SearchScreen(
             search = state.search,
+            scroll = vm.search.scroll,
             searchKinds = state.features.searchKinds,
             canEnqueue = state.features.library,
             images = vm.images.takeIf { state.features.images },

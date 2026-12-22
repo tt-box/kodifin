@@ -10,6 +10,9 @@ import io.github.ttbox.kodifin.text.AppException
 import io.github.ttbox.kodifin.text.UiText
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.net.Inet4Address
@@ -26,7 +29,8 @@ interface LocalShare {
 
     fun stop()
 
-    val isSharing: Boolean
+    /** Suivi par l'interface : le partage s'arrête aussi depuis la notification. */
+    val sharing: StateFlow<Boolean>
 }
 
 /** Métadonnées d'un document ; `null` quand le fournisseur ne les donne pas. */
@@ -77,7 +81,8 @@ class SharedFiles(
     private val lock = Any()
     private var current: Current? = null
 
-    override val isSharing: Boolean get() = server.isRunning && server.publishedCount > 0
+    private val _sharing = MutableStateFlow(false)
+    override val sharing: StateFlow<Boolean> = _sharing.asStateFlow()
 
     override suspend fun share(uri: String): SharedFile = withContext(io) {
         // Accès conservé tant que le partage dure, même si l'activité est recréée.
@@ -96,11 +101,16 @@ class SharedFiles(
                 // Même document repartagé : la permission (non comptée par Android) est gardée.
                 val keep = granted || (previous?.uri == uri && previous.granted)
                 previous?.let { retire(it, nextUri = uri) }
-                server.publish(media).also { current = Current(uri, it, keep) }
+                server.publish(media).also {
+                    current = Current(uri, it, keep)
+                    _sharing.value = true
+                }
             }
             backend.startService(name)
             SharedFile(url, name.substringBeforeLast('.').ifBlank { name })
         } catch (e: Throwable) {
+            // Changement d'adresse sans redémarrage possible : le fichier précédent n'est plus servi.
+            synchronized(lock) { _sharing.value = server.isRunning && server.publishedCount > 0 }
             if (granted && synchronized(lock) { current?.uri != uri }) runCatching { backend.releasePermission(uri) }
             throw e
         }
@@ -115,7 +125,9 @@ class SharedFiles(
         server.stop()
         synchronized(lock) {
             current?.let { retire(it, nextUri = null) }
+            _sharing.value = false
         }
+        // Après l'état : un service pas encore démarré le relit pour s'arrêter de lui-même.
         backend.stopService()
     }
 

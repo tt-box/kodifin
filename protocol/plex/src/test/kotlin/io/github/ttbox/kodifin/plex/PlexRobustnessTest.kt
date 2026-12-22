@@ -48,12 +48,45 @@ class PlexRobustnessTest {
 
     @Test
     fun `playback commands carry the media type, navigation commands do not`() = runTest {
+        server.enqueue(timeline(20))
         repeat(2) { server.enqueue(MockResponse.Builder().build()) }
         val controller = player()
         controller.send(RemoteKey.STOP)
         controller.send(RemoteKey.LEFT)
+        assertEquals("/player/timeline/poll", server.awaitRequest().url.encodedPath)
         assertEquals("video", server.awaitRequest().url.queryParameter("type"))
         assertNull(server.awaitRequest().url.queryParameter("type"))
+    }
+
+    @Test
+    fun `playback commands target the playing timeline, read again after expiry`() = runTest {
+        val music = """<MediaContainer><Timeline type="music" state="playing" volume="20"/><Timeline type="video" state="stopped"/></MediaContainer>"""
+        server.enqueue(MockResponse.Builder().body(music).build())
+        repeat(2) { server.enqueue(MockResponse.Builder().build()) }
+        val controller = player()
+        controller.send(RemoteKey.NEXT)
+        controller.seekTo(1_000)
+        server.awaitRequest()
+        repeat(2) { assertEquals("music", server.awaitRequest().url.queryParameter("type")) }
+
+        time += PlexController.VOLUME_CACHE * 2
+        server.enqueue(timeline(20))
+        server.enqueue(MockResponse.Builder().build())
+        controller.setVolume(40)
+        server.awaitRequest()
+        assertEquals("video", server.awaitRequest().url.queryParameter("type"))
+    }
+
+    @Test
+    fun `unreadable timeline falls back to video without delaying the next commands`() = runTest {
+        server.enqueue(MockResponse.Builder().code(404).build())
+        repeat(2) { server.enqueue(MockResponse.Builder().build()) }
+        val controller = player()
+        controller.send(RemoteKey.PLAY_PAUSE)
+        time += PlexController.VOLUME_CACHE * 2
+        controller.send(RemoteKey.PLAY_PAUSE)
+        server.awaitRequest()
+        repeat(2) { assertEquals("video", server.awaitRequest().url.queryParameter("type")) }
     }
 
     @Test
@@ -118,8 +151,10 @@ class PlexRobustnessTest {
 
     @Test
     fun `negative seek is clamped`() = runTest {
+        server.enqueue(timeline(20))
         server.enqueue(MockResponse.Builder().build())
         player().seekTo(-1)
+        server.awaitRequest()
         val request = server.awaitRequest()
         assertEquals("0", request.url.queryParameter("offset"))
         assertEquals("video", request.url.queryParameter("type"))
@@ -159,6 +194,15 @@ class PlexRobustnessTest {
     fun `timeline volume parsing`() {
         assertEquals(65, PlexController.parseTimelineVolume("""<MediaContainer><Timeline state="paused" volume="65" type="video"/></MediaContainer>"""))
         assertNull(PlexController.parseTimelineVolume("<MediaContainer/>"))
+    }
+
+    @Test
+    fun `timeline type prefers what is playing`() {
+        val paused = """<Timeline type="photo" state="paused"/>"""
+        val playing = """<Timeline type="music" state="playing"/>"""
+        assertEquals("music", PlexController.parseTimelineType("<MediaContainer>$paused$playing</MediaContainer>"))
+        assertEquals("photo", PlexController.parseTimelineType("<MediaContainer>$paused</MediaContainer>"))
+        assertNull(PlexController.parseTimelineType("""<MediaContainer><Timeline type="video" state="stopped"/></MediaContainer>"""))
     }
 
     @Test

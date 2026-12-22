@@ -29,7 +29,7 @@ class AndroidSpeechRecognizer(context: Context) : SpeechRecognizerPort {
     private val context = context.applicationContext
 
     /**
-     * Gardé pour l'écoute qui suit : détruire un recognizer local puis en créer aussitôt un autre coupe
+     * Gardé pour l'écoute ou le téléchargement qui suit : détruire un recognizer local puis en créer aussitôt un autre coupe
      * Android System Intelligence (« no recognition session found »). Thread principal uniquement.
      * Détruit après [WARM_TTL_MS] si aucune écoute ne le reprend.
      */
@@ -81,7 +81,7 @@ class AndroidSpeechRecognizer(context: Context) : SpeechRecognizerPort {
                 override fun onSupportResult(support: RecognitionSupport) {
                     val status = statusOf(support, language)
                     // Voir warmOnDevice.
-                    if (status == OnDeviceStatus.READY && cont.isActive) {
+                    if (status != OnDeviceStatus.UNSUPPORTED && cont.isActive) {
                         keepWarm(recognizer)
                     } else {
                         recognizer.destroy()
@@ -154,9 +154,10 @@ class AndroidSpeechRecognizer(context: Context) : SpeechRecognizerPort {
     override fun requestLanguagePack(language: String) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         runCatching {
-            val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            val recognizer = takeWarm() ?: SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            // Destruction différée : immédiate, elle annule sur Android 13 une demande pas encore transmise au service.
+            keepWarm(recognizer)
             recognizer.triggerModelDownload(recognizeIntent(language, VoiceEngine.ON_DEVICE))
-            recognizer.destroy()
         }
     }
 

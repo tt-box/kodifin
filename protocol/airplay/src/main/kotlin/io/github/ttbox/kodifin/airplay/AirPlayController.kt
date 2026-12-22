@@ -66,6 +66,30 @@ class AirPlayController(
     @Volatile
     private var playing = false
 
+    /** Le média en cours a déjà eu une position ou une durée. */
+    @Volatile
+    private var timelineSeen = false
+
+    /** Fin déduite par [followTimeline], à défaut de `rate`. */
+    @Volatile
+    private var endedByTimeline = false
+
+    /**
+     * Sans `rate`, la fin du média ne se voit qu'à la disparition de sa position et de sa durée. Tant qu'elles
+     * n'ont jamais été connues (chargement, flux en direct), le dernier état est gardé.
+     */
+    private fun followTimeline(positionMs: Long, durationMs: Long) {
+        if (positionMs > 0 || durationMs > 0) {
+            if (endedByTimeline) playing = true
+            endedByTimeline = false
+            timelineSeen = true
+        } else if (timelineSeen) {
+            timelineSeen = false
+            endedByTimeline = playing
+            playing = false
+        }
+    }
+
     private fun request(path: String): Request.Builder {
         val root = base ?: throw RemoteException(RemoteError.InvalidAddress("${device.host}:${device.port}"))
         return Request.Builder()
@@ -94,6 +118,8 @@ class AirPlayController(
         val body = "Content-Location: $url\nStart-Position: 0.000000\n"
         call(request("/play").post(body.toRequestBody(TEXT_PARAMETERS)).build())
         playing = true
+        timelineSeen = false
+        endedByTimeline = false
     }
 
     override suspend fun send(key: RemoteKey) {
@@ -151,6 +177,8 @@ class AirPlayController(
                             positionMs = seconds(info["position"]),
                             durationMs = seconds(info["duration"]),
                         )
+                        endedByTimeline = false
+                        timelineSeen = state.positionMs > 0 || state.durationMs > 0
                     } else if (info["readyToPlay"] == "false") {
                         // Rien n'est chargé : état arrêté, inutile d'interroger /scrub.
                         playing = false
@@ -171,6 +199,7 @@ class AirPlayController(
                 }
                 if (text != null) {
                     val (position, duration) = parseScrub(text)
+                    followTimeline(position, duration)
                     state = PlaybackState(isPlaying = playing, positionMs = position, durationMs = duration)
                 }
             }

@@ -152,10 +152,20 @@ class ImageLoaderTest {
         assertEquals(120, ImageLoader.bucket(1))
         assertEquals(480, ImageLoader.bucket(400))
         assertEquals(960, ImageLoader.bucket(5_000))
-        assertEquals(1, BitmapImageDecoder.sampleSize(300, 240))
-        assertEquals(4, BitmapImageDecoder.sampleSize(1_000, 200))
-        assertEquals(8, BitmapImageDecoder.sampleSize(2_000, 240))
-        assertFalse(BitmapImageDecoder.sampleSize(500, 0) > 1)
+        assertEquals(1, BitmapImageDecoder.sampleSize(300, 450, 240))
+        assertEquals(4, BitmapImageDecoder.sampleSize(1_000, 1_500, 200))
+        assertEquals(8, BitmapImageDecoder.sampleSize(2_000, 3_000, 240))
+        assertFalse(BitmapImageDecoder.sampleSize(500, 750, 0) > 1)
+        assertEquals(1, BitmapImageDecoder.sampleSize(1_919, 2_879, 960))
+    }
+
+    @Test
+    fun `very tall images are sampled down to a drawable size`() {
+        for ((width, height) in listOf(960 to 30_000, 1 to Int.MAX_VALUE, 30_000 to 30_000)) {
+            val sample = BitmapImageDecoder.sampleSize(width, height, 960)
+            val pixels = (width / sample).coerceAtLeast(1).toLong() * (height / sample)
+            assertTrue("$width x $height : $pixels", pixels in 1..BitmapImageDecoder.MAX_PIXELS)
+        }
     }
 
     @Test

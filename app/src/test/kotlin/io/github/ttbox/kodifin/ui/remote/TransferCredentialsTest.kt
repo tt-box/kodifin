@@ -36,6 +36,13 @@ class TransferCredentialsTest {
     }
 
     @Test
+    fun `les identifiants d'un partage reseau servi par Kodi sont signales`() {
+        assertTrue(TransferableMedia("http://bragi:8080/vfs/smb%3a%2f%2fuser%3apass%40nas%2ffilm.mkv").carriesCredentials())
+        assertTrue(TransferableMedia("http://bragi:8080/vfs/zip%3a%2f%2fsmb%253a%252f%252fuser%253apass%2540nas%252fa.zip%2ffilm.mkv").carriesCredentials())
+        assertFalse(TransferableMedia("http://bragi:8080/vfs/smb%3a%2f%2fnas%2fmoi%40ici%2f100%25.mkv").carriesCredentials())
+    }
+
+    @Test
     fun `une adresse sans secret ou invalide ne l'est pas`() {
         assertFalse(TransferableMedia("http://bragi:8096/Videos/1/stream?static=true&mykey=x").carriesCredentials())
         assertFalse(TransferableMedia("http://bragi:8096/Videos/api_key/stream").carriesCredentials())

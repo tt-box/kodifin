@@ -12,6 +12,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -23,6 +24,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.io.IOException
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.cancellation.CancellationException
 
 private class FakeMedia(
     override var positionMs: Long = 30_000,
@@ -93,6 +95,14 @@ private class FakePlatform : CastPlatform {
     }
 
     override fun routes(): List<CastRoute> = routes
+
+    val discoveries = mutableListOf<() -> Unit>()
+
+    override fun discover(onChange: () -> Unit): AutoCloseable {
+        discoveries += onChange
+        return AutoCloseable { discoveries -= onChange }
+    }
+
     override fun currentSession(): CastSessionPort? = current
     override fun selectRoute(route: CastRoute) {
         selected += route.id
@@ -245,6 +255,72 @@ class CastControllerTest {
         platform.routes.clear()
         val e = assertThrows<RemoteException> { controller().connect() }
         assertEquals(RemoteError.Unreachable("192.168.1.20"), e.reason)
+        assertTrue(platform.discoveries.isEmpty())
+    }
+
+    @Test
+    fun `a route published after the sdk start is awaited, and discovery lasts until it is selected`() = runTest {
+        val late = platform.routes.toList()
+        platform.routes.clear()
+        val open = platform.onSelect
+        var discovering = false
+        platform.onSelect = { route ->
+            discovering = platform.discoveries.isNotEmpty()
+            open(route)
+        }
+        val job = async { controller().connect() }
+        runCurrent()
+        assertTrue(platform.selected.isEmpty())
+        platform.routes += late
+        platform.discoveries.single().invoke()
+        job.await()
+        assertEquals(listOf("route-salon"), platform.selected)
+        assertTrue(discovering)
+        assertTrue(platform.discoveries.isEmpty())
+    }
+
+    @Test
+    fun `cancelling a connection is not reported as an interrupted link`() = runTest {
+        platform.onSelect = {}
+        var thrown: Throwable? = null
+        val job = launch {
+            try {
+                controller().connect()
+            } catch (e: Throwable) {
+                thrown = e
+                throw e
+            }
+        }
+        runCurrent()
+        job.cancel()
+        job.join()
+        assertTrue("$thrown", thrown is CancellationException)
+        assertTrue(platform.listeners.isEmpty())
+    }
+
+    @Test
+    fun `cancelling the playback state removes its session listener`() = runTest {
+        platform.current = FakeSession("cast-salon")
+        val job = launch { controller().playbackState().collect {} }
+        runCurrent()
+        assertEquals(1, platform.listeners.size)
+        job.cancel()
+        job.join()
+        assertTrue(platform.listeners.isEmpty())
+    }
+
+    @Test
+    fun `every volume percentage is read back unchanged`() = runTest {
+        val session = FakeSession("cast-salon")
+        platform.current = session
+        val c = controller()
+        for (percent in 0..100) {
+            c.setVolume(percent)
+            assertEquals(percent, c.playbackState().first().volumePercent)
+            // Le récepteur renvoie la valeur en simple précision.
+            session.volume = session.volume.toFloat().toDouble()
+            assertEquals(percent, c.playbackState().first().volumePercent)
+        }
     }
 
     @Test
@@ -335,6 +411,14 @@ class CastControllerTest {
         controller().playUrl(url, "Vacances")
         val type = CastMedia.contentType(url)
         assertEquals(listOf("load:$url|$type|vacances.mkv", "load:$url|$type|Vacances"), media.calls)
+    }
+
+    @Test
+    fun `the default title never contains the token of the url`() = runTest {
+        val media = FakeMedia()
+        platform.current = FakeSession("cast-salon", media = media)
+        controller().playUrl("http://nas/Videos/1/stream.mkv?ApiKey=SECRET", null)
+        assertTrue(media.calls.single().endsWith("|stream.mkv"))
     }
 
     @Test

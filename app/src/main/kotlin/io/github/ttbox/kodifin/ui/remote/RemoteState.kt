@@ -111,6 +111,7 @@ data class ItemInfoState(
     val entry: MediaEntry? = null,
     val loading: Boolean = false,
     val info: MediaItemInfo? = null,
+    val error: UiText? = null,
 )
 
 /** Volets de contenu dont l'affichage déclenche un chargement réseau. */
@@ -130,7 +131,20 @@ data class LibraryLevel(
     val endReached: Boolean = false,
     /** Dernière page en échec : chargement automatique suspendu jusqu'à « Réessayer ». */
     val error: UiText? = null,
-)
+    /** Début de la page suivante côté serveur : compte aussi les doublons retirés de [entries]. */
+    val offset: Int = 0,
+) {
+    /**
+     * Le contenu du serveur peut glisser entre deux pages (analyse en cours) : un élément déjà reçu
+     * revient alors, et deux clés identiques feraient planter la grille.
+     */
+    fun withPage(page: List<MediaEntry>): LibraryLevel = copy(
+        entries = (entries + page).distinctBy { it.id },
+        offset = offset + page.size,
+        endReached = page.size < LIBRARY_PAGE_SIZE,
+        error = null,
+    )
+}
 
 /** Bibliothèque : rubriques racines puis pile des dossiers ouverts. */
 data class LibraryState(
@@ -173,7 +187,6 @@ data class SearchState(
     val error: UiText? = null,
     val path: List<LibraryLevel> = emptyList(),
     val pathLoading: Boolean = false,
-    val pathError: UiText? = null,
 ) {
     val current: LibraryLevel? get() = path.lastOrNull()
 }

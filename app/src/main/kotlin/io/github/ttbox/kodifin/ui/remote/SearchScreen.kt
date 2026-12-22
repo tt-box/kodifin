@@ -76,14 +76,16 @@ class SearchActions(
     val open: (MediaEntry) -> Unit,
     val back: () -> Boolean,
     val loadMore: () -> Unit,
+    val retryPage: () -> Unit,
     val play: (MediaEntry) -> Unit,
     val enqueue: (MediaEntry, Boolean) -> Unit,
 )
 
 /** Fenêtre de dialogue pleine taille ; un résultat navigable s'ouvre dans la même vue. */
 @Composable
-fun SearchScreen(
+internal fun SearchScreen(
     search: SearchState,
+    scroll: LevelScrollMemory,
     searchKinds: Set<MediaKind>,
     canEnqueue: Boolean,
     images: ImageLoader<ImageBitmap>?,
@@ -97,7 +99,7 @@ fun SearchScreen(
         CompositionLocalProvider(LocalImageLoader provides images) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
                 Box(Modifier.fillMaxSize()) {
-                    SearchContent(search, searchKinds, canEnqueue, actions)
+                    SearchContent(search, scroll, searchKinds, canEnqueue, actions)
                     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
                 }
             }
@@ -106,7 +108,13 @@ fun SearchScreen(
 }
 
 @Composable
-private fun SearchContent(search: SearchState, searchKinds: Set<MediaKind>, canEnqueue: Boolean, actions: SearchActions) {
+private fun SearchContent(
+    search: SearchState,
+    scroll: LevelScrollMemory,
+    searchKinds: Set<MediaKind>,
+    canEnqueue: Boolean,
+    actions: SearchActions,
+) {
     var sheetEntry by remember { mutableStateOf<MediaEntry?>(null) }
     val level = search.current
     // Retour : d'abord les dossiers ouverts depuis un résultat, puis fermeture de la recherche.
@@ -123,22 +131,26 @@ private fun SearchContent(search: SearchState, searchKinds: Set<MediaKind>, canE
         // Grille des résultats gardée pendant la visite d'un dossier : le retour aux résultats
         // retrouve la position ; chaque dossier garde aussi la sienne au retour depuis un sous-dossier.
         val resultsGridState = rememberLazyGridState()
-        val levelMemory = remember { LevelScrollMemory() }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (level != null) {
-                val gridState = rememberLevelGridState(levelMemory, search.path.size, level.id)
+                val gridState = rememberLevelGridState(scroll, search.path.size, level.id)
+                val pageError = level.error
                 when {
-                    search.pathError != null && level.entries.isEmpty() ->
-                        SearchMessage(Icons.Filled.SearchOff, search.pathError.asString())
+                    pageError != null && level.entries.isEmpty() ->
+                        SearchMessage(Icons.Filled.SearchOff, pageError.asString(), stringResource(R.string.remote_retry), actions.retryPage)
                     level.endReached && level.entries.isEmpty() -> SearchMessage(Icons.Filled.SearchOff, stringResource(R.string.remote_folder_empty))
-                    else -> MediaGrid(
-                        entries = level.entries,
-                        onEntry = onEntry,
-                        onEntryLongPress = onLongPress,
-                        state = gridState,
-                        onLoadMore = actions.loadMore.takeIf { !level.endReached },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    else -> Column(Modifier.fillMaxSize()) {
+                        if (pageError != null) PageError(pageError.asString(), enabled = !search.pathLoading, onRetry = actions.retryPage)
+                        MediaGrid(
+                            entries = level.entries,
+                            onEntry = onEntry,
+                            onEntryLongPress = onLongPress,
+                            state = gridState,
+                            onLoadMore = actions.loadMore.takeIf { !level.endReached && pageError == null },
+                            loadedCount = level.offset,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             } else {
                 val query = search.query.trim()

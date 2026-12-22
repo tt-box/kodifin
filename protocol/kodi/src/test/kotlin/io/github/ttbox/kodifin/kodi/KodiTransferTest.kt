@@ -4,6 +4,8 @@ import io.github.ttbox.kodifin.model.Device
 import io.github.ttbox.kodifin.model.DeviceKind
 import io.github.ttbox.kodifin.testing.release
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -50,6 +52,26 @@ class KodiTransferTest {
         assertEquals("http://kodi:secret@10.0.0.2:8080/vfs/smb%3a%2f%2fnas%2ffilms%2ffilm.mkv", media.url)
         assertEquals("Film", media.title)
         assertEquals(600_000L, media.positionMs)
+    }
+
+    @Test
+    fun `file download goes through the web server when the transport cannot prepare it`() = runTest {
+        item("smb://nas/film.mkv")
+        stub.results[KodiMethod.FILES_PREPARE_DOWNLOAD] = """{"details":{"path":"vfs/film"},"mode":"redirect","protocol":"http"}"""
+        val web = KodiHttpTransport(http, server.url("/").toString())
+        // Kodi ne propose pas cette méthode sur son WebSocket.
+        val webSocket = object : KodiTransport {
+            override suspend fun call(method: String, params: JsonObject?): JsonElement {
+                if (method == KodiMethod.FILES_PREPARE_DOWNLOAD) throw KodiRpcException(KodiClient.METHOD_NOT_FOUND, null)
+                return web.call(method, params)
+            }
+        }
+        val base = "http://10.0.0.2:8080/"
+        assertEquals(
+            base + "vfs/film",
+            KodiController(device, KodiClient(webSocket), webClient = KodiClient(web), webBaseUrl = base).currentMedia()!!.url,
+        )
+        assertNull(KodiController(device, KodiClient(webSocket), webBaseUrl = base).currentMedia())
     }
 
     @Test

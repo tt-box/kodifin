@@ -97,6 +97,9 @@ interface CastSessionEvents {
 interface CastPlatform {
     suspend fun ready()
     fun routes(): List<CastRoute>
+
+    /** Découverte active jusqu'à la fermeture du résultat ; [onChange] : les [routes] ont pu changer. */
+    fun discover(onChange: () -> Unit): AutoCloseable
     fun currentSession(): CastSessionPort?
     fun selectRoute(route: CastRoute)
     fun endCurrentSession()

@@ -236,6 +236,32 @@ class AirPlayTest {
     }
 
     @Test
+    fun `media that loses its position and duration without a rate has ended`() = runBlocking {
+        val empty = "<plist><dict></dict></plist>"
+        server.enqueue(MockResponse.Builder().body(PLAYING_PLIST).build())
+        repeat(2) {
+            server.enqueue(MockResponse.Builder().body(empty).build())
+            server.enqueue(MockResponse.Builder().body("duration: 0\nposition: 0\n").build())
+        }
+        val states = withTimeout(5_000) { controller().playbackState().take(3).toList() }
+        assertEquals(listOf(true, false, false), states.map { it.isPlaying })
+    }
+
+    @Test
+    fun `media without any known position yet is still playing`() = runBlocking {
+        ok()
+        server.enqueue(MockResponse.Builder().code(404).build())
+        listOf(0 to 0, 5 to 10, 0 to 0, 1 to 10).forEach { (position, duration) ->
+            server.enqueue(MockResponse.Builder().body("duration: $duration\nposition: $position\n").build())
+        }
+        val c = controller()
+        c.playUrl("http://nas/film.mp4")
+        val states = withTimeout(5_000) { c.playbackState().take(4).toList() }
+        // Chargement, lecture, fin, puis lecture reprise.
+        assertEquals(listOf(true, true, false, true), states.map { it.isPlaying })
+    }
+
+    @Test
     fun `nothing loaded is reported as stopped without scrub`() = runBlocking {
         server.enqueue(MockResponse.Builder().body("<plist><dict><key>readyToPlay</key><false/></dict></plist>").build())
         val state = withTimeout(5_000) { controller(pollIntervalMs = 0).playbackState().first() }

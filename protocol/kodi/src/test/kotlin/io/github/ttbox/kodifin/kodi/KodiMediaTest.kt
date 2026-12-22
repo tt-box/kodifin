@@ -145,7 +145,7 @@ class KodiMediaTest {
             controller.currentSeries(),
         )
         assertEquals(
-            json("""{"tvshowid":3,"properties":["season","showtitle","playcount","art","thumbnail"],"limits":{"start":0,"end":500}}"""),
+            json("""{"tvshowid":3,"properties":["season","showtitle","playcount","art","thumbnail"],"limits":{"start":0,"end":500},"sort":{"method":"season"}}"""),
             paramsOf(KodiMethod.VIDEO_GET_SEASONS),
         )
     }
@@ -350,19 +350,20 @@ class KodiMediaTest {
     }
 
     @Test
-    fun `injected fetcher serves images for other transports`() = runTest {
-        val asked = mutableListOf<String>()
+    fun `web client serves images for other transports`() = runTest {
+        images["/image/image%3A%2F%2Fx%2F"] =
+            MockResponse.Builder().addHeader("Content-Type", "image/png").body(Buffer().write(byteArrayOf(9))).build()
         val ws = KodiController(
             device,
             KodiClient(object : KodiTransport {
                 override suspend fun call(method: String, params: JsonObject?) = error("inutilisé")
             }),
-            imageFetcher = { key -> asked += key; byteArrayOf(9) },
+            webClient = KodiClient(KodiHttpTransport(http, server.url("/").toString())),
         )
         assertContentEquals(byteArrayOf(9), ws.image("image://x/", 0))
         assertNull(ws.image("http://x/", 0))
-        assertEquals(listOf("image://x/"), asked)
-        // Sans transport HTTP ni téléchargeur : pas d'image.
+        assertEquals(1, server.requestCount)
+        // Sans transport HTTP : pas d'image.
         val none = KodiController(device, KodiClient(object : KodiTransport {
             override suspend fun call(method: String, params: JsonObject?) = error("inutilisé")
         }))

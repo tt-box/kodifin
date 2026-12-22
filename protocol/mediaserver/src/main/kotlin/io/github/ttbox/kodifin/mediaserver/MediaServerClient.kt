@@ -9,8 +9,11 @@ import io.github.ttbox.kodifin.model.RemoteException
 import io.github.ttbox.kodifin.model.await
 import io.github.ttbox.kodifin.model.connectionFailure
 import io.github.ttbox.kodifin.model.fetchString
+import java.io.FilterInputStream
 import java.io.IOException
+import java.io.InputStream
 import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -18,6 +21,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl
@@ -25,6 +29,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 
 /** Variante du serveur : Jellyfin est un fork d'Emby, l'API de contrôle est commune. */
 enum class MediaServerFlavor { JELLYFIN, EMBY }
@@ -83,6 +88,7 @@ class MediaServerClient(
     private val deviceId: String,
     accessToken: String? = null,
     private val appVersion: String = "1.0",
+    private val maxSessionsBytes: Long = MAX_SESSIONS_BYTES,
 ) {
     /** Lu et écrit depuis plusieurs coroutines (commandes et suivi de lecture). */
     @Volatile
@@ -251,10 +257,39 @@ class MediaServerClient(
         return null
     }
 
+    /** Même classement des échecs que [fetchString]. */
+    private suspend fun open(request: Request): Response = try {
+        http.newCall(request).await()
+    } catch (e: RedirectRefusedException) {
+        throw RemoteException(RemoteError.RedirectRefused, e)
+    } catch (e: IOException) {
+        throw RemoteException(connectionFailure(e, request.url.host), e)
+    }
+
+    /**
+     * Décodé au fil de la lecture : Jellyfin joint à chaque session la fiche complète de tous les éléments de sa file
+     * (`NowPlayingQueueFullItems`), soit plusieurs mébioctets inutiles pour une longue file.
+     */
+    @OptIn(ExperimentalSerializationApi::class)
     suspend fun sessions(userId: String? = null): List<SessionDto> {
         val query = if (userId != null) mapOf("ControllableByUserId" to userId) else emptyMap()
-        val text = http.fetchString(request(url("Sessions", query = query)).get().build())
-        return decode(ListSerializer(SessionDto.serializer()), text)
+        val target = url("Sessions", query = query)
+        return open(request(target).get().build()).use { response ->
+            if (!response.isSuccessful) throw HttpStatusException(response.code)
+            try {
+                json.decodeFromStream(
+                    ListSerializer(SessionDto.serializer()),
+                    BoundedInput(response.body.byteStream(), maxSessionsBytes),
+                )
+            } catch (e: BodyTooLargeException) {
+                throw RemoteException(RemoteError.ResponseTooLarge(target.host, maxSessionsBytes), e)
+            } catch (e: IOException) {
+                throw RemoteException(RemoteError.Interrupted(target.host), e)
+            } catch (e: IllegalArgumentException) {
+                // SerializationException comprise.
+                throw RemoteException(unexpected, e)
+            }
+        }
     }
 
     /** `PlayPause`, `Stop`, `NextTrack`, `Seek`… */
@@ -380,16 +415,7 @@ class MediaServerClient(
             tag?.let { put("tag", it) }
         }
         val target = url("Items", itemId, "Images", type, query = query)
-        val request = request(target).header("Accept", "image/*").get().build()
-        val response = try {
-            http.newCall(request).await()
-        } catch (e: RedirectRefusedException) {
-            throw RemoteException(RemoteError.RedirectRefused, e)
-        } catch (e: IOException) {
-            // Même classement que fetchString : TLS refusé, délai dépassé ou injoignable.
-            throw RemoteException(connectionFailure(e, target.host), e)
-        }
-        response.use {
+        open(request(target).header("Accept", "image/*").get().build()).use {
             val final = it.request.url
             if (final.host != target.host || final.port != target.port) {
                 throw RemoteException(RemoteError.RedirectRefused)
@@ -449,5 +475,20 @@ class MediaServerClient(
     companion object {
         /** Serveur publié derrière un proxy (« URL de base »). */
         val DEFAULT_BASE_PATHS = listOf("/jellyfin", "/emby")
+
+        private const val MAX_SESSIONS_BYTES = 64L * 1024 * 1024
+    }
+}
+
+private class BodyTooLargeException : IOException("Corps trop volumineux")
+
+private class BoundedInput(source: InputStream, private var remaining: Long) : FilterInputStream(source) {
+    override fun read(): Int = super.read().also { if (it >= 0) count(1) }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) count(it) }
+
+    private fun count(bytes: Int) {
+        remaining -= bytes
+        if (remaining < 0) throw BodyTooLargeException()
     }
 }

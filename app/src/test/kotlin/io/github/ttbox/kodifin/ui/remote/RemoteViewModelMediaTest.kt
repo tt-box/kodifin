@@ -72,10 +72,14 @@ class RemoteViewModelMediaTest {
 
         val browseCalls = mutableListOf<String>()
         var browseFailure: Exception? = null
+
+        /** Pages selon le décalage demandé ; `null` : quatre épisodes. */
+        var pages: ((Int) -> List<MediaEntry>)? = null
         override suspend fun sections() = listOf(MediaSection("films", "Films"))
         override suspend fun browse(parentId: String, offset: Int, limit: Int): List<MediaEntry> {
             browseCalls += "$parentId@$offset"
             browseFailure?.let { throw it }
+            pages?.let { return it(offset) }
             val season = parentId.removePrefix("s").toIntOrNull() ?: 0
             return (1..4).map { MediaEntry("e$season-$it", "Épisode $it", kind = MediaKind.EPISODE, season = season, episode = it) }
         }
@@ -318,6 +322,97 @@ class RemoteViewModelMediaTest {
         assertEquals(UiText.Res(R.string.remote_command_refused), env.vm.state.value.search.error)
         assertFalse(env.vm.state.value.search.loading)
         close(env)
+    }
+
+    /** 250 éléments ; un ajout pendant le parcours décale les pages suivantes d'un rang. */
+    private fun shiftedPages(offset: Int): List<MediaEntry> {
+        val shift = if (offset == 0) 0 else 1
+        return (offset until minOf(offset + 100, 250 + shift)).map { MediaEntry("m${it - shift}", "Film") }
+    }
+
+    @Test
+    fun `library drops entries repeated by a shifted page and keeps the server offset`() = runTest(dispatcher) {
+        val env = connected()
+        env.fake.pages = ::shiftedPages
+        env.vm.library.openSection(MediaSection("films", "Films"))
+        advanceUntilIdle()
+        env.vm.library.loadMore()
+        advanceUntilIdle()
+        assertEquals(199, env.vm.state.value.library.current!!.entries.size)
+        // Page brute complète : la fin n'est pas atteinte malgré le doublon retiré.
+        assertFalse(env.vm.state.value.library.current!!.endReached)
+        env.vm.library.loadMore()
+        advanceUntilIdle()
+        val level = env.vm.state.value.library.current!!
+        assertEquals((0 until 250).map { "m$it" }, level.entries.map { it.id })
+        assertTrue(level.endReached)
+        assertEquals(listOf("films@0", "films@100", "films@200"), env.fake.browseCalls)
+        close(env)
+    }
+
+    @Test
+    fun `folder opened from search drops repeated entries and keeps the server offset`() = runTest(dispatcher) {
+        val env = connected()
+        env.fake.pages = ::shiftedPages
+        env.vm.search.openEntry(MediaEntry("films", "Films", browsable = true))
+        advanceUntilIdle()
+        repeat(2) {
+            env.vm.search.loadMore()
+            advanceUntilIdle()
+        }
+        val level = env.vm.state.value.search.current!!
+        assertEquals((0 until 250).map { "m$it" }, level.entries.map { it.id })
+        assertTrue(level.endReached)
+        assertEquals(listOf("films@0", "films@100", "films@200"), env.fake.browseCalls)
+        close(env)
+    }
+
+    @Test
+    fun `failed page of a folder opened from search waits for retry`() = runTest(dispatcher) {
+        val env = connected()
+        env.fake.pages = ::shiftedPages
+        env.vm.search.openEntry(MediaEntry("films", "Films", browsable = true))
+        advanceUntilIdle()
+        env.fake.browseFailure = IllegalStateException()
+        env.vm.search.loadMore()
+        advanceUntilIdle()
+        val failed = env.vm.state.value.search.current!!
+        assertEquals(UiText.Res(R.string.remote_command_refused), failed.error)
+        assertEquals(100, failed.entries.size)
+        assertFalse(failed.endReached)
+        env.fake.browseFailure = null
+        env.vm.search.loadMore()
+        advanceUntilIdle()
+        assertEquals(2, env.fake.browseCalls.size)
+        env.vm.search.retryPage()
+        advanceUntilIdle()
+        val loaded = env.vm.state.value.search.current!!
+        assertNull(loaded.error)
+        assertEquals(199, loaded.entries.size)
+        assertEquals("films@100", env.fake.browseCalls.last())
+        close(env)
+    }
+
+    @Test
+    fun `opening a folder forgets its former scroll position`() = runTest(dispatcher) {
+        val env = connected()
+        val library = env.vm.library
+        library.gridScroll.save(0, null, ScrollPosition(2))
+        library.gridScroll.save(1, "films", ScrollPosition(40))
+        library.openSection(MediaSection("films", "Films"))
+        advanceUntilIdle()
+        assertEquals(ScrollPosition(), library.gridScroll.restore(1, "films"))
+        assertEquals(ScrollPosition(2), library.gridScroll.restore(0, null))
+        close(env)
+    }
+
+    @Test
+    fun `tablet tab falls back to the first one when the layout does not have it`() {
+        val tabs = listOf(RemoteTab.QUEUE, RemoteTab.LIBRARY)
+        assertEquals(RemoteTab.LIBRARY, RemoteLayouts.selectedTab(tabs, RemoteTab.LIBRARY))
+        assertEquals(RemoteTab.QUEUE, RemoteLayouts.selectedTab(tabs, RemoteTab.NOW_PLAYING))
+        assertEquals(RemoteTab.QUEUE, RemoteLayouts.selectedTab(tabs, null))
+        assertNull(RemoteLayouts.selectedTab(emptyList(), RemoteTab.LIBRARY))
     }
 
     @Test

@@ -16,6 +16,10 @@ class LibraryFeature internal constructor(
 ) {
     private var job: Job? = null
 
+    /** Gardées ici pour survivre à la rotation et au changement d'onglet. */
+    internal val listScroll = LevelScrollMemory()
+    internal val gridScroll = LevelScrollMemory()
+
     /** Une seule fois, à la première ouverture du volet. */
     fun open() {
         val c = session.connectedAs<SupportsLibrary>() ?: return
@@ -46,6 +50,9 @@ class LibraryFeature internal constructor(
     private fun pushFolder(id: String, title: UiText) {
         session.connectedAs<SupportsLibrary>() ?: return
         job?.cancel()
+        val depth = session.value.library.path.size + 1
+        listScroll.forgetFrom(depth)
+        gridScroll.forgetFrom(depth)
         session.update {
             it.copy(library = it.library.copy(path = it.library.path + LibraryLevel(id, title), loading = false))
         }
@@ -72,7 +79,7 @@ class LibraryFeature internal constructor(
         val depth = lib.path.size
         session.update { it.copy(library = it.library.copy(loading = true)) }
         job = session.scope.launch {
-            val page = session.load { c.browse(level.id, level.entries.size, LIBRARY_PAGE_SIZE) }
+            val page = session.load { c.browse(level.id, level.offset, LIBRARY_PAGE_SIZE) }
             session.update { s ->
                 val path = s.library.path
                 // Navigation entre-temps (retour) : la page reçue ne concerne plus le dossier affiché.
@@ -82,7 +89,7 @@ class LibraryFeature internal constructor(
                 val updated = if (page == null) {
                     path.last().copy(error = UiText.Res(R.string.remote_folder_failed))
                 } else {
-                    path.last().copy(entries = path.last().entries + page, endReached = page.size < LIBRARY_PAGE_SIZE, error = null)
+                    path.last().withPage(page)
                 }
                 s.copy(library = s.library.copy(path = path.dropLast(1) + updated, loading = false))
             }
@@ -99,5 +106,7 @@ class LibraryFeature internal constructor(
 
     internal fun cancel() {
         job?.cancel()
+        listScroll.forgetFrom(0)
+        gridScroll.forgetFrom(0)
     }
 }

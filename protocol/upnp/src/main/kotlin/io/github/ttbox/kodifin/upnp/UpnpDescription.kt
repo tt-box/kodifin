@@ -108,6 +108,20 @@ object UpnpXml {
 
     const val MAX_DEPTH = 64
 
+    /** « > » fermant la balise ouverte en [start], hors valeurs d'attributs (où « > » est permis) ; -1 si absent. */
+    private fun tagEnd(xml: String, start: Int): Int {
+        var quote: Char? = null
+        for (i in start + 1 until xml.length) {
+            val c = xml[i]
+            when {
+                quote != null -> if (c == quote) quote = null
+                c == '"' || c == '\'' -> quote = c
+                c == '>' -> return i
+            }
+        }
+        return -1
+    }
+
     /** Borne contre les documents pathologiques ; commentaires, CDATA et PI sont sautés. */
     private fun checkDepth(xml: String) {
         var depth = 0
@@ -115,9 +129,10 @@ object UpnpXml {
         while (i >= 0 && i < xml.length - 1) {
             val next = xml[i + 1]
             val end = when {
-                xml.startsWith("<!--", i) -> xml.indexOf("-->", i).let { if (it < 0) -1 else it + 2 }
+                xml.startsWith("<!--", i) -> xml.indexOf("-->", i + 4).let { if (it < 0) -1 else it + 2 }
                 xml.startsWith("<![CDATA[", i) -> xml.indexOf("]]>", i).let { if (it < 0) -1 else it + 2 }
-                else -> xml.indexOf('>', i)
+                next == '?' -> xml.indexOf("?>", i).let { if (it < 0) -1 else it + 1 }
+                else -> tagEnd(xml, i)
             }
             if (end < 0) return // document tronqué : l'analyseur le rejettera
             when {

@@ -7,10 +7,8 @@ import android.util.Base64
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.ProviderException
-import java.security.UnrecoverableKeyException
-import javax.crypto.BadPaddingException
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
-import javax.crypto.IllegalBlockSizeException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -47,14 +45,17 @@ sealed interface Decryption {
     companion object {
         /**
          * Seules les exceptions qui prouvent que le chiffré ne sera plus jamais lisible donnent [Lost] ; tout
-         * le reste est passager ([Unavailable]), pour ne jamais détruire un secret par erreur.
+         * le reste est passager ([Unavailable]), pour ne jamais détruire un secret par erreur. Android signale
+         * aussi une panne quelconque du Keystore par UnrecoverableKeyException, IllegalBlockSizeException ou
+         * BadPaddingException : ces types ne prouvent rien.
          */
-        fun ofFailure(e: Throwable): Decryption = when (e) {
-            is KeyPermanentlyInvalidatedException, is UnrecoverableKeyException,
-            is BadPaddingException, is IllegalBlockSizeException, is IllegalArgumentException,
-            -> Lost
-            else -> Unavailable
+        fun ofFailure(e: Throwable): Decryption {
+            val lost = generateSequence(e) { it.cause }.take(MAX_CAUSE_DEPTH)
+                .any { it is KeyPermanentlyInvalidatedException || it is AEADBadTagException }
+            return if (lost || e is IllegalArgumentException) Lost else Unavailable
         }
+
+        private const val MAX_CAUSE_DEPTH = 20
     }
 }
 
@@ -98,7 +99,7 @@ class KeystoreSecretStore(private val alias: String = "kodifin_secrets") : Secre
     override fun open(encoded: String): Decryption = try {
         val payload = Base64.decode(encoded, Base64.NO_WRAP)
         val key = existingKey()
-        if (payload.size <= IV_SIZE || key == null) {
+        if (payload.size < IV_SIZE + TAG_BITS / 8 || key == null) {
             // Chiffré tronqué, ou clé disparue (données effacées, restauration ailleurs) : perdu.
             Decryption.Lost
         } else {
